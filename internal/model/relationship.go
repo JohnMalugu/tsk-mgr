@@ -398,3 +398,68 @@ func (r *UpdateBRMCommitmentRequest) Validate() error {
 	}
 	return nil
 }
+
+// Query filters and executive BRM posture analytics models
+
+// BRMAccountFilter defines query criteria for business accounts
+type BRMAccountFilter struct {
+	WorkspaceID  string
+	AccountType  string
+	Tier         string
+	HealthStatus string
+	BRMOwnerID   string
+	Search       string
+	Limit        int
+	Offset       int
+}
+
+// BRMStakeholderFilter defines query criteria for stakeholder contacts
+type BRMStakeholderFilter struct {
+	WorkspaceID    string
+	AccountID      string
+	InfluenceLevel string
+	Sentiment      string
+	Search         string
+	Limit          int
+	Offset         int
+}
+
+// BRMEngagementFilter defines query criteria for stakeholder engagements and QBRs
+type BRMEngagementFilter struct {
+	WorkspaceID    string
+	AccountID      string
+	EngagementType string
+	Limit          int
+	Offset         int
+}
+
+// BRMCommitmentFilter defines query criteria for relationship commitments
+type BRMCommitmentFilter struct {
+	WorkspaceID  string
+	AccountID    string
+	EngagementID string
+	Priority     string
+	Status       string
+	OwnerID      string
+	Limit        int
+	Offset       int
+}
+
+// RelationshipAnalytics represents executive BRM posture, stakeholder sentiment, and commitment fulfillment KPIs
+type RelationshipAnalytics struct {
+	TotalAccounts             int            `json:"total_accounts"`
+	StrategicAccounts         int            `json:"strategic_accounts"`
+	AtRiskAccounts            int            `json:"at_risk_accounts"`
+	CriticalAccounts          int            `json:"critical_accounts"`
+	TotalStakeholders         int            `json:"total_stakeholders"`
+	PromoterStakeholders      int            `json:"promoter_stakeholders"`
+	DetractorStakeholders     int            `json:"detractor_stakeholders"`
+	TotalEngagements          int            `json:"total_engagements"`
+	AvgEngagementRating       float64        `json:"avg_engagement_rating"`
+	OpenCommitments           int            `json:"open_commitments"`
+	FulfilledCommitments      int            `json:"fulfilled_commitments"`
+	CommitmentFulfillmentRate float64        `json:"commitment_fulfillment_rate"`
+	TierDistribution          map[string]int `json:"tier_distribution"`
+	HealthDistribution        map[string]int `json:"health_distribution"`
+	BRMHealthIndex            float64        `json:"brm_health_index"`
+}
