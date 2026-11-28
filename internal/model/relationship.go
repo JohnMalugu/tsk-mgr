@@ -79,3 +79,53 @@ type RelationshipAccount struct {
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
+
+// BRM stakeholder influence levels
+const (
+	BRMInfluenceExecutive     = "executive"
+	BRMInfluenceDecisionMaker = "decision_maker"
+	BRMInfluenceInfluencer    = "influencer"
+	BRMInfluenceEndUser       = "end_user"
+)
+
+// BRM stakeholder sentiment ratings
+const (
+	BRMSentimentPromoter  = "promoter"
+	BRMSentimentNeutral   = "neutral"
+	BRMSentimentDetractor = "detractor"
+)
+
+// IsValidBRMInfluence validates stakeholder influence level
+func IsValidBRMInfluence(lvl string) bool {
+	switch lvl {
+	case BRMInfluenceExecutive, BRMInfluenceDecisionMaker, BRMInfluenceInfluencer, BRMInfluenceEndUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidBRMSentiment validates stakeholder sentiment
+func IsValidBRMSentiment(s string) bool {
+	switch s {
+	case BRMSentimentPromoter, BRMSentimentNeutral, BRMSentimentDetractor:
+		return true
+	default:
+		return false
+	}
+}
+
+// RelationshipStakeholder represents a key business stakeholder contact for an account
+type RelationshipStakeholder struct {
+	ID             string     `json:"id"`
+	WorkspaceID    string     `json:"workspace_id"`
+	AccountID      string     `json:"account_id"`
+	FullName       string     `json:"full_name"`
+	Email          string     `json:"email"`
+	RoleTitle      string     `json:"role_title,omitempty"`
+	InfluenceLevel string     `json:"influence_level"`
+	Sentiment      string     `json:"sentiment"`
+	LastEngagedAt  *time.Time `json:"last_engaged_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
