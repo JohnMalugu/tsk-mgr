@@ -164,3 +164,57 @@ type RelationshipEngagement struct {
 	ActionItems        string    `json:"action_items,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
 }
+
+// BRM commitment priority constants
+const (
+	BRMPriorityCritical = "critical"
+	BRMPriorityHigh     = "high"
+	BRMPriorityMedium   = "medium"
+	BRMPriorityLow      = "low"
+)
+
+// BRM commitment lifecycle statuses
+const (
+	BRMCommitmentOpen       = "open"
+	BRMCommitmentInProgress = "in_progress"
+	BRMCommitmentFulfilled  = "fulfilled"
+	BRMCommitmentAtRisk     = "at_risk"
+	BRMCommitmentCancelled  = "cancelled"
+)
+
+// IsValidBRMPriority validates commitment priority
+func IsValidBRMPriority(p string) bool {
+	switch p {
+	case BRMPriorityCritical, BRMPriorityHigh, BRMPriorityMedium, BRMPriorityLow:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidBRMCommitmentStatus validates commitment lifecycle status
+func IsValidBRMCommitmentStatus(st string) bool {
+	switch st {
+	case BRMCommitmentOpen, BRMCommitmentInProgress, BRMCommitmentFulfilled, BRMCommitmentAtRisk, BRMCommitmentCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
+// RelationshipCommitment tracks service improvement agreements and action commitments made to stakeholders
+type RelationshipCommitment struct {
+	ID           string     `json:"id"`
+	WorkspaceID  string     `json:"workspace_id"`
+	AccountID    string     `json:"account_id"`
+	EngagementID string     `json:"engagement_id,omitempty"`
+	Title        string     `json:"title"`
+	Description  string     `json:"description,omitempty"`
+	OwnerID      string     `json:"owner_id,omitempty"`
+	Priority     string     `json:"priority"`
+	Status       string     `json:"status"`
+	DueDate      *time.Time `json:"due_date,omitempty"`
+	FulfilledAt  *time.Time `json:"fulfilled_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
