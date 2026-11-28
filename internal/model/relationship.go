@@ -1,0 +1,81 @@
+package model
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	_ = errors.New
+	_ = strings.TrimSpace
+	_ = time.Now
+)
+
+// BRM account type constants
+const (
+	BRMAccountTypeInternalBU       = "internal_bu"
+	BRMAccountTypeEnterpriseClient = "enterprise_client"
+	BRMAccountTypeStrategicPartner = "strategic_partner"
+	BRMAccountTypeRegulatoryBody   = "regulatory_body"
+)
+
+// BRM account tier constants
+const (
+	BRMTierStrategic = "strategic"
+	BRMTierKey       = "key"
+	BRMTierStandard  = "standard"
+)
+
+// BRM account health status constants
+const (
+	BRMHealthHealthy  = "healthy"
+	BRMHealthAtRisk   = "at_risk"
+	BRMHealthCritical = "critical"
+)
+
+// IsValidBRMAccountType validates business account type
+func IsValidBRMAccountType(at string) bool {
+	switch at {
+	case BRMAccountTypeInternalBU, BRMAccountTypeEnterpriseClient, BRMAccountTypeStrategicPartner, BRMAccountTypeRegulatoryBody:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidBRMTier validates account tier
+func IsValidBRMTier(tier string) bool {
+	switch tier {
+	case BRMTierStrategic, BRMTierKey, BRMTierStandard:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidBRMHealth validates account health status
+func IsValidBRMHealth(h string) bool {
+	switch h {
+	case BRMHealthHealthy, BRMHealthAtRisk, BRMHealthCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+// RelationshipAccount represents an internal business unit, enterprise client, or strategic partner
+type RelationshipAccount struct {
+	ID               string    `json:"id"`
+	WorkspaceID      string    `json:"workspace_id"`
+	AccountCode      string    `json:"account_code"`
+	Name             string    `json:"name"`
+	AccountType      string    `json:"account_type"`
+	Tier             string    `json:"tier"`
+	ExecutiveSponsor string    `json:"executive_sponsor,omitempty"`
+	BRMOwnerID       string    `json:"brm_owner_id,omitempty"`
+	HealthStatus     string    `json:"health_status"`
+	AnnualValue      float64   `json:"annual_value"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
