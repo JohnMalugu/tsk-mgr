@@ -4032,6 +4032,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	brmEngagementsQuery := `
+	CREATE TABLE IF NOT EXISTS brm_engagements (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		account_id TEXT NOT NULL,
+		engagement_type TEXT NOT NULL DEFAULT 'qbr',
+		title TEXT NOT NULL,
+		summary TEXT,
+		conducted_by TEXT NOT NULL,
+		conducted_at DATETIME NOT NULL,
+		satisfaction_rating INTEGER NOT NULL DEFAULT 5,
+		action_items TEXT,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (account_id) REFERENCES brm_accounts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(brmEngagementsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
