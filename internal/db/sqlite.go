@@ -3990,6 +3990,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	brmAccountsQuery := `
+	CREATE TABLE IF NOT EXISTS brm_accounts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		account_code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		account_type TEXT NOT NULL DEFAULT 'internal_bu',
+		tier TEXT NOT NULL DEFAULT 'standard',
+		executive_sponsor TEXT,
+		brm_owner_id TEXT,
+		health_status TEXT NOT NULL DEFAULT 'healthy',
+		annual_value REAL NOT NULL DEFAULT 0.0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(brmAccountsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
