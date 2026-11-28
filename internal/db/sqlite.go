@@ -4053,6 +4053,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	brmCommitmentsQuery := `
+	CREATE TABLE IF NOT EXISTS brm_commitments (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		account_id TEXT NOT NULL,
+		engagement_id TEXT,
+		title TEXT NOT NULL,
+		description TEXT,
+		owner_id TEXT,
+		priority TEXT NOT NULL DEFAULT 'medium',
+		status TEXT NOT NULL DEFAULT 'open',
+		due_date DATETIME,
+		fulfilled_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (account_id) REFERENCES brm_accounts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(brmCommitmentsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
