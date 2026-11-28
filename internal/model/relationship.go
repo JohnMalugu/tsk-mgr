@@ -129,3 +129,38 @@ type RelationshipStakeholder struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
+
+// BRM engagement type constants
+const (
+	BRMEngagementQBR               = "qbr"
+	BRMEngagementSteeringCommittee = "steering_committee"
+	BRMEngagementEscalationReview  = "escalation_review"
+	BRMEngagementRoadmapAlignment  = "roadmap_alignment"
+	BRMEngagementExecutiveBriefing = "executive_briefing"
+)
+
+// IsValidBRMEngagementType validates engagement type
+func IsValidBRMEngagementType(et string) bool {
+	switch et {
+	case BRMEngagementQBR, BRMEngagementSteeringCommittee, BRMEngagementEscalationReview,
+		BRMEngagementRoadmapAlignment, BRMEngagementExecutiveBriefing:
+		return true
+	default:
+		return false
+	}
+}
+
+// RelationshipEngagement logs a formal QBR, steering review, or executive briefing with an account
+type RelationshipEngagement struct {
+	ID                 string    `json:"id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	AccountID          string    `json:"account_id"`
+	EngagementType     string    `json:"engagement_type"`
+	Title              string    `json:"title"`
+	Summary            string    `json:"summary,omitempty"`
+	ConductedBy        string    `json:"conducted_by"`
+	ConductedAt        time.Time `json:"conducted_at"`
+	SatisfactionRating int       `json:"satisfaction_rating"`
+	ActionItems        string    `json:"action_items,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
+}
