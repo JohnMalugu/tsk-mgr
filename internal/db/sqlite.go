@@ -4011,6 +4011,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	brmStakeholdersQuery := `
+	CREATE TABLE IF NOT EXISTS brm_stakeholders (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		account_id TEXT NOT NULL,
+		full_name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		role_title TEXT,
+		influence_level TEXT NOT NULL DEFAULT 'influencer',
+		sentiment TEXT NOT NULL DEFAULT 'neutral',
+		last_engaged_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (account_id) REFERENCES brm_accounts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(brmStakeholdersQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
