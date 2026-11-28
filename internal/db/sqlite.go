@@ -4491,6 +4491,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_wf_roles_skill ON workforce_role_competencies(skill_id);
 	CREATE INDEX IF NOT EXISTS idx_wf_trainings_ws_user ON workforce_trainings(workspace_id, user_id);
 	CREATE INDEX IF NOT EXISTS idx_wf_trainings_ws_status ON workforce_trainings(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_brm_accounts_ws_code ON brm_accounts(workspace_id, account_code);
+	CREATE INDEX IF NOT EXISTS idx_brm_accounts_ws_health ON brm_accounts(workspace_id, health_status);
+	CREATE INDEX IF NOT EXISTS idx_brm_stakeholders_acc ON brm_stakeholders(account_id);
+	CREATE INDEX IF NOT EXISTS idx_brm_stakeholders_ws_sent ON brm_stakeholders(workspace_id, sentiment);
 	`
 
 	_, err = db.Exec(indexQuery)
