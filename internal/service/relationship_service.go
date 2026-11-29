@@ -273,35 +273,181 @@ func (s *relationshipService) ListStakeholders(ctx context.Context, filter model
 	return s.repo.ListStakeholders(ctx, filter)
 }
 
-// Engagements stubs
+// LogEngagement records a QBR, steering review, or briefing and updates account health if satisfaction drops
 func (s *relationshipService) LogEngagement(ctx context.Context, workspaceID string, req model.LogBRMEngagementRequest) (*model.RelationshipEngagement, error) {
-	return nil, errors.New("not implemented")
-}
-func (s *relationshipService) GetEngagementByID(ctx context.Context, id string) (*model.RelationshipEngagement, error) {
-	return nil, errors.New("not implemented")
-}
-func (s *relationshipService) DeleteEngagement(ctx context.Context, id string) error {
-	return errors.New("not implemented")
-}
-func (s *relationshipService) ListEngagements(ctx context.Context, filter model.BRMEngagementFilter) ([]model.RelationshipEngagement, int, error) {
-	return nil, 0, errors.New("not implemented")
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	acc, err := s.repo.GetAccountByID(ctx, req.AccountID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	conductedAt := now
+	if req.ConductedAt != nil && !req.ConductedAt.IsZero() {
+		conductedAt = req.ConductedAt.UTC()
+	}
+	engType := req.EngagementType
+	if engType == "" {
+		engType = model.BRMEngagementQBR
+	}
+	conductedBy := strings.TrimSpace(req.ConductedBy)
+	if conductedBy == "" {
+		conductedBy = "user_1"
+	}
+
+	eng := &model.RelationshipEngagement{
+		WorkspaceID:        req.WorkspaceID,
+		AccountID:          req.AccountID,
+		EngagementType:     engType,
+		Title:              req.Title,
+		Summary:            req.Summary,
+		ConductedBy:        conductedBy,
+		ConductedAt:        conductedAt,
+		SatisfactionRating: req.SatisfactionRating,
+		ActionItems:        req.ActionItems,
+		CreatedAt:          now,
+	}
+
+	if err := s.repo.CreateEngagement(ctx, eng); err != nil {
+		return nil, err
+	}
+
+	// Automatically flag account health as at_risk on low executive satisfaction rating
+	if req.SatisfactionRating <= 2 && acc.HealthStatus == model.BRMHealthHealthy {
+		acc.HealthStatus = model.BRMHealthAtRisk
+		_ = s.repo.UpdateAccount(ctx, acc)
+	}
+
+	return eng, nil
 }
 
-// Commitments stubs
+// GetEngagementByID retrieves an engagement record by ID
+func (s *relationshipService) GetEngagementByID(ctx context.Context, id string) (*model.RelationshipEngagement, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, ErrBRMEngagementNotFound
+	}
+	return s.repo.GetEngagementByID(ctx, id)
+}
+
+// DeleteEngagement deletes an engagement record by ID
+func (s *relationshipService) DeleteEngagement(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return ErrBRMEngagementNotFound
+	}
+	return s.repo.DeleteEngagement(ctx, id)
+}
+
+// ListEngagements queries stakeholder engagements matching filter criteria
+func (s *relationshipService) ListEngagements(ctx context.Context, filter model.BRMEngagementFilter) ([]model.RelationshipEngagement, int, error) {
+	return s.repo.ListEngagements(ctx, filter)
+}
+
+// CreateCommitment records a stakeholder commitment or service improvement agreement
 func (s *relationshipService) CreateCommitment(ctx context.Context, workspaceID string, req model.CreateBRMCommitmentRequest) (*model.RelationshipCommitment, error) {
-	return nil, errors.New("not implemented")
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if _, err := s.repo.GetAccountByID(ctx, req.AccountID); err != nil {
+		return nil, err
+	}
+	if req.EngagementID != "" {
+		if _, err := s.repo.GetEngagementByID(ctx, req.EngagementID); err != nil {
+			return nil, err
+		}
+	}
+
+	prio := req.Priority
+	if prio == "" {
+		prio = model.BRMPriorityMedium
+	}
+
+	c := &model.RelationshipCommitment{
+		WorkspaceID:  req.WorkspaceID,
+		AccountID:    req.AccountID,
+		EngagementID: req.EngagementID,
+		Title:        req.Title,
+		Description:  req.Description,
+		OwnerID:      req.OwnerID,
+		Priority:     prio,
+		Status:       model.BRMCommitmentOpen,
+		DueDate:      req.DueDate,
+	}
+
+	if err := s.repo.CreateCommitment(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
+
+// GetCommitmentByID retrieves a relationship commitment by ID
 func (s *relationshipService) GetCommitmentByID(ctx context.Context, id string) (*model.RelationshipCommitment, error) {
-	return nil, errors.New("not implemented")
+	if strings.TrimSpace(id) == "" {
+		return nil, ErrBRMCommitmentNotFound
+	}
+	return s.repo.GetCommitmentByID(ctx, id)
 }
+
+// UpdateCommitment advances status, priority, or fulfillment on a relationship commitment
 func (s *relationshipService) UpdateCommitment(ctx context.Context, id string, req model.UpdateBRMCommitmentRequest) (*model.RelationshipCommitment, error) {
-	return nil, errors.New("not implemented")
+	if strings.TrimSpace(id) == "" {
+		return nil, ErrBRMCommitmentNotFound
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	c, err := s.repo.GetCommitmentByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Status != nil {
+		c.Status = *req.Status
+		if *req.Status == model.BRMCommitmentFulfilled && c.FulfilledAt == nil {
+			now := time.Now().UTC()
+			c.FulfilledAt = &now
+		}
+	}
+	if req.Priority != nil {
+		c.Priority = *req.Priority
+	}
+	if req.OwnerID != nil {
+		c.OwnerID = *req.OwnerID
+	}
+	if req.Description != nil {
+		c.Description = *req.Description
+	}
+	if req.DueDate != nil {
+		c.DueDate = req.DueDate
+	}
+
+	if err := s.repo.UpdateCommitment(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
+
+// DeleteCommitment removes a relationship commitment by ID
 func (s *relationshipService) DeleteCommitment(ctx context.Context, id string) error {
-	return errors.New("not implemented")
+	if strings.TrimSpace(id) == "" {
+		return ErrBRMCommitmentNotFound
+	}
+	return s.repo.DeleteCommitment(ctx, id)
 }
+
+// ListCommitments queries relationship commitments matching filter criteria
 func (s *relationshipService) ListCommitments(ctx context.Context, filter model.BRMCommitmentFilter) ([]model.RelationshipCommitment, int, error) {
-	return nil, 0, errors.New("not implemented")
+	return s.repo.ListCommitments(ctx, filter)
 }
 
 // Analytics stub
