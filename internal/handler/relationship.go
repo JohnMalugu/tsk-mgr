@@ -11,11 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strconv.Atoi
-	_ = strings.TrimPrefix
-)
-
 // RelationshipHandler exposes HTTP endpoints for ITIL Business Relationship Management (BRM)
 type RelationshipHandler struct {
 	svc service.RelationshipService
@@ -411,7 +406,130 @@ func (h *RelationshipHandler) GetRelationshipAnalytics(w http.ResponseWriter, r 
 	writeBRMJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/relationships/* HTTP requests
 func (h *RelationshipHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/relationships")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetRelationshipAnalytics(w, r)
+			return
+		}
+		writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "accounts":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListAccounts(w, r)
+			case http.MethodPost:
+				h.CreateAccount(w, r)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetAccountByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateAccount(w, r, id)
+			case http.MethodDelete:
+				h.DeleteAccount(w, r, id)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "stakeholders":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListStakeholders(w, r)
+			case http.MethodPost:
+				h.CreateStakeholder(w, r)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetStakeholderByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateStakeholder(w, r, id)
+			case http.MethodDelete:
+				h.DeleteStakeholder(w, r, id)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "engagements":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListEngagements(w, r)
+			case http.MethodPost:
+				h.LogEngagement(w, r)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetEngagementByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteEngagement(w, r, id)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "commitments":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListCommitments(w, r)
+			case http.MethodPost:
+				h.CreateCommitment(w, r)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetCommitmentByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateCommitment(w, r, id)
+			case http.MethodDelete:
+				h.DeleteCommitment(w, r, id)
+			default:
+				writeBRMError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+	}
+
 	writeBRMError(w, http.StatusNotFound, "route not found")
 }
