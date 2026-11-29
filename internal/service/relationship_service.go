@@ -450,7 +450,10 @@ func (s *relationshipService) ListCommitments(ctx context.Context, filter model.
 	return s.repo.ListCommitments(ctx, filter)
 }
 
-// Analytics stub
+// GetRelationshipAnalytics computes executive BRM posture and relationship health KPIs
 func (s *relationshipService) GetRelationshipAnalytics(ctx context.Context, workspaceID string) (*model.RelationshipAnalytics, error) {
-	return nil, errors.New("not implemented")
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, errors.New("workspace_id is required")
+	}
+	return s.repo.GetRelationshipAnalytics(ctx, workspaceID)
 }
