@@ -380,6 +380,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Business Relationship Management (BRM)
+	if strings.HasPrefix(r.URL.Path, "/v2/relationships") {
+		if handler.GlobalRelationshipHandler == nil {
+			http.Error(w, "Relationship handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalRelationshipHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
