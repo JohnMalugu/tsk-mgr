@@ -289,21 +289,189 @@ func (r *sqlRelationshipRepository) ListAccounts(ctx context.Context, filter mod
 	return accounts, total, nil
 }
 
-// Stakeholders stubs
+// CreateStakeholder inserts a new stakeholder contact for a business account
 func (r *sqlRelationshipRepository) CreateStakeholder(ctx context.Context, s *model.RelationshipStakeholder) error {
-	return errors.New("not implemented")
+	if s.ID == "" {
+		s.ID = uuid.New().String()
+	}
+	now := time.Now().UTC()
+	if s.CreatedAt.IsZero() {
+		s.CreatedAt = now
+	}
+	s.UpdatedAt = now
+	if s.InfluenceLevel == "" {
+		s.InfluenceLevel = model.BRMInfluenceInfluencer
+	}
+	if s.Sentiment == "" {
+		s.Sentiment = model.BRMSentimentNeutral
+	}
+
+	query := `
+		INSERT INTO brm_stakeholders (
+			id, workspace_id, account_id, full_name, email, role_title,
+			influence_level, sentiment, last_engaged_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	_, err := r.db.ExecContext(ctx, query,
+		s.ID, s.WorkspaceID, s.AccountID, s.FullName, s.Email, s.RoleTitle,
+		s.InfluenceLevel, s.Sentiment, s.LastEngagedAt, s.CreatedAt, s.UpdatedAt,
+	)
+	return err
 }
+
+func scanBRMStakeholder(scanner interface{ Scan(dest ...interface{}) error }) (*model.RelationshipStakeholder, error) {
+	var s model.RelationshipStakeholder
+	var roleTitle sql.NullString
+	var lastEng sql.NullTime
+	err := scanner.Scan(
+		&s.ID, &s.WorkspaceID, &s.AccountID, &s.FullName, &s.Email, &roleTitle,
+		&s.InfluenceLevel, &s.Sentiment, &lastEng, &s.CreatedAt, &s.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if roleTitle.Valid {
+		s.RoleTitle = roleTitle.String
+	}
+	if lastEng.Valid {
+		s.LastEngagedAt = &lastEng.Time
+	}
+	return &s, nil
+}
+
+// GetStakeholderByID retrieves a stakeholder by ID
 func (r *sqlRelationshipRepository) GetStakeholderByID(ctx context.Context, id string) (*model.RelationshipStakeholder, error) {
-	return nil, errors.New("not implemented")
+	query := `
+		SELECT id, workspace_id, account_id, full_name, email, role_title,
+		       influence_level, sentiment, last_engaged_at, created_at, updated_at
+		FROM brm_stakeholders
+		WHERE id = ?`
+
+	s, err := scanBRMStakeholder(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBRMStakeholderNotFound
+		}
+		return nil, err
+	}
+	return s, nil
 }
+
+// UpdateStakeholder updates role, influence, sentiment, or engagement timestamp for a stakeholder
 func (r *sqlRelationshipRepository) UpdateStakeholder(ctx context.Context, s *model.RelationshipStakeholder) error {
-	return errors.New("not implemented")
+	s.UpdatedAt = time.Now().UTC()
+
+	query := `
+		UPDATE brm_stakeholders
+		SET role_title = ?, influence_level = ?, sentiment = ?, last_engaged_at = ?, updated_at = ?
+		WHERE id = ?`
+
+	res, err := r.db.ExecContext(ctx, query,
+		s.RoleTitle, s.InfluenceLevel, s.Sentiment, s.LastEngagedAt, s.UpdatedAt, s.ID,
+	)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMStakeholderNotFound
+	}
+	return nil
 }
+
+// DeleteStakeholder removes a stakeholder contact
 func (r *sqlRelationshipRepository) DeleteStakeholder(ctx context.Context, id string) error {
-	return errors.New("not implemented")
+	res, err := r.db.ExecContext(ctx, "DELETE FROM brm_stakeholders WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMStakeholderNotFound
+	}
+	return nil
 }
+
+// ListStakeholders queries stakeholders based on filter criteria
 func (r *sqlRelationshipRepository) ListStakeholders(ctx context.Context, filter model.BRMStakeholderFilter) ([]model.RelationshipStakeholder, int, error) {
-	return nil, 0, errors.New("not implemented")
+	var conditions []string
+	var args []interface{}
+
+	if filter.WorkspaceID != "" {
+		conditions = append(conditions, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AccountID != "" {
+		conditions = append(conditions, "account_id = ?")
+		args = append(args, filter.AccountID)
+	}
+	if filter.InfluenceLevel != "" {
+		conditions = append(conditions, "influence_level = ?")
+		args = append(args, filter.InfluenceLevel)
+	}
+	if filter.Sentiment != "" {
+		conditions = append(conditions, "sentiment = ?")
+		args = append(args, filter.Sentiment)
+	}
+	if filter.Search != "" {
+		conditions = append(conditions, "(full_name LIKE ? OR email LIKE ? OR role_title LIKE ?)")
+		s := "%" + filter.Search + "%"
+		args = append(args, s, s, s)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	var total int
+	err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM brm_stakeholders %s", whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	selectQuery := fmt.Sprintf(`
+		SELECT id, workspace_id, account_id, full_name, email, role_title,
+		       influence_level, sentiment, last_engaged_at, created_at, updated_at
+		FROM brm_stakeholders
+		%s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?`, whereClause)
+
+	rows, err := r.db.QueryContext(ctx, selectQuery, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var stakeholders []model.RelationshipStakeholder
+	for rows.Next() {
+		s, err := scanBRMStakeholder(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		stakeholders = append(stakeholders, *s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return stakeholders, total, nil
 }
 
 // Engagements stubs
