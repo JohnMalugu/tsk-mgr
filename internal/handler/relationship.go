@@ -169,16 +169,152 @@ func (h *RelationshipHandler) DeleteAccount(w http.ResponseWriter, r *http.Reque
 	writeBRMJSON(w, http.StatusOK, map[string]string{"message": "relationship account deleted"})
 }
 
-// Stakeholders & Engagements stubs
-func (h *RelationshipHandler) ListStakeholders(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) CreateStakeholder(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) GetStakeholderByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) UpdateStakeholder(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) DeleteStakeholder(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) ListEngagements(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) LogEngagement(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) GetEngagementByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) DeleteEngagement(w http.ResponseWriter, r *http.Request, id string) {}
+// ListStakeholders handles GET /v2/relationships/stakeholders
+func (h *RelationshipHandler) ListStakeholders(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.BRMStakeholderFilter{
+		WorkspaceID:    getBRMWorkspaceID(r),
+		AccountID:      q.Get("account_id"),
+		InfluenceLevel: q.Get("influence_level"),
+		Sentiment:      q.Get("sentiment"),
+		Search:         q.Get("search"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+
+	stakeholders, total, err := h.svc.ListStakeholders(r.Context(), filter)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+
+	writeBRMJSON(w, http.StatusOK, map[string]interface{}{
+		"stakeholders": stakeholders,
+		"total":        total,
+		"limit":        filter.Limit,
+		"offset":       filter.Offset,
+	})
+}
+
+// CreateStakeholder handles POST /v2/relationships/stakeholders
+func (h *RelationshipHandler) CreateStakeholder(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateBRMStakeholderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBRMError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	st, err := h.svc.CreateStakeholder(r.Context(), getBRMWorkspaceID(r), req)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusCreated, st)
+}
+
+// GetStakeholderByID handles GET /v2/relationships/stakeholders/{id}
+func (h *RelationshipHandler) GetStakeholderByID(w http.ResponseWriter, r *http.Request, id string) {
+	st, err := h.svc.GetStakeholderByID(r.Context(), id)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, st)
+}
+
+// UpdateStakeholder handles PUT /v2/relationships/stakeholders/{id}
+func (h *RelationshipHandler) UpdateStakeholder(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateBRMStakeholderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBRMError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	st, err := h.svc.UpdateStakeholder(r.Context(), id, req)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, st)
+}
+
+// DeleteStakeholder handles DELETE /v2/relationships/stakeholders/{id}
+func (h *RelationshipHandler) DeleteStakeholder(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteStakeholder(r.Context(), id); err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, map[string]string{"message": "relationship stakeholder deleted"})
+}
+
+// ListEngagements handles GET /v2/relationships/engagements
+func (h *RelationshipHandler) ListEngagements(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.BRMEngagementFilter{
+		WorkspaceID:    getBRMWorkspaceID(r),
+		AccountID:      q.Get("account_id"),
+		EngagementType: q.Get("engagement_type"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+
+	engagements, total, err := h.svc.ListEngagements(r.Context(), filter)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+
+	writeBRMJSON(w, http.StatusOK, map[string]interface{}{
+		"engagements": engagements,
+		"total":       total,
+		"limit":       filter.Limit,
+		"offset":      filter.Offset,
+	})
+}
+
+// LogEngagement handles POST /v2/relationships/engagements
+func (h *RelationshipHandler) LogEngagement(w http.ResponseWriter, r *http.Request) {
+	var req model.LogBRMEngagementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBRMError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ConductedBy == "" {
+		req.ConductedBy = getBRMUser(r)
+	}
+
+	eng, err := h.svc.LogEngagement(r.Context(), getBRMWorkspaceID(r), req)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusCreated, eng)
+}
+
+// GetEngagementByID handles GET /v2/relationships/engagements/{id}
+func (h *RelationshipHandler) GetEngagementByID(w http.ResponseWriter, r *http.Request, id string) {
+	eng, err := h.svc.GetEngagementByID(r.Context(), id)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, eng)
+}
+
+// DeleteEngagement handles DELETE /v2/relationships/engagements/{id}
+func (h *RelationshipHandler) DeleteEngagement(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteEngagement(r.Context(), id); err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, map[string]string{"message": "relationship engagement deleted"})
+}
 
 // Commitments & Analytics stubs
 func (h *RelationshipHandler) ListCommitments(w http.ResponseWriter, r *http.Request) {}
