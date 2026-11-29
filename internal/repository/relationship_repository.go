@@ -474,18 +474,153 @@ func (r *sqlRelationshipRepository) ListStakeholders(ctx context.Context, filter
 	return stakeholders, total, nil
 }
 
-// Engagements stubs
+// CreateEngagement inserts a new QBR or stakeholder engagement record
 func (r *sqlRelationshipRepository) CreateEngagement(ctx context.Context, e *model.RelationshipEngagement) error {
-	return errors.New("not implemented")
+	if e.ID == "" {
+		e.ID = uuid.New().String()
+	}
+	now := time.Now().UTC()
+	if e.ConductedAt.IsZero() {
+		e.ConductedAt = now
+	}
+	if e.CreatedAt.IsZero() {
+		e.CreatedAt = now
+	}
+	if e.EngagementType == "" {
+		e.EngagementType = model.BRMEngagementQBR
+	}
+
+	query := `
+		INSERT INTO brm_engagements (
+			id, workspace_id, account_id, engagement_type, title, summary,
+			conducted_by, conducted_at, satisfaction_rating, action_items, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	_, err := r.db.ExecContext(ctx, query,
+		e.ID, e.WorkspaceID, e.AccountID, e.EngagementType, e.Title, e.Summary,
+		e.ConductedBy, e.ConductedAt, e.SatisfactionRating, e.ActionItems, e.CreatedAt,
+	)
+	return err
 }
+
+func scanBRMEngagement(scanner interface{ Scan(dest ...interface{}) error }) (*model.RelationshipEngagement, error) {
+	var e model.RelationshipEngagement
+	var summary, actionItems sql.NullString
+	err := scanner.Scan(
+		&e.ID, &e.WorkspaceID, &e.AccountID, &e.EngagementType, &e.Title, &summary,
+		&e.ConductedBy, &e.ConductedAt, &e.SatisfactionRating, &actionItems, &e.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if summary.Valid {
+		e.Summary = summary.String
+	}
+	if actionItems.Valid {
+		e.ActionItems = actionItems.String
+	}
+	return &e, nil
+}
+
+// GetEngagementByID retrieves an engagement record by ID
 func (r *sqlRelationshipRepository) GetEngagementByID(ctx context.Context, id string) (*model.RelationshipEngagement, error) {
-	return nil, errors.New("not implemented")
+	query := `
+		SELECT id, workspace_id, account_id, engagement_type, title, summary,
+		       conducted_by, conducted_at, satisfaction_rating, action_items, created_at
+		FROM brm_engagements
+		WHERE id = ?`
+
+	e, err := scanBRMEngagement(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBRMEngagementNotFound
+		}
+		return nil, err
+	}
+	return e, nil
 }
+
+// DeleteEngagement removes an engagement record
 func (r *sqlRelationshipRepository) DeleteEngagement(ctx context.Context, id string) error {
-	return errors.New("not implemented")
+	res, err := r.db.ExecContext(ctx, "DELETE FROM brm_engagements WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMEngagementNotFound
+	}
+	return nil
 }
+
+// ListEngagements queries stakeholder engagements based on filter criteria
 func (r *sqlRelationshipRepository) ListEngagements(ctx context.Context, filter model.BRMEngagementFilter) ([]model.RelationshipEngagement, int, error) {
-	return nil, 0, errors.New("not implemented")
+	var conditions []string
+	var args []interface{}
+
+	if filter.WorkspaceID != "" {
+		conditions = append(conditions, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AccountID != "" {
+		conditions = append(conditions, "account_id = ?")
+		args = append(args, filter.AccountID)
+	}
+	if filter.EngagementType != "" {
+		conditions = append(conditions, "engagement_type = ?")
+		args = append(args, filter.EngagementType)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	var total int
+	err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM brm_engagements %s", whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	selectQuery := fmt.Sprintf(`
+		SELECT id, workspace_id, account_id, engagement_type, title, summary,
+		       conducted_by, conducted_at, satisfaction_rating, action_items, created_at
+		FROM brm_engagements
+		%s
+		ORDER BY conducted_at DESC
+		LIMIT ? OFFSET ?`, whereClause)
+
+	rows, err := r.db.QueryContext(ctx, selectQuery, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var engagements []model.RelationshipEngagement
+	for rows.Next() {
+		e, err := scanBRMEngagement(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		engagements = append(engagements, *e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return engagements, total, nil
 }
 
 // Commitments stubs
