@@ -537,6 +537,15 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/workforce/trainings` to list or assign upskilling training enrollments
 - `GET|PUT|DELETE /v2/workforce/trainings/{id}` to inspect, advance progress percentage (with automatic completion at 100%), or remove a training enrollment
 - `GET /v2/workforce/analytics?workspace_id={id}` for executive Workforce Readiness reporting, critical skills, verified profiles, certification expiration posture, training completion rate (%), category/proficiency distributions, and composite Workforce Readiness Index (0–100)
+- `GET|POST /v2/relationships/accounts` to list business accounts (`workspace_id`, `account_type`, `tier`, `health_status`, `brm_owner_id`, `search`, `limit`, `offset`) or register internal business units, enterprise clients, strategic partners, and regulatory bodies
+- `GET|PUT|DELETE /v2/relationships/accounts/{id}` to inspect, update tier/health/sponsor/value, or remove a business account
+- `GET|POST /v2/relationships/stakeholders` to query stakeholder contacts (`account_id`, `influence_level`, `sentiment`, `search`) or register key stakeholders (`executive`, `decision_maker`, `influencer`, `end_user`) with sentiment tracking (`promoter`, `neutral`, `detractor`)
+- `GET|PUT|DELETE /v2/relationships/stakeholders/{id}` to inspect, update role/influence/sentiment, or remove a stakeholder contact
+- `GET|POST /v2/relationships/engagements` to list or log QBRs, steering committees, escalation reviews, roadmap alignments, and executive briefings with satisfaction ratings (1–5) and automatic `at_risk` health flagging on low ratings (`<= 2`)
+- `GET|DELETE /v2/relationships/engagements/{id}` to fetch or delete an engagement record
+- `GET|POST /v2/relationships/commitments` to list or create stakeholder commitments and service improvement actions linked to accounts and engagements
+- `GET|PUT|DELETE /v2/relationships/commitments/{id}` to inspect, advance lifecycle status (`open`, `in_progress`, `fulfilled`, `at_risk`, `cancelled`) with automatic fulfillment timestamping, or remove a commitment
+- `GET /v2/relationships/analytics?workspace_id={id}` for executive Business Relationship Management (BRM) posture reporting, strategic/at-risk/critical account counts, promoter/detractor sentiment, average engagement rating, commitment fulfillment rate (%), tier/health distributions, and composite BRM Health Index (0–100)
 
 ## Current limitations
 
