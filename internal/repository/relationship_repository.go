@@ -822,7 +822,84 @@ func (r *sqlRelationshipRepository) ListCommitments(ctx context.Context, filter 
 	return commitments, total, nil
 }
 
-// Analytics stub
+// GetRelationshipAnalytics computes executive BRM posture, stakeholder sentiment, and commitment fulfillment KPIs
 func (r *sqlRelationshipRepository) GetRelationshipAnalytics(ctx context.Context, workspaceID string) (*model.RelationshipAnalytics, error) {
-	return nil, errors.New("not implemented")
+	analytics := &model.RelationshipAnalytics{
+		TierDistribution:   make(map[string]int),
+		HealthDistribution: make(map[string]int),
+	}
+
+	// 1. Accounts
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_accounts WHERE workspace_id = ?", workspaceID).Scan(&analytics.TotalAccounts); err != nil {
+		return nil, err
+	}
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_accounts WHERE workspace_id = ? AND tier = 'strategic'", workspaceID).Scan(&analytics.StrategicAccounts)
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_accounts WHERE workspace_id = ? AND health_status = 'at_risk'", workspaceID).Scan(&analytics.AtRiskAccounts)
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_accounts WHERE workspace_id = ? AND health_status = 'critical'", workspaceID).Scan(&analytics.CriticalAccounts)
+
+	// 2. Stakeholders
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_stakeholders WHERE workspace_id = ?", workspaceID).Scan(&analytics.TotalStakeholders)
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_stakeholders WHERE workspace_id = ? AND sentiment = 'promoter'", workspaceID).Scan(&analytics.PromoterStakeholders)
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_stakeholders WHERE workspace_id = ? AND sentiment = 'detractor'", workspaceID).Scan(&analytics.DetractorStakeholders)
+
+	// 3. Engagements & average rating
+	var avgRating sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*), AVG(satisfaction_rating) FROM brm_engagements WHERE workspace_id = ?", workspaceID).Scan(&analytics.TotalEngagements, &avgRating)
+	if avgRating.Valid {
+		analytics.AvgEngagementRating = avgRating.Float64
+	}
+
+	// 4. Commitments & fulfillment rate
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_commitments WHERE workspace_id = ? AND status IN ('open', 'in_progress', 'at_risk')", workspaceID).Scan(&analytics.OpenCommitments)
+	_ = r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_commitments WHERE workspace_id = ? AND status = 'fulfilled'", workspaceID).Scan(&analytics.FulfilledCommitments)
+	totalActiveCommitments := analytics.OpenCommitments + analytics.FulfilledCommitments
+	if totalActiveCommitments > 0 {
+		analytics.CommitmentFulfillmentRate = (float64(analytics.FulfilledCommitments) / float64(totalActiveCommitments)) * 100.0
+	} else {
+		analytics.CommitmentFulfillmentRate = 100.0
+	}
+
+	// 5. Account tier distribution
+	tierRows, err := r.db.QueryContext(ctx, "SELECT tier, COUNT(*) FROM brm_accounts WHERE workspace_id = ? GROUP BY tier", workspaceID)
+	if err == nil {
+		defer tierRows.Close()
+		for tierRows.Next() {
+			var tier string
+			var count int
+			if err := tierRows.Scan(&tier, &count); err == nil {
+				analytics.TierDistribution[tier] = count
+			}
+		}
+	}
+
+	// 6. Account health distribution
+	healthRows, err := r.db.QueryContext(ctx, "SELECT health_status, COUNT(*) FROM brm_accounts WHERE workspace_id = ? GROUP BY health_status", workspaceID)
+	if err == nil {
+		defer healthRows.Close()
+		for healthRows.Next() {
+			var hs string
+			var count int
+			if err := healthRows.Scan(&hs, &count); err == nil {
+				analytics.HealthDistribution[hs] = count
+			}
+		}
+	}
+
+	// 7. Composite BRM Health Index (0 - 100)
+	ratingComponent := 80.0
+	if analytics.TotalEngagements > 0 {
+		ratingComponent = (analytics.AvgEngagementRating / 5.0) * 100.0
+	}
+	health := (ratingComponent * 0.5) + (analytics.CommitmentFulfillmentRate * 0.5)
+	health -= float64(analytics.CriticalAccounts) * 12.0
+	health -= float64(analytics.AtRiskAccounts) * 5.0
+	if health < 0.0 {
+		health = 0.0
+	}
+	if health > 100.0 {
+		health = 100.0
+	}
+	analytics.BRMHealthIndex = health
+
+	return analytics, nil
 }
