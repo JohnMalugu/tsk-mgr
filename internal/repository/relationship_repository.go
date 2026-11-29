@@ -72,24 +72,221 @@ func NewRelationshipRepository(db *sql.DB) RelationshipRepository {
 	return &sqlRelationshipRepository{db: db}
 }
 
-// Accounts stubs
+// CreateAccount inserts a new BRM business account
 func (r *sqlRelationshipRepository) CreateAccount(ctx context.Context, a *model.RelationshipAccount) error {
-	return errors.New("not implemented")
+	if a.ID == "" {
+		a.ID = uuid.New().String()
+	}
+	now := time.Now().UTC()
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = now
+	}
+	a.UpdatedAt = now
+	if a.AccountType == "" {
+		a.AccountType = model.BRMAccountTypeInternalBU
+	}
+	if a.Tier == "" {
+		a.Tier = model.BRMTierStandard
+	}
+	if a.HealthStatus == "" {
+		a.HealthStatus = model.BRMHealthHealthy
+	}
+
+	var count int
+	err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM brm_accounts WHERE workspace_id = ? AND account_code = ?", a.WorkspaceID, a.AccountCode).Scan(&count)
+	if err == nil && count > 0 {
+		return ErrBRMAccountCodeConflict
+	}
+
+	query := `
+		INSERT INTO brm_accounts (
+			id, workspace_id, account_code, name, account_type, tier,
+			executive_sponsor, brm_owner_id, health_status, annual_value, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	_, err = r.db.ExecContext(ctx, query,
+		a.ID, a.WorkspaceID, a.AccountCode, a.Name, a.AccountType, a.Tier,
+		a.ExecutiveSponsor, a.BRMOwnerID, a.HealthStatus, a.AnnualValue, a.CreatedAt, a.UpdatedAt,
+	)
+	return err
 }
+
+func scanBRMAccount(scanner interface{ Scan(dest ...interface{}) error }) (*model.RelationshipAccount, error) {
+	var a model.RelationshipAccount
+	var sponsor, owner sql.NullString
+	err := scanner.Scan(
+		&a.ID, &a.WorkspaceID, &a.AccountCode, &a.Name, &a.AccountType, &a.Tier,
+		&sponsor, &owner, &a.HealthStatus, &a.AnnualValue, &a.CreatedAt, &a.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if sponsor.Valid {
+		a.ExecutiveSponsor = sponsor.String
+	}
+	if owner.Valid {
+		a.BRMOwnerID = owner.String
+	}
+	return &a, nil
+}
+
+// GetAccountByID retrieves a business account by ID
 func (r *sqlRelationshipRepository) GetAccountByID(ctx context.Context, id string) (*model.RelationshipAccount, error) {
-	return nil, errors.New("not implemented")
+	query := `
+		SELECT id, workspace_id, account_code, name, account_type, tier,
+		       executive_sponsor, brm_owner_id, health_status, annual_value, created_at, updated_at
+		FROM brm_accounts
+		WHERE id = ?`
+
+	a, err := scanBRMAccount(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBRMAccountNotFound
+		}
+		return nil, err
+	}
+	return a, nil
 }
+
+// GetAccountByCode retrieves a business account by account_code within a workspace
 func (r *sqlRelationshipRepository) GetAccountByCode(ctx context.Context, workspaceID, code string) (*model.RelationshipAccount, error) {
-	return nil, errors.New("not implemented")
+	query := `
+		SELECT id, workspace_id, account_code, name, account_type, tier,
+		       executive_sponsor, brm_owner_id, health_status, annual_value, created_at, updated_at
+		FROM brm_accounts
+		WHERE workspace_id = ? AND account_code = ?`
+
+	a, err := scanBRMAccount(r.db.QueryRowContext(ctx, query, workspaceID, code))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBRMAccountNotFound
+		}
+		return nil, err
+	}
+	return a, nil
 }
+
+// UpdateAccount updates an existing business account
 func (r *sqlRelationshipRepository) UpdateAccount(ctx context.Context, a *model.RelationshipAccount) error {
-	return errors.New("not implemented")
+	a.UpdatedAt = time.Now().UTC()
+
+	query := `
+		UPDATE brm_accounts
+		SET name = ?, tier = ?, executive_sponsor = ?, brm_owner_id = ?,
+		    health_status = ?, annual_value = ?, updated_at = ?
+		WHERE id = ?`
+
+	res, err := r.db.ExecContext(ctx, query,
+		a.Name, a.Tier, a.ExecutiveSponsor, a.BRMOwnerID,
+		a.HealthStatus, a.AnnualValue, a.UpdatedAt, a.ID,
+	)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMAccountNotFound
+	}
+	return nil
 }
+
+// DeleteAccount removes a business account
 func (r *sqlRelationshipRepository) DeleteAccount(ctx context.Context, id string) error {
-	return errors.New("not implemented")
+	res, err := r.db.ExecContext(ctx, "DELETE FROM brm_accounts WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMAccountNotFound
+	}
+	return nil
 }
+
+// ListAccounts queries business accounts based on filter criteria
 func (r *sqlRelationshipRepository) ListAccounts(ctx context.Context, filter model.BRMAccountFilter) ([]model.RelationshipAccount, int, error) {
-	return nil, 0, errors.New("not implemented")
+	var conditions []string
+	var args []interface{}
+
+	if filter.WorkspaceID != "" {
+		conditions = append(conditions, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AccountType != "" {
+		conditions = append(conditions, "account_type = ?")
+		args = append(args, filter.AccountType)
+	}
+	if filter.Tier != "" {
+		conditions = append(conditions, "tier = ?")
+		args = append(args, filter.Tier)
+	}
+	if filter.HealthStatus != "" {
+		conditions = append(conditions, "health_status = ?")
+		args = append(args, filter.HealthStatus)
+	}
+	if filter.BRMOwnerID != "" {
+		conditions = append(conditions, "brm_owner_id = ?")
+		args = append(args, filter.BRMOwnerID)
+	}
+	if filter.Search != "" {
+		conditions = append(conditions, "(name LIKE ? OR account_code LIKE ? OR executive_sponsor LIKE ?)")
+		s := "%" + filter.Search + "%"
+		args = append(args, s, s, s)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	var total int
+	err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM brm_accounts %s", whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	selectQuery := fmt.Sprintf(`
+		SELECT id, workspace_id, account_code, name, account_type, tier,
+		       executive_sponsor, brm_owner_id, health_status, annual_value, created_at, updated_at
+		FROM brm_accounts
+		%s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?`, whereClause)
+
+	rows, err := r.db.QueryContext(ctx, selectQuery, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var accounts []model.RelationshipAccount
+	for rows.Next() {
+		a, err := scanBRMAccount(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		accounts = append(accounts, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return accounts, total, nil
 }
 
 // Stakeholders stubs
