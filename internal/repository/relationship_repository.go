@@ -623,21 +623,203 @@ func (r *sqlRelationshipRepository) ListEngagements(ctx context.Context, filter 
 	return engagements, total, nil
 }
 
-// Commitments stubs
+// CreateCommitment inserts a new relationship commitment or improvement action
 func (r *sqlRelationshipRepository) CreateCommitment(ctx context.Context, c *model.RelationshipCommitment) error {
-	return errors.New("not implemented")
+	if c.ID == "" {
+		c.ID = uuid.New().String()
+	}
+	now := time.Now().UTC()
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = now
+	}
+	c.UpdatedAt = now
+	if c.Priority == "" {
+		c.Priority = model.BRMPriorityMedium
+	}
+	if c.Status == "" {
+		c.Status = model.BRMCommitmentOpen
+	}
+
+	query := `
+		INSERT INTO brm_commitments (
+			id, workspace_id, account_id, engagement_id, title, description,
+			owner_id, priority, status, due_date, fulfilled_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	_, err := r.db.ExecContext(ctx, query,
+		c.ID, c.WorkspaceID, c.AccountID, c.EngagementID, c.Title, c.Description,
+		c.OwnerID, c.Priority, c.Status, c.DueDate, c.FulfilledAt, c.CreatedAt, c.UpdatedAt,
+	)
+	return err
 }
+
+func scanBRMCommitment(scanner interface{ Scan(dest ...interface{}) error }) (*model.RelationshipCommitment, error) {
+	var c model.RelationshipCommitment
+	var engID, desc, ownerID sql.NullString
+	var dueDate, fulfilledAt sql.NullTime
+	err := scanner.Scan(
+		&c.ID, &c.WorkspaceID, &c.AccountID, &engID, &c.Title, &desc,
+		&ownerID, &c.Priority, &c.Status, &dueDate, &fulfilledAt, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if engID.Valid {
+		c.EngagementID = engID.String
+	}
+	if desc.Valid {
+		c.Description = desc.String
+	}
+	if ownerID.Valid {
+		c.OwnerID = ownerID.String
+	}
+	if dueDate.Valid {
+		c.DueDate = &dueDate.Time
+	}
+	if fulfilledAt.Valid {
+		c.FulfilledAt = &fulfilledAt.Time
+	}
+	return &c, nil
+}
+
+// GetCommitmentByID retrieves a relationship commitment by ID
 func (r *sqlRelationshipRepository) GetCommitmentByID(ctx context.Context, id string) (*model.RelationshipCommitment, error) {
-	return nil, errors.New("not implemented")
+	query := `
+		SELECT id, workspace_id, account_id, engagement_id, title, description,
+		       owner_id, priority, status, due_date, fulfilled_at, created_at, updated_at
+		FROM brm_commitments
+		WHERE id = ?`
+
+	c, err := scanBRMCommitment(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBRMCommitmentNotFound
+		}
+		return nil, err
+	}
+	return c, nil
 }
+
+// UpdateCommitment updates status, priority, owner, or fulfillment timestamp on a commitment
 func (r *sqlRelationshipRepository) UpdateCommitment(ctx context.Context, c *model.RelationshipCommitment) error {
-	return errors.New("not implemented")
+	c.UpdatedAt = time.Now().UTC()
+
+	query := `
+		UPDATE brm_commitments
+		SET description = ?, owner_id = ?, priority = ?, status = ?,
+		    due_date = ?, fulfilled_at = ?, updated_at = ?
+		WHERE id = ?`
+
+	res, err := r.db.ExecContext(ctx, query,
+		c.Description, c.OwnerID, c.Priority, c.Status,
+		c.DueDate, c.FulfilledAt, c.UpdatedAt, c.ID,
+	)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMCommitmentNotFound
+	}
+	return nil
 }
+
+// DeleteCommitment removes a relationship commitment
 func (r *sqlRelationshipRepository) DeleteCommitment(ctx context.Context, id string) error {
-	return errors.New("not implemented")
+	res, err := r.db.ExecContext(ctx, "DELETE FROM brm_commitments WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return ErrBRMCommitmentNotFound
+	}
+	return nil
 }
+
+// ListCommitments queries relationship commitments based on filter criteria
 func (r *sqlRelationshipRepository) ListCommitments(ctx context.Context, filter model.BRMCommitmentFilter) ([]model.RelationshipCommitment, int, error) {
-	return nil, 0, errors.New("not implemented")
+	var conditions []string
+	var args []interface{}
+
+	if filter.WorkspaceID != "" {
+		conditions = append(conditions, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AccountID != "" {
+		conditions = append(conditions, "account_id = ?")
+		args = append(args, filter.AccountID)
+	}
+	if filter.EngagementID != "" {
+		conditions = append(conditions, "engagement_id = ?")
+		args = append(args, filter.EngagementID)
+	}
+	if filter.Priority != "" {
+		conditions = append(conditions, "priority = ?")
+		args = append(args, filter.Priority)
+	}
+	if filter.Status != "" {
+		conditions = append(conditions, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.OwnerID != "" {
+		conditions = append(conditions, "owner_id = ?")
+		args = append(args, filter.OwnerID)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	var total int
+	err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM brm_commitments %s", whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	selectQuery := fmt.Sprintf(`
+		SELECT id, workspace_id, account_id, engagement_id, title, description,
+		       owner_id, priority, status, due_date, fulfilled_at, created_at, updated_at
+		FROM brm_commitments
+		%s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?`, whereClause)
+
+	rows, err := r.db.QueryContext(ctx, selectQuery, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var commitments []model.RelationshipCommitment
+	for rows.Next() {
+		c, err := scanBRMCommitment(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		commitments = append(commitments, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return commitments, total, nil
 }
 
 // Analytics stub
