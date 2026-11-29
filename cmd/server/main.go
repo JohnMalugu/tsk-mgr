@@ -231,6 +231,10 @@ func main() {
 	workforceSvc := service.NewWorkforceService(workforceRepo)
 	handler.InitWorkforceHandler(workforceSvc)
 
+	relationshipRepo := repository.NewRelationshipRepository(sqliteDB)
+	relationshipSvc := service.NewRelationshipService(relationshipRepo)
+	handler.InitRelationshipHandler(relationshipSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
