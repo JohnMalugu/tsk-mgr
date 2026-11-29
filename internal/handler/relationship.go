@@ -316,13 +316,100 @@ func (h *RelationshipHandler) DeleteEngagement(w http.ResponseWriter, r *http.Re
 	writeBRMJSON(w, http.StatusOK, map[string]string{"message": "relationship engagement deleted"})
 }
 
-// Commitments & Analytics stubs
-func (h *RelationshipHandler) ListCommitments(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) CreateCommitment(w http.ResponseWriter, r *http.Request) {}
-func (h *RelationshipHandler) GetCommitmentByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) UpdateCommitment(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) DeleteCommitment(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *RelationshipHandler) GetRelationshipAnalytics(w http.ResponseWriter, r *http.Request) {}
+// ListCommitments handles GET /v2/relationships/commitments
+func (h *RelationshipHandler) ListCommitments(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.BRMCommitmentFilter{
+		WorkspaceID:  getBRMWorkspaceID(r),
+		AccountID:    q.Get("account_id"),
+		EngagementID: q.Get("engagement_id"),
+		Priority:     q.Get("priority"),
+		Status:       q.Get("status"),
+		OwnerID:      q.Get("owner_id"),
+		Limit:        limit,
+		Offset:       offset,
+	}
+
+	commitments, total, err := h.svc.ListCommitments(r.Context(), filter)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+
+	writeBRMJSON(w, http.StatusOK, map[string]interface{}{
+		"commitments": commitments,
+		"total":       total,
+		"limit":       filter.Limit,
+		"offset":      filter.Offset,
+	})
+}
+
+// CreateCommitment handles POST /v2/relationships/commitments
+func (h *RelationshipHandler) CreateCommitment(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateBRMCommitmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBRMError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getBRMUser(r)
+	}
+
+	cm, err := h.svc.CreateCommitment(r.Context(), getBRMWorkspaceID(r), req)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusCreated, cm)
+}
+
+// GetCommitmentByID handles GET /v2/relationships/commitments/{id}
+func (h *RelationshipHandler) GetCommitmentByID(w http.ResponseWriter, r *http.Request, id string) {
+	cm, err := h.svc.GetCommitmentByID(r.Context(), id)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, cm)
+}
+
+// UpdateCommitment handles PUT /v2/relationships/commitments/{id}
+func (h *RelationshipHandler) UpdateCommitment(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateBRMCommitmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBRMError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	cm, err := h.svc.UpdateCommitment(r.Context(), id, req)
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, cm)
+}
+
+// DeleteCommitment handles DELETE /v2/relationships/commitments/{id}
+func (h *RelationshipHandler) DeleteCommitment(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCommitment(r.Context(), id); err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, map[string]string{"message": "relationship commitment deleted"})
+}
+
+// GetRelationshipAnalytics handles GET /v2/relationships/analytics
+func (h *RelationshipHandler) GetRelationshipAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetRelationshipAnalytics(r.Context(), getBRMWorkspaceID(r))
+	if err != nil {
+		handleBRMError(w, err)
+		return
+	}
+	writeBRMJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *RelationshipHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
