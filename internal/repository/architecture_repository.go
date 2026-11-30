@@ -235,24 +235,174 @@ func (r *architectureRepository) ListBlueprints(ctx context.Context, filter mode
 	return result, total, rows.Err()
 }
 
-// Decisions stubs
+// CreateDecision inserts a new Architecture Decision Record (ADR)
 func (r *architectureRepository) CreateDecision(ctx context.Context, adr *model.ArchitectureDecision) error {
+	query := `
+		INSERT INTO arch_decisions (
+			id, workspace_id, blueprint_id, adr_code, title, context, decision,
+			consequences, status, impact_level, author_id, approver_id, approved_at,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		adr.ID, adr.WorkspaceID, adr.BlueprintID, adr.ADRCode, adr.Title,
+		adr.Context, adr.Decision, adr.Consequences, adr.Status, adr.ImpactLevel,
+		adr.AuthorID, adr.ApproverID, adr.ApprovedAt, adr.CreatedAt, adr.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrArchDecisionCodeConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanArchDecision(row interface{ Scan(dest ...any) error }) (*model.ArchitectureDecision, error) {
+	var adr model.ArchitectureDecision
+	var bpID, cons, author, approver sql.NullString
+	var approvedAt sql.NullTime
+	if err := row.Scan(
+		&adr.ID, &adr.WorkspaceID, &bpID, &adr.ADRCode, &adr.Title,
+		&adr.Context, &adr.Decision, &cons, &adr.Status, &adr.ImpactLevel,
+		&author, &approver, &approvedAt, &adr.CreatedAt, &adr.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	adr.BlueprintID = bpID.String
+	adr.Consequences = cons.String
+	adr.AuthorID = author.String
+	adr.ApproverID = approver.String
+	if approvedAt.Valid {
+		t := approvedAt.Time
+		adr.ApprovedAt = &t
+	}
+	return &adr, nil
+}
+
+// GetDecisionByID fetches an ADR by ID
 func (r *architectureRepository) GetDecisionByID(ctx context.Context, id string) (*model.ArchitectureDecision, error) {
-	return nil, ErrArchDecisionNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, blueprint_id, adr_code, title, context, decision,
+		       consequences, status, impact_level, author_id, approver_id, approved_at,
+		       created_at, updated_at
+		FROM arch_decisions WHERE id = ?
+	`, id)
+	adr, err := scanArchDecision(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrArchDecisionNotFound
+	}
+	return adr, err
 }
+
+// GetDecisionByCode fetches an ADR by workspace and ADR code
 func (r *architectureRepository) GetDecisionByCode(ctx context.Context, workspaceID, adrCode string) (*model.ArchitectureDecision, error) {
-	return nil, ErrArchDecisionNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, blueprint_id, adr_code, title, context, decision,
+		       consequences, status, impact_level, author_id, approver_id, approved_at,
+		       created_at, updated_at
+		FROM arch_decisions WHERE workspace_id = ? AND adr_code = ?
+	`, workspaceID, adrCode)
+	adr, err := scanArchDecision(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrArchDecisionNotFound
+	}
+	return adr, err
 }
+
+// UpdateDecision updates an existing ADR
 func (r *architectureRepository) UpdateDecision(ctx context.Context, adr *model.ArchitectureDecision) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE arch_decisions
+		SET title = ?, context = ?, decision = ?, consequences = ?,
+		    status = ?, impact_level = ?, approver_id = ?, approved_at = ?, updated_at = ?
+		WHERE id = ?
+	`, adr.Title, adr.Context, adr.Decision, adr.Consequences,
+		adr.Status, adr.ImpactLevel, adr.ApproverID, adr.ApprovedAt, adr.UpdatedAt, adr.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchDecisionNotFound
+	}
 	return nil
 }
+
+// DeleteDecision deletes an ADR by ID
 func (r *architectureRepository) DeleteDecision(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM arch_decisions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchDecisionNotFound
+	}
 	return nil
 }
+
+// ListDecisions queries ADRs with filtering and pagination
 func (r *architectureRepository) ListDecisions(ctx context.Context, filter model.ArchDecisionFilter) ([]model.ArchitectureDecision, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.BlueprintID != "" {
+		where = append(where, "blueprint_id = ?")
+		args = append(args, filter.BlueprintID)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.ImpactLevel != "" {
+		where = append(where, "impact_level = ?")
+		args = append(args, filter.ImpactLevel)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(title) LIKE ? OR LOWER(adr_code) LIKE ? OR LOWER(decision) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM arch_decisions WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, blueprint_id, adr_code, title, context, decision,
+		       consequences, status, impact_level, author_id, approver_id, approved_at,
+		       created_at, updated_at
+		FROM arch_decisions WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ArchitectureDecision, 0)
+	for rows.Next() {
+		adr, err := scanArchDecision(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *adr)
+	}
+	return result, total, rows.Err()
 }
 
 // Standards stubs
