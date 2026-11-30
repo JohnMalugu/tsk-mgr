@@ -4145,6 +4145,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	archReviewsQuery := `
+	CREATE TABLE IF NOT EXISTS arch_reviews (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		blueprint_id TEXT,
+		review_type TEXT NOT NULL DEFAULT 'design_review',
+		title TEXT NOT NULL,
+		reviewer_id TEXT,
+		outcome TEXT NOT NULL DEFAULT 'pending',
+		risk_score INTEGER NOT NULL DEFAULT 0,
+		conditions TEXT,
+		reviewed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(archReviewsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
