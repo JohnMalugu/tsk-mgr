@@ -4124,6 +4124,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	archStandardsQuery := `
+	CREATE TABLE IF NOT EXISTS arch_standards (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		quadrant TEXT NOT NULL DEFAULT 'tools',
+		ring TEXT NOT NULL DEFAULT 'assess',
+		version TEXT,
+		rationale TEXT,
+		owner_id TEXT,
+		sunset_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, name)
+	);`
+
+	_, err = db.Exec(archStandardsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
