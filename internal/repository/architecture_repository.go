@@ -405,21 +405,147 @@ func (r *architectureRepository) ListDecisions(ctx context.Context, filter model
 	return result, total, rows.Err()
 }
 
-// Standards stubs
+// CreateStandard inserts a new technology standard on the enterprise Tech Radar
 func (r *architectureRepository) CreateStandard(ctx context.Context, std *model.TechnologyStandard) error {
+	query := `
+		INSERT INTO arch_standards (
+			id, workspace_id, name, quadrant, ring, version, rationale,
+			owner_id, sunset_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		std.ID, std.WorkspaceID, std.Name, std.Quadrant, std.Ring,
+		std.Version, std.Rationale, std.OwnerID, std.SunsetAt, std.CreatedAt, std.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrTechStandardNameConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanTechStandard(row interface{ Scan(dest ...any) error }) (*model.TechnologyStandard, error) {
+	var std model.TechnologyStandard
+	var version, rationale, owner sql.NullString
+	var sunsetAt sql.NullTime
+	if err := row.Scan(
+		&std.ID, &std.WorkspaceID, &std.Name, &std.Quadrant, &std.Ring,
+		&version, &rationale, &owner, &sunsetAt, &std.CreatedAt, &std.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	std.Version = version.String
+	std.Rationale = rationale.String
+	std.OwnerID = owner.String
+	if sunsetAt.Valid {
+		t := sunsetAt.Time
+		std.SunsetAt = &t
+	}
+	return &std, nil
+}
+
+// GetStandardByID fetches a technology standard by ID
 func (r *architectureRepository) GetStandardByID(ctx context.Context, id string) (*model.TechnologyStandard, error) {
-	return nil, ErrTechStandardNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, name, quadrant, ring, version, rationale,
+		       owner_id, sunset_at, created_at, updated_at
+		FROM arch_standards WHERE id = ?
+	`, id)
+	std, err := scanTechStandard(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTechStandardNotFound
+	}
+	return std, err
 }
+
+// UpdateStandard updates a technology standard
 func (r *architectureRepository) UpdateStandard(ctx context.Context, std *model.TechnologyStandard) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE arch_standards
+		SET ring = ?, version = ?, rationale = ?, owner_id = ?, sunset_at = ?, updated_at = ?
+		WHERE id = ?
+	`, std.Ring, std.Version, std.Rationale, std.OwnerID, std.SunsetAt, std.UpdatedAt, std.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrTechStandardNotFound
+	}
 	return nil
 }
+
+// DeleteStandard removes a technology standard by ID
 func (r *architectureRepository) DeleteStandard(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM arch_standards WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrTechStandardNotFound
+	}
 	return nil
 }
+
+// ListStandards queries technology standards with filtering and pagination
 func (r *architectureRepository) ListStandards(ctx context.Context, filter model.TechStandardFilter) ([]model.TechnologyStandard, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Quadrant != "" {
+		where = append(where, "quadrant = ?")
+		args = append(args, filter.Quadrant)
+	}
+	if filter.Ring != "" {
+		where = append(where, "ring = ?")
+		args = append(args, filter.Ring)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(rationale) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM arch_standards WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, name, quadrant, ring, version, rationale,
+		       owner_id, sunset_at, created_at, updated_at
+		FROM arch_standards WHERE %s
+		ORDER BY name ASC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.TechnologyStandard, 0)
+	for rows.Next() {
+		std, err := scanTechStandard(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *std)
+	}
+	return result, total, rows.Err()
 }
 
 // Reviews stubs
