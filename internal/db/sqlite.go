@@ -4589,6 +4589,14 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_brm_engagements_ws_type ON brm_engagements(workspace_id, engagement_type);
 	CREATE INDEX IF NOT EXISTS idx_brm_commitments_acc ON brm_commitments(account_id);
 	CREATE INDEX IF NOT EXISTS idx_brm_commitments_ws_status ON brm_commitments(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_arch_blueprints_ws_code ON arch_blueprints(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_arch_blueprints_ws_domain ON arch_blueprints(workspace_id, domain);
+	CREATE INDEX IF NOT EXISTS idx_arch_decisions_ws_code ON arch_decisions(workspace_id, adr_code);
+	CREATE INDEX IF NOT EXISTS idx_arch_decisions_bp ON arch_decisions(blueprint_id);
+	CREATE INDEX IF NOT EXISTS idx_arch_standards_ws_ring ON arch_standards(workspace_id, ring);
+	CREATE INDEX IF NOT EXISTS idx_arch_standards_ws_quad ON arch_standards(workspace_id, quadrant);
+	CREATE INDEX IF NOT EXISTS idx_arch_reviews_bp ON arch_reviews(blueprint_id);
+	CREATE INDEX IF NOT EXISTS idx_arch_reviews_ws_outcome ON arch_reviews(workspace_id, outcome);
 	`
 
 	_, err = db.Exec(indexQuery)
