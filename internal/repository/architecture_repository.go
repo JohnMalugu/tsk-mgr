@@ -548,21 +548,143 @@ func (r *architectureRepository) ListStandards(ctx context.Context, filter model
 	return result, total, rows.Err()
 }
 
-// Reviews stubs
+// CreateReview inserts a new Architecture Review Board (ARB) review
 func (r *architectureRepository) CreateReview(ctx context.Context, rev *model.ArchitectureReview) error {
-	return nil
+	query := `
+		INSERT INTO arch_reviews (
+			id, workspace_id, blueprint_id, review_type, title, reviewer_id,
+			outcome, risk_score, conditions, reviewed_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		rev.ID, rev.WorkspaceID, rev.BlueprintID, rev.ReviewType, rev.Title,
+		rev.ReviewerID, rev.Outcome, rev.RiskScore, rev.Conditions, rev.ReviewedAt,
+		rev.CreatedAt, rev.UpdatedAt,
+	)
+	return err
 }
+
+func scanArchReview(row interface{ Scan(dest ...any) error }) (*model.ArchitectureReview, error) {
+	var rev model.ArchitectureReview
+	var bpID, reviewer, conditions sql.NullString
+	var reviewedAt sql.NullTime
+	if err := row.Scan(
+		&rev.ID, &rev.WorkspaceID, &bpID, &rev.ReviewType, &rev.Title,
+		&reviewer, &rev.Outcome, &rev.RiskScore, &conditions, &reviewedAt,
+		&rev.CreatedAt, &rev.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	rev.BlueprintID = bpID.String
+	rev.ReviewerID = reviewer.String
+	rev.Conditions = conditions.String
+	if reviewedAt.Valid {
+		t := reviewedAt.Time
+		rev.ReviewedAt = &t
+	}
+	return &rev, nil
+}
+
+// GetReviewByID fetches an ARB review by ID
 func (r *architectureRepository) GetReviewByID(ctx context.Context, id string) (*model.ArchitectureReview, error) {
-	return nil, ErrArchReviewNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, blueprint_id, review_type, title, reviewer_id,
+		       outcome, risk_score, conditions, reviewed_at, created_at, updated_at
+		FROM arch_reviews WHERE id = ?
+	`, id)
+	rev, err := scanArchReview(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrArchReviewNotFound
+	}
+	return rev, err
 }
+
+// UpdateReview updates an ARB review
 func (r *architectureRepository) UpdateReview(ctx context.Context, rev *model.ArchitectureReview) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE arch_reviews
+		SET reviewer_id = ?, outcome = ?, risk_score = ?, conditions = ?,
+		    reviewed_at = ?, updated_at = ?
+		WHERE id = ?
+	`, rev.ReviewerID, rev.Outcome, rev.RiskScore, rev.Conditions, rev.ReviewedAt, rev.UpdatedAt, rev.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchReviewNotFound
+	}
 	return nil
 }
+
+// DeleteReview removes an ARB review by ID
 func (r *architectureRepository) DeleteReview(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM arch_reviews WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchReviewNotFound
+	}
 	return nil
 }
+
+// ListReviews queries ARB reviews with filtering and pagination
 func (r *architectureRepository) ListReviews(ctx context.Context, filter model.ArchReviewFilter) ([]model.ArchitectureReview, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.BlueprintID != "" {
+		where = append(where, "blueprint_id = ?")
+		args = append(args, filter.BlueprintID)
+	}
+	if filter.ReviewType != "" {
+		where = append(where, "review_type = ?")
+		args = append(args, filter.ReviewType)
+	}
+	if filter.Outcome != "" {
+		where = append(where, "outcome = ?")
+		args = append(args, filter.Outcome)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM arch_reviews WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, blueprint_id, review_type, title, reviewer_id,
+		       outcome, risk_score, conditions, reviewed_at, created_at, updated_at
+		FROM arch_reviews WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ArchitectureReview, 0)
+	for rows.Next() {
+		rev, err := scanArchReview(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *rev)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
