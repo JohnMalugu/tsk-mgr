@@ -67,3 +67,59 @@ type ArchitectureBlueprint struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
+
+// ADR lifecycle status constants
+const (
+	ADRStatusProposed   = "proposed"
+	ADRStatusAccepted   = "accepted"
+	ADRStatusSuperseded = "superseded"
+	ADRStatusDeprecated = "deprecated"
+	ADRStatusRejected   = "rejected"
+)
+
+// ADR impact level constants
+const (
+	ADRImpactStrategic = "strategic"
+	ADRImpactHigh      = "high"
+	ADRImpactMedium    = "medium"
+	ADRImpactLow       = "low"
+)
+
+// IsValidADRStatus validates an ADR lifecycle status
+func IsValidADRStatus(st string) bool {
+	switch st {
+	case ADRStatusProposed, ADRStatusAccepted, ADRStatusSuperseded, ADRStatusDeprecated, ADRStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidADRImpact validates an ADR impact level
+func IsValidADRImpact(imp string) bool {
+	switch imp {
+	case ADRImpactStrategic, ADRImpactHigh, ADRImpactMedium, ADRImpactLow:
+		return true
+	default:
+		return false
+	}
+}
+
+// ArchitectureDecision represents a formal Architecture Decision Record (ADR)
+type ArchitectureDecision struct {
+	ID           string     `json:"id"`
+	WorkspaceID  string     `json:"workspace_id"`
+	BlueprintID  string     `json:"blueprint_id,omitempty"`
+	ADRCode      string     `json:"adr_code"`
+	Title        string     `json:"title"`
+	Context      string     `json:"context"`
+	Decision     string     `json:"decision"`
+	Consequences string     `json:"consequences,omitempty"`
+	Status       string     `json:"status"`
+	ImpactLevel  string     `json:"impact_level"`
+	AuthorID     string     `json:"author_id,omitempty"`
+	ApproverID   string     `json:"approver_id,omitempty"`
+	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
