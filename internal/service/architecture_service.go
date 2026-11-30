@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	_ = uuid.New
-	_ = fmt.Sprintf
-	_ = strings.TrimSpace
-	_ = time.Now
-)
-
-var (
 	ErrArchBlueprintNotFound     = repository.ErrArchBlueprintNotFound
 	ErrArchBlueprintCodeConflict = repository.ErrArchBlueprintCodeConflict
 	ErrArchDecisionNotFound      = repository.ErrArchDecisionNotFound
@@ -288,37 +281,183 @@ func (s *architectureService) ListDecisions(ctx context.Context, filter model.Ar
 	return s.repo.ListDecisions(ctx, filter)
 }
 
-// Standards, Reviews & Analytics stubs
+// CreateStandard validates and registers a technology on the enterprise Tech Radar
 func (s *architectureService) CreateStandard(ctx context.Context, workspaceID string, req model.CreateTechStandardRequest) (*model.TechnologyStandard, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	quad := req.Quadrant
+	if quad == "" {
+		quad = model.TechQuadrantTools
+	}
+	ring := req.Ring
+	if ring == "" {
+		ring = model.TechRingAssess
+	}
+
+	now := time.Now().UTC()
+	std := &model.TechnologyStandard{
+		ID:          "std_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		Name:        strings.TrimSpace(req.Name),
+		Quadrant:    quad,
+		Ring:        ring,
+		Version:     strings.TrimSpace(req.Version),
+		Rationale:   strings.TrimSpace(req.Rationale),
+		OwnerID:     strings.TrimSpace(req.OwnerID),
+		SunsetAt:    req.SunsetAt,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateStandard(ctx, std); err != nil {
+		return nil, err
+	}
+	return std, nil
 }
+
 func (s *architectureService) GetStandardByID(ctx context.Context, id string) (*model.TechnologyStandard, error) {
-	return nil, ErrTechStandardNotFound
+	return s.repo.GetStandardByID(ctx, id)
 }
+
 func (s *architectureService) UpdateStandard(ctx context.Context, id string, req model.UpdateTechStandardRequest) (*model.TechnologyStandard, error) {
-	return nil, ErrTechStandardNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	std, err := s.repo.GetStandardByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Ring != nil {
+		std.Ring = *req.Ring
+	}
+	if req.Version != nil {
+		std.Version = strings.TrimSpace(*req.Version)
+	}
+	if req.Rationale != nil {
+		std.Rationale = strings.TrimSpace(*req.Rationale)
+	}
+	if req.OwnerID != nil {
+		std.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.SunsetAt != nil {
+		std.SunsetAt = req.SunsetAt
+	}
+	std.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateStandard(ctx, std); err != nil {
+		return nil, err
+	}
+	return std, nil
 }
+
 func (s *architectureService) DeleteStandard(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteStandard(ctx, id)
 }
+
 func (s *architectureService) ListStandards(ctx context.Context, filter model.TechStandardFilter) ([]model.TechnologyStandard, int, error) {
-	return nil, 0, nil
+	return s.repo.ListStandards(ctx, filter)
 }
+
+// CreateReview schedules a new Architecture Review Board (ARB) review
 func (s *architectureService) CreateReview(ctx context.Context, workspaceID string, req model.CreateArchReviewRequest) (*model.ArchitectureReview, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if req.BlueprintID != "" {
+		if _, err := s.repo.GetBlueprintByID(ctx, req.BlueprintID); err != nil {
+			return nil, err
+		}
+	}
+
+	rt := req.ReviewType
+	if rt == "" {
+		rt = model.ArchReviewDesign
+	}
+
+	now := time.Now().UTC()
+	rev := &model.ArchitectureReview{
+		ID:          "arb_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		BlueprintID: req.BlueprintID,
+		ReviewType:  rt,
+		Title:       strings.TrimSpace(req.Title),
+		ReviewerID:  strings.TrimSpace(req.ReviewerID),
+		Outcome:     model.ArchOutcomePending,
+		RiskScore:   req.RiskScore,
+		Conditions:  strings.TrimSpace(req.Conditions),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateReview(ctx, rev); err != nil {
+		return nil, err
+	}
+	return rev, nil
 }
+
 func (s *architectureService) GetReviewByID(ctx context.Context, id string) (*model.ArchitectureReview, error) {
-	return nil, ErrArchReviewNotFound
+	return s.repo.GetReviewByID(ctx, id)
 }
+
+// CompleteReview finalizes an ARB review and auto-promotes linked draft/in_review blueprints on approval
 func (s *architectureService) CompleteReview(ctx context.Context, id string, req model.CompleteArchReviewRequest) (*model.ArchitectureReview, error) {
-	return nil, ErrArchReviewNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	rev, err := s.repo.GetReviewByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	rev.Outcome = req.Outcome
+	if req.RiskScore != nil {
+		rev.RiskScore = *req.RiskScore
+	}
+	if strings.TrimSpace(req.ReviewerID) != "" {
+		rev.ReviewerID = strings.TrimSpace(req.ReviewerID)
+	}
+	if strings.TrimSpace(req.Conditions) != "" {
+		rev.Conditions = strings.TrimSpace(req.Conditions)
+	}
+	rev.ReviewedAt = &now
+	rev.UpdatedAt = now
+
+	if err := s.repo.UpdateReview(ctx, rev); err != nil {
+		return nil, err
+	}
+
+	// Auto-promote linked draft or in_review blueprint when ARB approves
+	if rev.BlueprintID != "" && rev.Outcome == model.ArchOutcomeApproved {
+		if bp, bpErr := s.repo.GetBlueprintByID(ctx, rev.BlueprintID); bpErr == nil {
+			if bp.Status == model.ArchBlueprintDraft || bp.Status == model.ArchBlueprintInReview {
+				bp.Status = model.ArchBlueprintApproved
+				bp.UpdatedAt = now
+				_ = s.repo.UpdateBlueprint(ctx, bp)
+			}
+		}
+	}
+
+	return rev, nil
 }
+
 func (s *architectureService) DeleteReview(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteReview(ctx, id)
 }
+
 func (s *architectureService) ListReviews(ctx context.Context, filter model.ArchReviewFilter) ([]model.ArchitectureReview, int, error) {
-	return nil, 0, nil
+	return s.repo.ListReviews(ctx, filter)
 }
+
 func (s *architectureService) GetArchitectureAnalytics(ctx context.Context, workspaceID string) (*model.ArchitectureAnalytics, error) {
-	return &model.ArchitectureAnalytics{}, nil
+	return s.repo.GetArchitectureAnalytics(ctx, workspaceID)
 }
