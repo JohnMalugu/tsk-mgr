@@ -4099,6 +4099,31 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	archDecisionsQuery := `
+	CREATE TABLE IF NOT EXISTS arch_decisions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		blueprint_id TEXT,
+		adr_code TEXT NOT NULL,
+		title TEXT NOT NULL,
+		context TEXT NOT NULL,
+		decision TEXT NOT NULL,
+		consequences TEXT,
+		status TEXT NOT NULL DEFAULT 'proposed',
+		impact_level TEXT NOT NULL DEFAULT 'medium',
+		author_id TEXT,
+		approver_id TEXT,
+		approved_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, adr_code)
+	);`
+
+	_, err = db.Exec(archDecisionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
