@@ -255,18 +255,184 @@ func (h *ArchitectureHandler) DeleteDecision(w http.ResponseWriter, r *http.Requ
 	writeArchJSON(w, http.StatusOK, map[string]string{"message": "architecture decision deleted"})
 }
 
-// Standards, Reviews & Analytics stubs
-func (h *ArchitectureHandler) ListStandards(w http.ResponseWriter, r *http.Request) {}
-func (h *ArchitectureHandler) CreateStandard(w http.ResponseWriter, r *http.Request) {}
-func (h *ArchitectureHandler) GetStandardByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) UpdateStandard(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) DeleteStandard(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) ListReviews(w http.ResponseWriter, r *http.Request) {}
-func (h *ArchitectureHandler) CreateReview(w http.ResponseWriter, r *http.Request) {}
-func (h *ArchitectureHandler) GetReviewByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) CompleteReview(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) DeleteReview(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *ArchitectureHandler) GetArchitectureAnalytics(w http.ResponseWriter, r *http.Request) {}
+// ListStandards handles GET /v2/architecture/standards
+func (h *ArchitectureHandler) ListStandards(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.TechStandardFilter{
+		WorkspaceID: getArchWorkspaceID(r),
+		Quadrant:    q.Get("quadrant"),
+		Ring:        q.Get("ring"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	standards, total, err := h.svc.ListStandards(r.Context(), filter)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+
+	writeArchJSON(w, http.StatusOK, map[string]interface{}{
+		"standards": standards,
+		"total":     total,
+		"limit":     filter.Limit,
+		"offset":    filter.Offset,
+	})
+}
+
+// CreateStandard handles POST /v2/architecture/standards
+func (h *ArchitectureHandler) CreateStandard(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateTechStandardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeArchError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getArchUser(r)
+	}
+
+	std, err := h.svc.CreateStandard(r.Context(), getArchWorkspaceID(r), req)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusCreated, std)
+}
+
+// GetStandardByID handles GET /v2/architecture/standards/{id}
+func (h *ArchitectureHandler) GetStandardByID(w http.ResponseWriter, r *http.Request, id string) {
+	std, err := h.svc.GetStandardByID(r.Context(), id)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, std)
+}
+
+// UpdateStandard handles PUT /v2/architecture/standards/{id}
+func (h *ArchitectureHandler) UpdateStandard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateTechStandardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeArchError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	std, err := h.svc.UpdateStandard(r.Context(), id, req)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, std)
+}
+
+// DeleteStandard handles DELETE /v2/architecture/standards/{id}
+func (h *ArchitectureHandler) DeleteStandard(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteStandard(r.Context(), id); err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, map[string]string{"message": "technology standard deleted"})
+}
+
+// ListReviews handles GET /v2/architecture/reviews
+func (h *ArchitectureHandler) ListReviews(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.ArchReviewFilter{
+		WorkspaceID: getArchWorkspaceID(r),
+		BlueprintID: q.Get("blueprint_id"),
+		ReviewType:  q.Get("review_type"),
+		Outcome:     q.Get("outcome"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	reviews, total, err := h.svc.ListReviews(r.Context(), filter)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+
+	writeArchJSON(w, http.StatusOK, map[string]interface{}{
+		"reviews": reviews,
+		"total":   total,
+		"limit":   filter.Limit,
+		"offset":  filter.Offset,
+	})
+}
+
+// CreateReview handles POST /v2/architecture/reviews
+func (h *ArchitectureHandler) CreateReview(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateArchReviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeArchError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ReviewerID == "" {
+		req.ReviewerID = getArchUser(r)
+	}
+
+	rev, err := h.svc.CreateReview(r.Context(), getArchWorkspaceID(r), req)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusCreated, rev)
+}
+
+// GetReviewByID handles GET /v2/architecture/reviews/{id}
+func (h *ArchitectureHandler) GetReviewByID(w http.ResponseWriter, r *http.Request, id string) {
+	rev, err := h.svc.GetReviewByID(r.Context(), id)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, rev)
+}
+
+// CompleteReview handles POST /v2/architecture/reviews/{id}/complete
+func (h *ArchitectureHandler) CompleteReview(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.CompleteArchReviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeArchError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ReviewerID == "" {
+		req.ReviewerID = getArchUser(r)
+	}
+
+	rev, err := h.svc.CompleteReview(r.Context(), id, req)
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, rev)
+}
+
+// DeleteReview handles DELETE /v2/architecture/reviews/{id}
+func (h *ArchitectureHandler) DeleteReview(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteReview(r.Context(), id); err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, map[string]string{"message": "architecture review deleted"})
+}
+
+// GetArchitectureAnalytics handles GET /v2/architecture/analytics
+func (h *ArchitectureHandler) GetArchitectureAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetArchitectureAnalytics(r.Context(), getArchWorkspaceID(r))
+	if err != nil {
+		handleArchError(w, err)
+		return
+	}
+	writeArchJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *ArchitectureHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
