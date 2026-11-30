@@ -74,42 +74,218 @@ func NewArchitectureService(repo repository.ArchitectureRepository) Architecture
 	return &architectureService{repo: repo}
 }
 
-// Blueprint & ADR stubs
+// CreateBlueprint validates and registers a new enterprise architecture blueprint
 func (s *architectureService) CreateBlueprint(ctx context.Context, workspaceID string, req model.CreateArchBlueprintRequest) (*model.ArchitectureBlueprint, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("ARCH-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	domain := req.Domain
+	if domain == "" {
+		domain = model.ArchDomainApplication
+	}
+	version := strings.TrimSpace(req.Version)
+	if version == "" {
+		version = "1.0.0"
+	}
+	status := req.Status
+	if status == "" {
+		status = model.ArchBlueprintDraft
+	}
+
+	now := time.Now().UTC()
+	bp := &model.ArchitectureBlueprint{
+		ID:           "bp_" + uuid.New().String(),
+		WorkspaceID:  req.WorkspaceID,
+		Code:         code,
+		Name:         strings.TrimSpace(req.Name),
+		Domain:       domain,
+		Version:      version,
+		Description:  strings.TrimSpace(req.Description),
+		OwnerID:      strings.TrimSpace(req.OwnerID),
+		Status:       status,
+		NextReviewAt: req.NextReviewAt,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.repo.CreateBlueprint(ctx, bp); err != nil {
+		return nil, err
+	}
+	return bp, nil
 }
+
 func (s *architectureService) GetBlueprintByID(ctx context.Context, id string) (*model.ArchitectureBlueprint, error) {
-	return nil, ErrArchBlueprintNotFound
+	return s.repo.GetBlueprintByID(ctx, id)
 }
+
 func (s *architectureService) GetBlueprintByCode(ctx context.Context, workspaceID, code string) (*model.ArchitectureBlueprint, error) {
-	return nil, ErrArchBlueprintNotFound
+	return s.repo.GetBlueprintByCode(ctx, workspaceID, code)
 }
+
 func (s *architectureService) UpdateBlueprint(ctx context.Context, id string, req model.UpdateArchBlueprintRequest) (*model.ArchitectureBlueprint, error) {
-	return nil, ErrArchBlueprintNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	bp, err := s.repo.GetBlueprintByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		bp.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Version != nil {
+		bp.Version = strings.TrimSpace(*req.Version)
+	}
+	if req.Description != nil {
+		bp.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.OwnerID != nil {
+		bp.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.Status != nil {
+		bp.Status = *req.Status
+	}
+	if req.NextReviewAt != nil {
+		bp.NextReviewAt = req.NextReviewAt
+	}
+	bp.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateBlueprint(ctx, bp); err != nil {
+		return nil, err
+	}
+	return bp, nil
 }
+
 func (s *architectureService) DeleteBlueprint(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteBlueprint(ctx, id)
 }
+
 func (s *architectureService) ListBlueprints(ctx context.Context, filter model.ArchBlueprintFilter) ([]model.ArchitectureBlueprint, int, error) {
-	return nil, 0, nil
+	return s.repo.ListBlueprints(ctx, filter)
 }
+
+// CreateDecision validates and records a new Architecture Decision Record (ADR)
 func (s *architectureService) CreateDecision(ctx context.Context, workspaceID string, req model.CreateArchDecisionRequest) (*model.ArchitectureDecision, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if req.BlueprintID != "" {
+		if _, err := s.repo.GetBlueprintByID(ctx, req.BlueprintID); err != nil {
+			return nil, err
+		}
+	}
+
+	adrCode := strings.TrimSpace(req.ADRCode)
+	if adrCode == "" {
+		adrCode = fmt.Sprintf("ADR-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	status := req.Status
+	if status == "" {
+		status = model.ADRStatusProposed
+	}
+	impact := req.ImpactLevel
+	if impact == "" {
+		impact = model.ADRImpactMedium
+	}
+
+	now := time.Now().UTC()
+	var approvedAt *time.Time
+	if status == model.ADRStatusAccepted {
+		t := now
+		approvedAt = &t
+	}
+
+	adr := &model.ArchitectureDecision{
+		ID:           "adr_" + uuid.New().String(),
+		WorkspaceID:  req.WorkspaceID,
+		BlueprintID:  req.BlueprintID,
+		ADRCode:      adrCode,
+		Title:        strings.TrimSpace(req.Title),
+		Context:      strings.TrimSpace(req.Context),
+		Decision:     strings.TrimSpace(req.Decision),
+		Consequences: strings.TrimSpace(req.Consequences),
+		Status:       status,
+		ImpactLevel:  impact,
+		AuthorID:     strings.TrimSpace(req.AuthorID),
+		ApprovedAt:   approvedAt,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.repo.CreateDecision(ctx, adr); err != nil {
+		return nil, err
+	}
+	return adr, nil
 }
+
 func (s *architectureService) GetDecisionByID(ctx context.Context, id string) (*model.ArchitectureDecision, error) {
-	return nil, ErrArchDecisionNotFound
+	return s.repo.GetDecisionByID(ctx, id)
 }
+
 func (s *architectureService) GetDecisionByCode(ctx context.Context, workspaceID, adrCode string) (*model.ArchitectureDecision, error) {
-	return nil, ErrArchDecisionNotFound
+	return s.repo.GetDecisionByCode(ctx, workspaceID, adrCode)
 }
+
+// UpdateDecision advances an ADR's details or status, auto-stamping ApprovedAt when accepted
 func (s *architectureService) UpdateDecision(ctx context.Context, id string, req model.UpdateArchDecisionRequest) (*model.ArchitectureDecision, error) {
-	return nil, ErrArchDecisionNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	adr, err := s.repo.GetDecisionByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Title != nil {
+		adr.Title = strings.TrimSpace(*req.Title)
+	}
+	if req.Context != nil {
+		adr.Context = strings.TrimSpace(*req.Context)
+	}
+	if req.Decision != nil {
+		adr.Decision = strings.TrimSpace(*req.Decision)
+	}
+	if req.Consequences != nil {
+		adr.Consequences = strings.TrimSpace(*req.Consequences)
+	}
+	if req.ImpactLevel != nil {
+		adr.ImpactLevel = *req.ImpactLevel
+	}
+	if req.ApproverID != nil {
+		adr.ApproverID = strings.TrimSpace(*req.ApproverID)
+	}
+	if req.Status != nil {
+		adr.Status = *req.Status
+		if *req.Status == model.ADRStatusAccepted && adr.ApprovedAt == nil {
+			now := time.Now().UTC()
+			adr.ApprovedAt = &now
+		}
+	}
+	adr.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateDecision(ctx, adr); err != nil {
+		return nil, err
+	}
+	return adr, nil
 }
+
 func (s *architectureService) DeleteDecision(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteDecision(ctx, id)
 }
+
 func (s *architectureService) ListDecisions(ctx context.Context, filter model.ArchDecisionFilter) ([]model.ArchitectureDecision, int, error) {
-	return nil, 0, nil
+	return s.repo.ListDecisions(ctx, filter)
 }
 
 // Standards, Reviews & Analytics stubs
