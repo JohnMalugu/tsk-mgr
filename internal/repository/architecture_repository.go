@@ -74,24 +74,165 @@ func NewArchitectureRepository(db *sql.DB) ArchitectureRepository {
 	return &architectureRepository{db: db}
 }
 
-// Blueprints stubs
+// CreateBlueprint inserts a new architecture blueprint
 func (r *architectureRepository) CreateBlueprint(ctx context.Context, bp *model.ArchitectureBlueprint) error {
+	query := `
+		INSERT INTO arch_blueprints (
+			id, workspace_id, code, name, domain, version, description,
+			owner_id, status, next_review_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		bp.ID, bp.WorkspaceID, bp.Code, bp.Name, bp.Domain, bp.Version,
+		bp.Description, bp.OwnerID, bp.Status, bp.NextReviewAt, bp.CreatedAt, bp.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrArchBlueprintCodeConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanArchBlueprint(row interface{ Scan(dest ...any) error }) (*model.ArchitectureBlueprint, error) {
+	var bp model.ArchitectureBlueprint
+	var desc, owner sql.NullString
+	var nextReview sql.NullTime
+	if err := row.Scan(
+		&bp.ID, &bp.WorkspaceID, &bp.Code, &bp.Name, &bp.Domain, &bp.Version,
+		&desc, &owner, &bp.Status, &nextReview, &bp.CreatedAt, &bp.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	bp.Description = desc.String
+	bp.OwnerID = owner.String
+	if nextReview.Valid {
+		t := nextReview.Time
+		bp.NextReviewAt = &t
+	}
+	return &bp, nil
+}
+
+// GetBlueprintByID fetches an architecture blueprint by ID
 func (r *architectureRepository) GetBlueprintByID(ctx context.Context, id string) (*model.ArchitectureBlueprint, error) {
-	return nil, ErrArchBlueprintNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, domain, version, description,
+		       owner_id, status, next_review_at, created_at, updated_at
+		FROM arch_blueprints WHERE id = ?
+	`, id)
+	bp, err := scanArchBlueprint(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrArchBlueprintNotFound
+	}
+	return bp, err
 }
+
+// GetBlueprintByCode fetches an architecture blueprint by workspace and code
 func (r *architectureRepository) GetBlueprintByCode(ctx context.Context, workspaceID, code string) (*model.ArchitectureBlueprint, error) {
-	return nil, ErrArchBlueprintNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, domain, version, description,
+		       owner_id, status, next_review_at, created_at, updated_at
+		FROM arch_blueprints WHERE workspace_id = ? AND code = ?
+	`, workspaceID, code)
+	bp, err := scanArchBlueprint(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrArchBlueprintNotFound
+	}
+	return bp, err
 }
+
+// UpdateBlueprint updates an existing architecture blueprint
 func (r *architectureRepository) UpdateBlueprint(ctx context.Context, bp *model.ArchitectureBlueprint) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE arch_blueprints
+		SET name = ?, version = ?, description = ?, owner_id = ?,
+		    status = ?, next_review_at = ?, updated_at = ?
+		WHERE id = ?
+	`, bp.Name, bp.Version, bp.Description, bp.OwnerID, bp.Status, bp.NextReviewAt, bp.UpdatedAt, bp.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchBlueprintNotFound
+	}
 	return nil
 }
+
+// DeleteBlueprint removes an architecture blueprint by ID
 func (r *architectureRepository) DeleteBlueprint(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM arch_blueprints WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrArchBlueprintNotFound
+	}
 	return nil
 }
+
+// ListBlueprints queries blueprints with filtering and pagination
 func (r *architectureRepository) ListBlueprints(ctx context.Context, filter model.ArchBlueprintFilter) ([]model.ArchitectureBlueprint, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Domain != "" {
+		where = append(where, "domain = ?")
+		args = append(args, filter.Domain)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.OwnerID != "" {
+		where = append(where, "owner_id = ?")
+		args = append(args, filter.OwnerID)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ? OR LOWER(description) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM arch_blueprints WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, domain, version, description,
+		       owner_id, status, next_review_at, created_at, updated_at
+		FROM arch_blueprints WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ArchitectureBlueprint, 0)
+	for rows.Next() {
+		bp, err := scanArchBlueprint(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *bp)
+	}
+	return result, total, rows.Err()
 }
 
 // Decisions stubs
