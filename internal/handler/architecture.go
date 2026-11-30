@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // ArchitectureHandler exposes HTTP endpoints for ITIL 4 Architecture Management
 type ArchitectureHandler struct {
 	svc service.ArchitectureService
@@ -434,7 +430,138 @@ func (h *ArchitectureHandler) GetArchitectureAnalytics(w http.ResponseWriter, r 
 	writeArchJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/architecture/* HTTP requests
 func (h *ArchitectureHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/architecture")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetArchitectureAnalytics(w, r)
+			return
+		}
+		writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "blueprints":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListBlueprints(w, r)
+			case http.MethodPost:
+				h.CreateBlueprint(w, r)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetBlueprintByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateBlueprint(w, r, id)
+			case http.MethodDelete:
+				h.DeleteBlueprint(w, r, id)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "decisions":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListDecisions(w, r)
+			case http.MethodPost:
+				h.CreateDecision(w, r)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetDecisionByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateDecision(w, r, id)
+			case http.MethodDelete:
+				h.DeleteDecision(w, r, id)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "standards":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListStandards(w, r)
+			case http.MethodPost:
+				h.CreateStandard(w, r)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetStandardByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateStandard(w, r, id)
+			case http.MethodDelete:
+				h.DeleteStandard(w, r, id)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "reviews":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListReviews(w, r)
+			case http.MethodPost:
+				h.CreateReview(w, r)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetReviewByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteReview(w, r, id)
+			default:
+				writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "complete" {
+			if r.Method == http.MethodPost {
+				h.CompleteReview(w, r, parts[1])
+				return
+			}
+			writeArchError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+
 	writeArchError(w, http.StatusNotFound, "route not found")
 }
