@@ -235,6 +235,10 @@ func main() {
 	relationshipSvc := service.NewRelationshipService(relationshipRepo)
 	handler.InitRelationshipHandler(relationshipSvc)
 
+	archRepo := repository.NewArchitectureRepository(sqliteDB)
+	archSvc := service.NewArchitectureService(archRepo)
+	handler.InitArchitectureHandler(archSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
