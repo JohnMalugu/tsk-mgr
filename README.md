@@ -546,6 +546,16 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/relationships/commitments` to list or create stakeholder commitments and service improvement actions linked to accounts and engagements
 - `GET|PUT|DELETE /v2/relationships/commitments/{id}` to inspect, advance lifecycle status (`open`, `in_progress`, `fulfilled`, `at_risk`, `cancelled`) with automatic fulfillment timestamping, or remove a commitment
 - `GET /v2/relationships/analytics?workspace_id={id}` for executive Business Relationship Management (BRM) posture reporting, strategic/at-risk/critical account counts, promoter/detractor sentiment, average engagement rating, commitment fulfillment rate (%), tier/health distributions, and composite BRM Health Index (0–100)
+- `GET|POST /v2/architecture/blueprints` to list enterprise reference architecture blueprints (`workspace_id`, `domain`, `status`, `owner_id`, `search`, `limit`, `offset`) or register blueprints across domains (`business`, `application`, `data`, `technology`, `security`, `integration`)
+- `GET|PUT|DELETE /v2/architecture/blueprints/{id}` to inspect, update version/lifecycle status (`draft`, `in_review`, `approved`, `deprecated`, `retired`), or remove an architecture blueprint
+- `GET|POST /v2/architecture/decisions` to browse or author Architecture Decision Records (ADRs) with impact levels (`strategic`, `high`, `medium`, `low`) and lifecycle status (`proposed`, `accepted`, `superseded`, `deprecated`, `rejected`)
+- `GET|PUT|DELETE /v2/architecture/decisions/{id}` to inspect, update/accept an ADR (with automatic `approved_at` timestamping), or remove a decision record
+- `GET|POST /v2/architecture/standards` to query or register Technology Radar standards across quadrants (`languages_frameworks`, `platforms`, `tools`, `techniques`, `data_management`) and adoption rings (`adopt`, `trial`, `assess`, `hold`)
+- `GET|PUT|DELETE /v2/architecture/standards/{id}` to inspect, promote/hold a technology standard, or remove it from the Tech Radar
+- `GET|POST /v2/architecture/reviews` to list or schedule Architecture Review Board (ARB) governance reviews (`design_review`, `security_review`, `cloud_readiness`, `compliance_gate`, `exception_review`) with risk scoring (0–100)
+- `GET|DELETE /v2/architecture/reviews/{id}` to fetch or delete an ARB review
+- `POST /v2/architecture/reviews/{id}/complete` to finalize an ARB review decision (`approved`, `approved_with_conditions`, `changes_requested`, `rejected`) with automatic promotion of linked `draft`/`in_review` blueprints upon approval
+- `GET /v2/architecture/analytics?workspace_id={id}` for executive Architecture Governance posture reporting, blueprint/ADR/standard counts, ARB approval rate (%), average review risk score, domain/ring distributions, and composite Architecture Health Index (0–100)
 
 ## Current limitations
 
