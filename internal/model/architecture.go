@@ -123,3 +123,56 @@ type ArchitectureDecision struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
+
+// Technology Radar quadrant constants
+const (
+	TechQuadrantLanguagesFrameworks = "languages_frameworks"
+	TechQuadrantPlatforms           = "platforms"
+	TechQuadrantTools               = "tools"
+	TechQuadrantTechniques          = "techniques"
+	TechQuadrantDataManagement      = "data_management"
+)
+
+// Technology Radar adoption ring constants
+const (
+	TechRingAdopt  = "adopt"
+	TechRingTrial  = "trial"
+	TechRingAssess = "assess"
+	TechRingHold   = "hold"
+)
+
+// IsValidTechQuadrant validates a technology radar quadrant
+func IsValidTechQuadrant(q string) bool {
+	switch q {
+	case TechQuadrantLanguagesFrameworks, TechQuadrantPlatforms, TechQuadrantTools,
+		TechQuadrantTechniques, TechQuadrantDataManagement:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidTechRing validates a technology radar adoption ring
+func IsValidTechRing(r string) bool {
+	switch r {
+	case TechRingAdopt, TechRingTrial, TechRingAssess, TechRingHold:
+		return true
+	default:
+		return false
+	}
+}
+
+// TechnologyStandard represents an evaluated or governed technology on the enterprise Tech Radar
+type TechnologyStandard struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	Name        string     `json:"name"`
+	Quadrant    string     `json:"quadrant"`
+	Ring        string     `json:"ring"`
+	Version     string     `json:"version,omitempty"`
+	Rationale   string     `json:"rationale,omitempty"`
+	OwnerID     string     `json:"owner_id,omitempty"`
+	SunsetAt    *time.Time `json:"sunset_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
