@@ -7,16 +7,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
-)
-
-var (
-	_ = fmt.Sprintf
-	_ = math.Round
-	_ = strings.Join
-	_ = time.Now
 )
 
 var (
@@ -687,7 +679,101 @@ func (r *architectureRepository) ListReviews(ctx context.Context, filter model.A
 	return result, total, rows.Err()
 }
 
-// Analytics stub
+// GetArchitectureAnalytics aggregates executive Architecture Management & Governance KPIs
 func (r *architectureRepository) GetArchitectureAnalytics(ctx context.Context, workspaceID string) (*model.ArchitectureAnalytics, error) {
-	return &model.ArchitectureAnalytics{}, nil
+	stats := &model.ArchitectureAnalytics{
+		DomainDistribution: make(map[string]int),
+		RingDistribution:   make(map[string]int),
+	}
+
+	// Blueprint counts
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_blueprints WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalBlueprints)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_blueprints WHERE workspace_id = ? AND status = ?`, workspaceID, model.ArchBlueprintApproved).Scan(&stats.ApprovedBlueprints)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_blueprints WHERE workspace_id = ? AND status IN (?, ?)`, workspaceID, model.ArchBlueprintDeprecated, model.ArchBlueprintRetired).Scan(&stats.DeprecatedBlueprints)
+
+	// Domain distribution
+	domRows, err := r.db.QueryContext(ctx, `SELECT domain, COUNT(*) FROM arch_blueprints WHERE workspace_id = ? GROUP BY domain`, workspaceID)
+	if err == nil {
+		defer domRows.Close()
+		for domRows.Next() {
+			var dom string
+			var cnt int
+			if scanErr := domRows.Scan(&dom, &cnt); scanErr == nil {
+				stats.DomainDistribution[dom] = cnt
+			}
+		}
+	}
+
+	// ADR counts
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_decisions WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalDecisions)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_decisions WHERE workspace_id = ? AND status = ?`, workspaceID, model.ADRStatusAccepted).Scan(&stats.AcceptedDecisions)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_decisions WHERE workspace_id = ? AND status = ?`, workspaceID, model.ADRStatusProposed).Scan(&stats.ProposedDecisions)
+
+	// Technology standards counts
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_standards WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalStandards)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_standards WHERE workspace_id = ? AND ring = ?`, workspaceID, model.TechRingAdopt).Scan(&stats.AdoptStandards)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_standards WHERE workspace_id = ? AND ring = ?`, workspaceID, model.TechRingHold).Scan(&stats.HoldStandards)
+
+	// Ring distribution
+	ringRows, err := r.db.QueryContext(ctx, `SELECT ring, COUNT(*) FROM arch_standards WHERE workspace_id = ? GROUP BY ring`, workspaceID)
+	if err == nil {
+		defer ringRows.Close()
+		for ringRows.Next() {
+			var ring string
+			var cnt int
+			if scanErr := ringRows.Scan(&ring, &cnt); scanErr == nil {
+				stats.RingDistribution[ring] = cnt
+			}
+		}
+	}
+
+	// ARB review counts & risk
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_reviews WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalReviews)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_reviews WHERE workspace_id = ? AND outcome = ?`, workspaceID, model.ArchOutcomePending).Scan(&stats.PendingReviews)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM arch_reviews WHERE workspace_id = ? AND outcome IN (?, ?)`, workspaceID, model.ArchOutcomeApproved, model.ArchOutcomeApprovedWithConditions).Scan(&stats.ApprovedReviews)
+
+	var avgRisk sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `SELECT AVG(risk_score) FROM arch_reviews WHERE workspace_id = ?`, workspaceID).Scan(&avgRisk)
+	if avgRisk.Valid {
+		stats.AvgReviewRiskScore = math.Round(avgRisk.Float64*100) / 100
+	}
+
+	completedReviews := stats.TotalReviews - stats.PendingReviews
+	if completedReviews > 0 {
+		stats.ReviewApprovalRate = math.Round((float64(stats.ApprovedReviews)/float64(completedReviews))*10000) / 100
+	}
+
+	// Composite Architecture Health Index (0-100)
+	// Weighted: 30% blueprint approval ratio, 25% ADR acceptance ratio, 25% ARB approval rate, 20% inverse avg risk
+	bpScore := 100.0
+	if stats.TotalBlueprints > 0 {
+		bpScore = (float64(stats.ApprovedBlueprints) / float64(stats.TotalBlueprints)) * 100.0
+	}
+	adrScore := 100.0
+	if stats.TotalDecisions > 0 {
+		adrScore = (float64(stats.AcceptedDecisions) / float64(stats.TotalDecisions)) * 100.0
+	}
+	reviewScore := 100.0
+	if completedReviews > 0 {
+		reviewScore = stats.ReviewApprovalRate
+	}
+	riskScore := 100.0 - stats.AvgReviewRiskScore
+	if riskScore < 0 {
+		riskScore = 0
+	}
+
+	health := 0.30*bpScore + 0.25*adrScore + 0.25*reviewScore + 0.20*riskScore
+	if stats.HoldStandards > 0 && stats.TotalStandards > 0 {
+		holdPenalty := (float64(stats.HoldStandards) / float64(stats.TotalStandards)) * 10.0
+		health -= holdPenalty
+	}
+	if health < 0 {
+		health = 0
+	}
+	if health > 100 {
+		health = 100
+	}
+	stats.ArchitectureHealthIndex = math.Round(health*100) / 100
+
+	return stats, nil
 }
