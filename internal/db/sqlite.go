@@ -4076,6 +4076,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Architecture Management tables
+	archBlueprintsQuery := `
+	CREATE TABLE IF NOT EXISTS arch_blueprints (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		domain TEXT NOT NULL DEFAULT 'application',
+		version TEXT NOT NULL DEFAULT '1.0.0',
+		description TEXT,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		next_review_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(archBlueprintsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
