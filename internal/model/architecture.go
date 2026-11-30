@@ -176,3 +176,59 @@ type TechnologyStandard struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
+
+// Architecture Review Board (ARB) review type constants
+const (
+	ArchReviewDesign          = "design_review"
+	ArchReviewSecurity        = "security_review"
+	ArchReviewCloudReadiness  = "cloud_readiness"
+	ArchReviewComplianceGate  = "compliance_gate"
+	ArchReviewExceptionReview = "exception_review"
+)
+
+// Architecture Review Board (ARB) outcome constants
+const (
+	ArchOutcomePending                = "pending"
+	ArchOutcomeApproved               = "approved"
+	ArchOutcomeApprovedWithConditions = "approved_with_conditions"
+	ArchOutcomeChangesRequested       = "changes_requested"
+	ArchOutcomeRejected               = "rejected"
+)
+
+// IsValidArchReviewType validates an ARB review type
+func IsValidArchReviewType(rt string) bool {
+	switch rt {
+	case ArchReviewDesign, ArchReviewSecurity, ArchReviewCloudReadiness,
+		ArchReviewComplianceGate, ArchReviewExceptionReview:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidArchReviewOutcome validates an ARB review outcome
+func IsValidArchReviewOutcome(o string) bool {
+	switch o {
+	case ArchOutcomePending, ArchOutcomeApproved, ArchOutcomeApprovedWithConditions,
+		ArchOutcomeChangesRequested, ArchOutcomeRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// ArchitectureReview records an Architecture Review Board (ARB) governance gate review
+type ArchitectureReview struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	BlueprintID string     `json:"blueprint_id,omitempty"`
+	ReviewType  string     `json:"review_type"`
+	Title       string     `json:"title"`
+	ReviewerID  string     `json:"reviewer_id,omitempty"`
+	Outcome     string     `json:"outcome"`
+	RiskScore   int        `json:"risk_score"`
+	Conditions  string     `json:"conditions,omitempty"`
+	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
