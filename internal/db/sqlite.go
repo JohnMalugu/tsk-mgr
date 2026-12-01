@@ -4691,6 +4691,9 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_meas_metrics_ws_cat ON measurement_metrics(workspace_id, category);
 	CREATE INDEX IF NOT EXISTS idx_meas_dp_metric ON measurement_datapoints(metric_id);
 	CREATE INDEX IF NOT EXISTS idx_meas_dp_ws_status ON measurement_datapoints(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_meas_dash_ws_type ON measurement_dashboards(workspace_id, dashboard_type);
+	CREATE INDEX IF NOT EXISTS idx_meas_reports_ws_sched ON measurement_reports(workspace_id, schedule);
+	CREATE INDEX IF NOT EXISTS idx_meas_reports_dash ON measurement_reports(dashboard_id);
 	`
 
 	_, err = db.Exec(indexQuery)
