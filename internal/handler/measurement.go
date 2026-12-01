@@ -235,12 +235,88 @@ func (h *MeasurementHandler) DeleteDataPoint(w http.ResponseWriter, r *http.Requ
 	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "metric data point deleted"})
 }
 
-// Dashboards stubs
-func (h *MeasurementHandler) ListDashboards(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) CreateDashboard(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) GetDashboardByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) UpdateDashboard(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) DeleteDashboard(w http.ResponseWriter, r *http.Request, id string) {}
+// ListDashboards handles GET /v2/measurement/dashboards
+func (h *MeasurementHandler) ListDashboards(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.MeasurementDashboardFilter{
+		WorkspaceID:   getMeasWorkspaceID(r),
+		DashboardType: q.Get("dashboard_type"),
+		Visibility:    q.Get("visibility"),
+		Search:        q.Get("search"),
+		Limit:         limit,
+		Offset:        offset,
+	}
+
+	dashboards, total, err := h.svc.ListDashboards(r.Context(), filter)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+
+	writeMeasJSON(w, http.StatusOK, map[string]interface{}{
+		"dashboards": dashboards,
+		"total":      total,
+		"limit":      filter.Limit,
+		"offset":     filter.Offset,
+	})
+}
+
+// CreateDashboard handles POST /v2/measurement/dashboards
+func (h *MeasurementHandler) CreateDashboard(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDashboardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getMeasUser(r)
+	}
+
+	d, err := h.svc.CreateDashboard(r.Context(), getMeasWorkspaceID(r), req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusCreated, d)
+}
+
+// GetDashboardByID handles GET /v2/measurement/dashboards/{id}
+func (h *MeasurementHandler) GetDashboardByID(w http.ResponseWriter, r *http.Request, id string) {
+	d, err := h.svc.GetDashboardByID(r.Context(), id)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, d)
+}
+
+// UpdateDashboard handles PUT /v2/measurement/dashboards/{id}
+func (h *MeasurementHandler) UpdateDashboard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateDashboardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	d, err := h.svc.UpdateDashboard(r.Context(), id, req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, d)
+}
+
+// DeleteDashboard handles DELETE /v2/measurement/dashboards/{id}
+func (h *MeasurementHandler) DeleteDashboard(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteDashboard(r.Context(), id); err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "measurement dashboard deleted"})
+}
 
 // Scheduled Reports & Analytics stubs
 func (h *MeasurementHandler) ListReports(w http.ResponseWriter, r *http.Request) {}
