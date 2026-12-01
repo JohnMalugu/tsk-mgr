@@ -480,21 +480,142 @@ func (r *measurementRepository) ListDashboards(ctx context.Context, filter model
 	return result, total, rows.Err()
 }
 
-// Scheduled Reports stubs
+// CreateReport inserts a new scheduled governance report
 func (r *measurementRepository) CreateReport(ctx context.Context, rep *model.ScheduledReport) error {
-	return nil
+	query := `
+		INSERT INTO measurement_reports (
+			id, workspace_id, dashboard_id, name, format, schedule, recipients,
+			owner_id, is_active, last_status, last_generated_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		rep.ID, rep.WorkspaceID, rep.DashboardID, rep.Name, rep.Format, rep.Schedule,
+		rep.Recipients, rep.OwnerID, rep.IsActive, rep.LastStatus, rep.LastGeneratedAt,
+		rep.CreatedAt, rep.UpdatedAt,
+	)
+	return err
 }
+
+func scanScheduledReport(row interface{ Scan(dest ...any) error }) (*model.ScheduledReport, error) {
+	var rep model.ScheduledReport
+	var dashID, owner sql.NullString
+	var lastGen sql.NullTime
+	if err := row.Scan(
+		&rep.ID, &rep.WorkspaceID, &dashID, &rep.Name, &rep.Format, &rep.Schedule,
+		&rep.Recipients, &owner, &rep.IsActive, &rep.LastStatus, &lastGen,
+		&rep.CreatedAt, &rep.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	rep.DashboardID = dashID.String
+	rep.OwnerID = owner.String
+	if lastGen.Valid {
+		t := lastGen.Time
+		rep.LastGeneratedAt = &t
+	}
+	return &rep, nil
+}
+
+// GetReportByID fetches a scheduled report by ID
 func (r *measurementRepository) GetReportByID(ctx context.Context, id string) (*model.ScheduledReport, error) {
-	return nil, ErrScheduledReportNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, dashboard_id, name, format, schedule, recipients,
+		       owner_id, is_active, last_status, last_generated_at, created_at, updated_at
+		FROM measurement_reports WHERE id = ?
+	`, id)
+	rep, err := scanScheduledReport(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrScheduledReportNotFound
+	}
+	return rep, err
 }
+
+// UpdateReport updates a scheduled report configuration or generation status
 func (r *measurementRepository) UpdateReport(ctx context.Context, rep *model.ScheduledReport) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE measurement_reports
+		SET name = ?, format = ?, schedule = ?, recipients = ?, is_active = ?,
+		    last_status = ?, last_generated_at = ?, updated_at = ?
+		WHERE id = ?
+	`, rep.Name, rep.Format, rep.Schedule, rep.Recipients, rep.IsActive,
+		rep.LastStatus, rep.LastGeneratedAt, rep.UpdatedAt, rep.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrScheduledReportNotFound
+	}
 	return nil
 }
+
+// DeleteReport removes a scheduled report by ID
 func (r *measurementRepository) DeleteReport(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM measurement_reports WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrScheduledReportNotFound
+	}
 	return nil
 }
+
+// ListReports queries scheduled reports with filtering and pagination
 func (r *measurementRepository) ListReports(ctx context.Context, filter model.ScheduledReportFilter) ([]model.ScheduledReport, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.DashboardID != "" {
+		where = append(where, "dashboard_id = ?")
+		args = append(args, filter.DashboardID)
+	}
+	if filter.Schedule != "" {
+		where = append(where, "schedule = ?")
+		args = append(args, filter.Schedule)
+	}
+	if filter.ActiveOnly {
+		where = append(where, "is_active = 1")
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM measurement_reports WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, dashboard_id, name, format, schedule, recipients,
+		       owner_id, is_active, last_status, last_generated_at, created_at, updated_at
+		FROM measurement_reports WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ScheduledReport, 0)
+	for rows.Next() {
+		rep, err := scanScheduledReport(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *rep)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
