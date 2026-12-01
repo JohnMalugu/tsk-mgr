@@ -4214,6 +4214,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	measurementDashboardsQuery := `
+	CREATE TABLE IF NOT EXISTS measurement_dashboards (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		dashboard_type TEXT NOT NULL DEFAULT 'executive',
+		visibility TEXT NOT NULL DEFAULT 'workspace',
+		layout_json TEXT,
+		owner_id TEXT,
+		is_default BOOLEAN NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(measurementDashboardsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
