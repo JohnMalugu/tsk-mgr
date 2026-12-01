@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	_ = uuid.New
-	_ = fmt.Sprintf
-	_ = strings.TrimSpace
-	_ = time.Now
-)
-
-var (
 	ErrMetricDefNotFound       = repository.ErrMetricDefNotFound
 	ErrMetricDefCodeConflict   = repository.ErrMetricDefCodeConflict
 	ErrMetricDataPointNotFound = repository.ErrMetricDataPointNotFound
@@ -455,7 +448,7 @@ func (s *measurementService) GenerateReport(ctx context.Context, id string) (*mo
 	return rep, nil
 }
 
-// Analytics stub
+// GetMeasurementAnalytics aggregates executive Measurement & Reporting posture KPIs
 func (s *measurementService) GetMeasurementAnalytics(ctx context.Context, workspaceID string) (*model.MeasurementAnalytics, error) {
-	return &model.MeasurementAnalytics{}, nil
+	return s.repo.GetMeasurementAnalytics(ctx, workspaceID)
 }
