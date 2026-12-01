@@ -4194,6 +4194,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	measurementDataPointsQuery := `
+	CREATE TABLE IF NOT EXISTS measurement_datapoints (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		metric_id TEXT NOT NULL,
+		value REAL NOT NULL,
+		status TEXT NOT NULL DEFAULT 'on_target',
+		source TEXT,
+		notes TEXT,
+		recorded_by TEXT,
+		recorded_at DATETIME NOT NULL,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (metric_id) REFERENCES measurement_metrics(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(measurementDataPointsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
