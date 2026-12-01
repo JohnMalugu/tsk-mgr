@@ -12,12 +12,6 @@ import (
 )
 
 var (
-	_ = fmt.Sprintf
-	_ = math.Round
-	_ = strings.Join
-)
-
-var (
 	ErrMetricDefNotFound        = errors.New("metric definition not found")
 	ErrMetricDefCodeConflict    = errors.New("metric definition with this code already exists")
 	ErrMetricDataPointNotFound  = errors.New("metric data point not found")
@@ -618,7 +612,78 @@ func (r *measurementRepository) ListReports(ctx context.Context, filter model.Sc
 	return result, total, rows.Err()
 }
 
-// Analytics stub
+// GetMeasurementAnalytics aggregates executive Measurement & Reporting posture KPIs
 func (r *measurementRepository) GetMeasurementAnalytics(ctx context.Context, workspaceID string) (*model.MeasurementAnalytics, error) {
-	return &model.MeasurementAnalytics{}, nil
+	stats := &model.MeasurementAnalytics{
+		CategoryDistribution: make(map[string]int),
+		StatusDistribution:   make(map[string]int),
+	}
+
+	// Metric counts
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_metrics WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalMetrics)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_metrics WHERE workspace_id = ? AND is_active = 1`, workspaceID).Scan(&stats.ActiveMetrics)
+
+	// Category distribution
+	catRows, err := r.db.QueryContext(ctx, `SELECT category, COUNT(*) FROM measurement_metrics WHERE workspace_id = ? GROUP BY category`, workspaceID)
+	if err == nil {
+		defer catRows.Close()
+		for catRows.Next() {
+			var cat string
+			var cnt int
+			if scanErr := catRows.Scan(&cat, &cnt); scanErr == nil {
+				stats.CategoryDistribution[cat] = cnt
+			}
+		}
+	}
+
+	// Data point counts & status distribution
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_datapoints WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalDataPoints)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_datapoints WHERE workspace_id = ? AND status = ?`, workspaceID, model.MetricStatusOnTarget).Scan(&stats.OnTargetPoints)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_datapoints WHERE workspace_id = ? AND status = ?`, workspaceID, model.MetricStatusWarning).Scan(&stats.WarningPoints)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_datapoints WHERE workspace_id = ? AND status = ?`, workspaceID, model.MetricStatusBreached).Scan(&stats.BreachedPoints)
+
+	stRows, err := r.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM measurement_datapoints WHERE workspace_id = ? GROUP BY status`, workspaceID)
+	if err == nil {
+		defer stRows.Close()
+		for stRows.Next() {
+			var st string
+			var cnt int
+			if scanErr := stRows.Scan(&st, &cnt); scanErr == nil {
+				stats.StatusDistribution[st] = cnt
+			}
+		}
+	}
+
+	if stats.TotalDataPoints > 0 {
+		stats.TargetAchievementRate = math.Round((float64(stats.OnTargetPoints)/float64(stats.TotalDataPoints))*10000) / 100
+	}
+
+	// Dashboards & reports
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_dashboards WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalDashboards)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_reports WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalScheduledReports)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM measurement_reports WHERE workspace_id = ? AND is_active = 1`, workspaceID).Scan(&stats.ActiveScheduledReports)
+
+	// Composite Measurement Health Index (0-100)
+	// Weighted: 55% target achievement rate, 25% active KPI governance ratio, 20% non-breach ratio
+	achScore := 100.0
+	nonBreachScore := 100.0
+	if stats.TotalDataPoints > 0 {
+		achScore = stats.TargetAchievementRate
+		nonBreachScore = (float64(stats.TotalDataPoints-stats.BreachedPoints) / float64(stats.TotalDataPoints)) * 100.0
+	}
+	activeScore := 100.0
+	if stats.TotalMetrics > 0 {
+		activeScore = (float64(stats.ActiveMetrics) / float64(stats.TotalMetrics)) * 100.0
+	}
+
+	health := 0.55*achScore + 0.25*activeScore + 0.20*nonBreachScore
+	if health < 0 {
+		health = 0
+	}
+	if health > 100 {
+		health = 100
+	}
+	stats.MeasurementHealthIndex = math.Round(health*100) / 100
+
+	return stats, nil
 }
