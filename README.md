@@ -556,6 +556,16 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|DELETE /v2/architecture/reviews/{id}` to fetch or delete an ARB review
 - `POST /v2/architecture/reviews/{id}/complete` to finalize an ARB review decision (`approved`, `approved_with_conditions`, `changes_requested`, `rejected`) with automatic promotion of linked `draft`/`in_review` blueprints upon approval
 - `GET /v2/architecture/analytics?workspace_id={id}` for executive Architecture Governance posture reporting, blueprint/ADR/standard counts, ARB approval rate (%), average review risk score, domain/ring distributions, and composite Architecture Health Index (0–100)
+- `GET|POST /v2/measurement/metrics` to list governed KPI/KRI/SLI/OKR metric definitions (`workspace_id`, `metric_type`, `category`, `cadence`, `active_only`, `search`, `limit`, `offset`) or register metrics with target, warning, and critical thresholds (`higher_is_better` or `lower_is_better`)
+- `GET|PUT|DELETE /v2/measurement/metrics/{id}` to inspect, tune targets/thresholds, or remove a metric definition
+- `GET|POST /v2/measurement/datapoints` to query time-series observations (`metric_id`, `status`, `source`) or ingest new measurements with automated threshold status classification (`on_target`, `warning`, `breached`)
+- `GET|DELETE /v2/measurement/datapoints/{id}` to fetch or delete a recorded metric data point
+- `GET|POST /v2/measurement/dashboards` to list or create curated executive, operational, tactical, compliance, and board KPI dashboards
+- `GET|PUT|DELETE /v2/measurement/dashboards/{id}` to inspect, update layout/visibility, or remove a dashboard
+- `GET|POST /v2/measurement/reports` to list or configure scheduled governance reports (`pdf`, `csv`, `json`, `html`) across daily/weekly/monthly/quarterly cadences
+- `GET|PUT|DELETE /v2/measurement/reports/{id}` to inspect, update recipients/schedule, or remove a scheduled report
+- `POST /v2/measurement/reports/{id}/generate` to trigger an on-demand report generation run with automated `last_generated_at` timestamping
+- `GET /v2/measurement/analytics?workspace_id={id}` for executive Measurement & Reporting posture reporting, active KPIs, threshold health breakdown, target achievement rate (%), dashboard/report coverage, category/status distributions, and composite Measurement Health Index (0–100)
 
 ## Current limitations
 
