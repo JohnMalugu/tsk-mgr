@@ -406,3 +406,64 @@ func (r *UpdateScheduledReportRequest) Validate() error {
 	}
 	return nil
 }
+
+// Query Filters & Executive Posture Analytics
+
+// MetricDefinitionFilter defines query criteria for KPI metric definitions
+type MetricDefinitionFilter struct {
+	WorkspaceID string
+	MetricType  string
+	Category    string
+	Cadence     string
+	ActiveOnly  bool
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// MetricDataPointFilter defines query criteria for metric time-series observations
+type MetricDataPointFilter struct {
+	WorkspaceID string
+	MetricID    string
+	Status      string
+	Source      string
+	Limit       int
+	Offset      int
+}
+
+// MeasurementDashboardFilter defines query criteria for dashboards
+type MeasurementDashboardFilter struct {
+	WorkspaceID   string
+	DashboardType string
+	Visibility    string
+	Search        string
+	Limit         int
+	Offset        int
+}
+
+// ScheduledReportFilter defines query criteria for scheduled reports
+type ScheduledReportFilter struct {
+	WorkspaceID string
+	DashboardID string
+	Schedule    string
+	ActiveOnly  bool
+	Limit       int
+	Offset      int
+}
+
+// MeasurementAnalytics represents executive Measurement & Reporting posture KPIs
+type MeasurementAnalytics struct {
+	TotalMetrics           int            `json:"total_metrics"`
+	ActiveMetrics          int            `json:"active_metrics"`
+	TotalDataPoints        int            `json:"total_data_points"`
+	OnTargetPoints         int            `json:"on_target_points"`
+	WarningPoints          int            `json:"warning_points"`
+	BreachedPoints         int            `json:"breached_points"`
+	TargetAchievementRate  float64        `json:"target_achievement_rate"`
+	TotalDashboards        int            `json:"total_dashboards"`
+	TotalScheduledReports  int            `json:"total_scheduled_reports"`
+	ActiveScheduledReports int            `json:"active_scheduled_reports"`
+	CategoryDistribution   map[string]int `json:"category_distribution"`
+	StatusDistribution     map[string]int `json:"status_distribution"`
+	MeasurementHealthIndex float64        `json:"measurement_health_index"`
+}
