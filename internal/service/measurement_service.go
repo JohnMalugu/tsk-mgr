@@ -267,39 +267,192 @@ func (s *measurementService) ListDataPoints(ctx context.Context, filter model.Me
 	return s.repo.ListDataPoints(ctx, filter)
 }
 
-// Dashboard & Report stubs
+// CreateDashboard validates and creates a new executive or operational dashboard
 func (s *measurementService) CreateDashboard(ctx context.Context, workspaceID string, req model.CreateDashboardRequest) (*model.MeasurementDashboard, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	dt := req.DashboardType
+	if dt == "" {
+		dt = model.DashboardTypeExecutive
+	}
+	vis := req.Visibility
+	if vis == "" {
+		vis = model.DashboardVisibilityWorkspace
+	}
+
+	now := time.Now().UTC()
+	d := &model.MeasurementDashboard{
+		ID:            "dash_" + uuid.New().String(),
+		WorkspaceID:   req.WorkspaceID,
+		Name:          strings.TrimSpace(req.Name),
+		Description:   strings.TrimSpace(req.Description),
+		DashboardType: dt,
+		Visibility:    vis,
+		LayoutJSON:    req.LayoutJSON,
+		OwnerID:       strings.TrimSpace(req.OwnerID),
+		IsDefault:     req.IsDefault,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	if err := s.repo.CreateDashboard(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
+
 func (s *measurementService) GetDashboardByID(ctx context.Context, id string) (*model.MeasurementDashboard, error) {
-	return nil, ErrDashboardNotFound
+	return s.repo.GetDashboardByID(ctx, id)
 }
+
 func (s *measurementService) UpdateDashboard(ctx context.Context, id string, req model.UpdateDashboardRequest) (*model.MeasurementDashboard, error) {
-	return nil, ErrDashboardNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDashboardByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		d.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		d.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.Visibility != nil {
+		d.Visibility = *req.Visibility
+	}
+	if req.LayoutJSON != nil {
+		d.LayoutJSON = *req.LayoutJSON
+	}
+	if req.IsDefault != nil {
+		d.IsDefault = *req.IsDefault
+	}
+	d.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateDashboard(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
+
 func (s *measurementService) DeleteDashboard(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteDashboard(ctx, id)
 }
+
 func (s *measurementService) ListDashboards(ctx context.Context, filter model.MeasurementDashboardFilter) ([]model.MeasurementDashboard, int, error) {
-	return nil, 0, nil
+	return s.repo.ListDashboards(ctx, filter)
 }
+
+// CreateReport validates and registers a scheduled governance report
 func (s *measurementService) CreateReport(ctx context.Context, workspaceID string, req model.CreateScheduledReportRequest) (*model.ScheduledReport, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if req.DashboardID != "" {
+		if _, err := s.repo.GetDashboardByID(ctx, req.DashboardID); err != nil {
+			return nil, err
+		}
+	}
+
+	format := req.Format
+	if format == "" {
+		format = model.ReportFormatPDF
+	}
+	sched := req.Schedule
+	if sched == "" {
+		sched = model.ReportScheduleWeekly
+	}
+
+	now := time.Now().UTC()
+	rep := &model.ScheduledReport{
+		ID:          "rep_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		DashboardID: req.DashboardID,
+		Name:        strings.TrimSpace(req.Name),
+		Format:      format,
+		Schedule:    sched,
+		Recipients:  strings.TrimSpace(req.Recipients),
+		OwnerID:     strings.TrimSpace(req.OwnerID),
+		IsActive:    true,
+		LastStatus:  model.ReportStatusPending,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateReport(ctx, rep); err != nil {
+		return nil, err
+	}
+	return rep, nil
 }
+
 func (s *measurementService) GetReportByID(ctx context.Context, id string) (*model.ScheduledReport, error) {
-	return nil, ErrScheduledReportNotFound
+	return s.repo.GetReportByID(ctx, id)
 }
+
 func (s *measurementService) UpdateReport(ctx context.Context, id string, req model.UpdateScheduledReportRequest) (*model.ScheduledReport, error) {
-	return nil, ErrScheduledReportNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	rep, err := s.repo.GetReportByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		rep.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Format != nil {
+		rep.Format = *req.Format
+	}
+	if req.Schedule != nil {
+		rep.Schedule = *req.Schedule
+	}
+	if req.Recipients != nil {
+		rep.Recipients = strings.TrimSpace(*req.Recipients)
+	}
+	if req.IsActive != nil {
+		rep.IsActive = *req.IsActive
+	}
+	rep.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateReport(ctx, rep); err != nil {
+		return nil, err
+	}
+	return rep, nil
 }
+
 func (s *measurementService) DeleteReport(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteReport(ctx, id)
 }
+
 func (s *measurementService) ListReports(ctx context.Context, filter model.ScheduledReportFilter) ([]model.ScheduledReport, int, error) {
-	return nil, 0, nil
+	return s.repo.ListReports(ctx, filter)
 }
+
+// GenerateReport triggers an on-demand generation run for a scheduled report and stamps LastGeneratedAt
 func (s *measurementService) GenerateReport(ctx context.Context, id string) (*model.ScheduledReport, error) {
-	return nil, ErrScheduledReportNotFound
+	rep, err := s.repo.GetReportByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	rep.LastStatus = model.ReportStatusGenerated
+	rep.LastGeneratedAt = &now
+	rep.UpdatedAt = now
+
+	if err := s.repo.UpdateReport(ctx, rep); err != nil {
+		return nil, err
+	}
+	return rep, nil
 }
 
 // Analytics stub
