@@ -127,3 +127,56 @@ type MetricDataPoint struct {
 	RecordedAt  time.Time `json:"recorded_at"`
 	CreatedAt   time.Time `json:"created_at"`
 }
+
+// Dashboard type constants
+const (
+	DashboardTypeExecutive   = "executive"
+	DashboardTypeOperational = "operational"
+	DashboardTypeTactical    = "tactical"
+	DashboardTypeCompliance  = "compliance"
+	DashboardTypeBoard       = "board"
+)
+
+// Dashboard visibility constants
+const (
+	DashboardVisibilityPrivate   = "private"
+	DashboardVisibilityTeam      = "team"
+	DashboardVisibilityWorkspace = "workspace"
+	DashboardVisibilityPublic    = "public"
+)
+
+// IsValidDashboardType validates a dashboard type
+func IsValidDashboardType(dt string) bool {
+	switch dt {
+	case DashboardTypeExecutive, DashboardTypeOperational, DashboardTypeTactical,
+		DashboardTypeCompliance, DashboardTypeBoard:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidDashboardVisibility validates a dashboard visibility level
+func IsValidDashboardVisibility(v string) bool {
+	switch v {
+	case DashboardVisibilityPrivate, DashboardVisibilityTeam, DashboardVisibilityWorkspace, DashboardVisibilityPublic:
+		return true
+	default:
+		return false
+	}
+}
+
+// MeasurementDashboard represents a curated executive or operational KPI dashboard
+type MeasurementDashboard struct {
+	ID            string    `json:"id"`
+	WorkspaceID   string    `json:"workspace_id"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description,omitempty"`
+	DashboardType string    `json:"dashboard_type"`
+	Visibility    string    `json:"visibility"`
+	LayoutJSON    string    `json:"layout_json,omitempty"`
+	OwnerID       string    `json:"owner_id,omitempty"`
+	IsDefault     bool      `json:"is_default"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
