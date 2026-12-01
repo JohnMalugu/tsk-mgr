@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // MeasurementHandler exposes HTTP endpoints for ITIL 4 Measurement & Reporting
 type MeasurementHandler struct {
 	svc service.MeasurementService
@@ -421,7 +417,138 @@ func (h *MeasurementHandler) GetMeasurementAnalytics(w http.ResponseWriter, r *h
 	writeMeasJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/measurement/* HTTP requests
 func (h *MeasurementHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/measurement")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetMeasurementAnalytics(w, r)
+			return
+		}
+		writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "metrics":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListMetrics(w, r)
+			case http.MethodPost:
+				h.CreateMetric(w, r)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetMetricByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateMetric(w, r, id)
+			case http.MethodDelete:
+				h.DeleteMetric(w, r, id)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "datapoints":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListDataPoints(w, r)
+			case http.MethodPost:
+				h.RecordDataPoint(w, r)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetDataPointByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteDataPoint(w, r, id)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "dashboards":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListDashboards(w, r)
+			case http.MethodPost:
+				h.CreateDashboard(w, r)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetDashboardByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateDashboard(w, r, id)
+			case http.MethodDelete:
+				h.DeleteDashboard(w, r, id)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "reports":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListReports(w, r)
+			case http.MethodPost:
+				h.CreateReport(w, r)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetReportByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateReport(w, r, id)
+			case http.MethodDelete:
+				h.DeleteReport(w, r, id)
+			default:
+				writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "generate" {
+			if r.Method == http.MethodPost {
+				h.GenerateReport(w, r, parts[1])
+				return
+			}
+			writeMeasError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+
 	writeMeasError(w, http.StatusNotFound, "route not found")
 }
