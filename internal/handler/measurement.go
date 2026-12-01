@@ -168,11 +168,72 @@ func (h *MeasurementHandler) DeleteMetric(w http.ResponseWriter, r *http.Request
 	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "metric definition deleted"})
 }
 
-// Data Points stubs
-func (h *MeasurementHandler) ListDataPoints(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) RecordDataPoint(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) GetDataPointByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) DeleteDataPoint(w http.ResponseWriter, r *http.Request, id string) {}
+// ListDataPoints handles GET /v2/measurement/datapoints
+func (h *MeasurementHandler) ListDataPoints(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.MetricDataPointFilter{
+		WorkspaceID: getMeasWorkspaceID(r),
+		MetricID:    q.Get("metric_id"),
+		Status:      q.Get("status"),
+		Source:      q.Get("source"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	points, total, err := h.svc.ListDataPoints(r.Context(), filter)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+
+	writeMeasJSON(w, http.StatusOK, map[string]interface{}{
+		"datapoints": points,
+		"total":      total,
+		"limit":      filter.Limit,
+		"offset":     filter.Offset,
+	})
+}
+
+// RecordDataPoint handles POST /v2/measurement/datapoints
+func (h *MeasurementHandler) RecordDataPoint(w http.ResponseWriter, r *http.Request) {
+	var req model.RecordMetricDataPointRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.RecordedBy == "" {
+		req.RecordedBy = getMeasUser(r)
+	}
+
+	dp, err := h.svc.RecordDataPoint(r.Context(), getMeasWorkspaceID(r), req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusCreated, dp)
+}
+
+// GetDataPointByID handles GET /v2/measurement/datapoints/{id}
+func (h *MeasurementHandler) GetDataPointByID(w http.ResponseWriter, r *http.Request, id string) {
+	dp, err := h.svc.GetDataPointByID(r.Context(), id)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, dp)
+}
+
+// DeleteDataPoint handles DELETE /v2/measurement/datapoints/{id}
+func (h *MeasurementHandler) DeleteDataPoint(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteDataPoint(r.Context(), id); err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "metric data point deleted"})
+}
 
 // Dashboards stubs
 func (h *MeasurementHandler) ListDashboards(w http.ResponseWriter, r *http.Request) {}
