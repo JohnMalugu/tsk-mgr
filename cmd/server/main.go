@@ -239,6 +239,10 @@ func main() {
 	archSvc := service.NewArchitectureService(archRepo)
 	handler.InitArchitectureHandler(archSvc)
 
+	measurementRepo := repository.NewMeasurementRepository(sqliteDB)
+	measurementSvc := service.NewMeasurementService(measurementRepo)
+	handler.InitMeasurementHandler(measurementSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
