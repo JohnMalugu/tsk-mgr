@@ -71,24 +71,149 @@ func NewMeasurementService(repo repository.MeasurementRepository) MeasurementSer
 	return &measurementService{repo: repo}
 }
 
-// Metric Definition stubs
+// evaluateMetricStatus classifies an observation value against a metric's direction and thresholds
+func evaluateMetricStatus(m *model.MetricDefinition, value float64) string {
+	if m.Direction == model.MetricDirectionLowerIsBetter {
+		if m.CriticalThreshold > 0 && value >= m.CriticalThreshold {
+			return model.MetricStatusBreached
+		}
+		if m.WarningThreshold > 0 && value >= m.WarningThreshold {
+			return model.MetricStatusWarning
+		}
+		if m.CriticalThreshold == 0 && m.WarningThreshold == 0 && m.TargetValue > 0 && value > m.TargetValue {
+			return model.MetricStatusWarning
+		}
+		return model.MetricStatusOnTarget
+	}
+
+	// higher_is_better (default)
+	if m.CriticalThreshold > 0 && value <= m.CriticalThreshold {
+		return model.MetricStatusBreached
+	}
+	if m.WarningThreshold > 0 && value <= m.WarningThreshold {
+		return model.MetricStatusWarning
+	}
+	if m.CriticalThreshold == 0 && m.WarningThreshold == 0 && m.TargetValue > 0 && value < m.TargetValue {
+		return model.MetricStatusWarning
+	}
+	return model.MetricStatusOnTarget
+}
+
+// CreateMetric validates and registers a new governed KPI metric definition
 func (s *measurementService) CreateMetric(ctx context.Context, workspaceID string, req model.CreateMetricDefinitionRequest) (*model.MetricDefinition, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("KPI-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	mt := req.MetricType
+	if mt == "" {
+		mt = model.MetricTypeKPI
+	}
+	cat := req.Category
+	if cat == "" {
+		cat = model.MetricCategoryServiceDelivery
+	}
+	unit := strings.TrimSpace(req.Unit)
+	if unit == "" {
+		unit = "percent"
+	}
+	dir := req.Direction
+	if dir == "" {
+		dir = model.MetricDirectionHigherIsBetter
+	}
+	cad := req.Cadence
+	if cad == "" {
+		cad = model.MetricCadenceMonthly
+	}
+
+	now := time.Now().UTC()
+	m := &model.MetricDefinition{
+		ID:                "met_" + uuid.New().String(),
+		WorkspaceID:       req.WorkspaceID,
+		Code:              code,
+		Name:              strings.TrimSpace(req.Name),
+		Description:       strings.TrimSpace(req.Description),
+		MetricType:        mt,
+		Category:          cat,
+		Unit:              unit,
+		Direction:         dir,
+		TargetValue:       req.TargetValue,
+		WarningThreshold:  req.WarningThreshold,
+		CriticalThreshold: req.CriticalThreshold,
+		Cadence:           cad,
+		OwnerID:           strings.TrimSpace(req.OwnerID),
+		IsActive:          true,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	if err := s.repo.CreateMetric(ctx, m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
+
 func (s *measurementService) GetMetricByID(ctx context.Context, id string) (*model.MetricDefinition, error) {
-	return nil, ErrMetricDefNotFound
+	return s.repo.GetMetricByID(ctx, id)
 }
+
 func (s *measurementService) GetMetricByCode(ctx context.Context, workspaceID, code string) (*model.MetricDefinition, error) {
-	return nil, ErrMetricDefNotFound
+	return s.repo.GetMetricByCode(ctx, workspaceID, code)
 }
+
 func (s *measurementService) UpdateMetric(ctx context.Context, id string, req model.UpdateMetricDefinitionRequest) (*model.MetricDefinition, error) {
-	return nil, ErrMetricDefNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	m, err := s.repo.GetMetricByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		m.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		m.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.TargetValue != nil {
+		m.TargetValue = *req.TargetValue
+	}
+	if req.WarningThreshold != nil {
+		m.WarningThreshold = *req.WarningThreshold
+	}
+	if req.CriticalThreshold != nil {
+		m.CriticalThreshold = *req.CriticalThreshold
+	}
+	if req.Cadence != nil {
+		m.Cadence = *req.Cadence
+	}
+	if req.OwnerID != nil {
+		m.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.IsActive != nil {
+		m.IsActive = *req.IsActive
+	}
+	m.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateMetric(ctx, m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
+
 func (s *measurementService) DeleteMetric(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteMetric(ctx, id)
 }
+
 func (s *measurementService) ListMetrics(ctx context.Context, filter model.MetricDefinitionFilter) ([]model.MetricDefinition, int, error) {
-	return nil, 0, nil
+	return s.repo.ListMetrics(ctx, filter)
 }
 
 // Data Point stubs
