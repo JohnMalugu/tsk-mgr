@@ -234,18 +234,118 @@ func (r *measurementRepository) ListMetrics(ctx context.Context, filter model.Me
 	return result, total, rows.Err()
 }
 
-// Data Points stubs
+// CreateDataPoint inserts a new time-series metric observation
 func (r *measurementRepository) CreateDataPoint(ctx context.Context, dp *model.MetricDataPoint) error {
-	return nil
+	query := `
+		INSERT INTO measurement_datapoints (
+			id, workspace_id, metric_id, value, status, source, notes,
+			recorded_by, recorded_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		dp.ID, dp.WorkspaceID, dp.MetricID, dp.Value, dp.Status,
+		dp.Source, dp.Notes, dp.RecordedBy, dp.RecordedAt, dp.CreatedAt,
+	)
+	return err
 }
+
+func scanMetricDataPoint(row interface{ Scan(dest ...any) error }) (*model.MetricDataPoint, error) {
+	var dp model.MetricDataPoint
+	var source, notes, recordedBy sql.NullString
+	if err := row.Scan(
+		&dp.ID, &dp.WorkspaceID, &dp.MetricID, &dp.Value, &dp.Status,
+		&source, &notes, &recordedBy, &dp.RecordedAt, &dp.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	dp.Source = source.String
+	dp.Notes = notes.String
+	dp.RecordedBy = recordedBy.String
+	return &dp, nil
+}
+
+// GetDataPointByID fetches a metric data point by ID
 func (r *measurementRepository) GetDataPointByID(ctx context.Context, id string) (*model.MetricDataPoint, error) {
-	return nil, ErrMetricDataPointNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, metric_id, value, status, source, notes,
+		       recorded_by, recorded_at, created_at
+		FROM measurement_datapoints WHERE id = ?
+	`, id)
+	dp, err := scanMetricDataPoint(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMetricDataPointNotFound
+	}
+	return dp, err
 }
+
+// DeleteDataPoint deletes a metric data point by ID
 func (r *measurementRepository) DeleteDataPoint(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM measurement_datapoints WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrMetricDataPointNotFound
+	}
 	return nil
 }
+
+// ListDataPoints queries metric data points with filtering and pagination
 func (r *measurementRepository) ListDataPoints(ctx context.Context, filter model.MetricDataPointFilter) ([]model.MetricDataPoint, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.MetricID != "" {
+		where = append(where, "metric_id = ?")
+		args = append(args, filter.MetricID)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Source != "" {
+		where = append(where, "source = ?")
+		args = append(args, filter.Source)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM measurement_datapoints WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, metric_id, value, status, source, notes,
+		       recorded_by, recorded_at, created_at
+		FROM measurement_datapoints WHERE %s
+		ORDER BY recorded_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.MetricDataPoint, 0)
+	for rows.Next() {
+		dp, err := scanMetricDataPoint(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *dp)
+	}
+	return result, total, rows.Err()
 }
 
 // Dashboards stubs
