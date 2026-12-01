@@ -318,14 +318,108 @@ func (h *MeasurementHandler) DeleteDashboard(w http.ResponseWriter, r *http.Requ
 	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "measurement dashboard deleted"})
 }
 
-// Scheduled Reports & Analytics stubs
-func (h *MeasurementHandler) ListReports(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) CreateReport(w http.ResponseWriter, r *http.Request) {}
-func (h *MeasurementHandler) GetReportByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) UpdateReport(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) DeleteReport(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) GenerateReport(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *MeasurementHandler) GetMeasurementAnalytics(w http.ResponseWriter, r *http.Request) {}
+// ListReports handles GET /v2/measurement/reports
+func (h *MeasurementHandler) ListReports(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.ScheduledReportFilter{
+		WorkspaceID: getMeasWorkspaceID(r),
+		DashboardID: q.Get("dashboard_id"),
+		Schedule:    q.Get("schedule"),
+		ActiveOnly:  q.Get("active_only") == "true",
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	reports, total, err := h.svc.ListReports(r.Context(), filter)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+
+	writeMeasJSON(w, http.StatusOK, map[string]interface{}{
+		"reports": reports,
+		"total":   total,
+		"limit":   filter.Limit,
+		"offset":  filter.Offset,
+	})
+}
+
+// CreateReport handles POST /v2/measurement/reports
+func (h *MeasurementHandler) CreateReport(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateScheduledReportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getMeasUser(r)
+	}
+
+	rep, err := h.svc.CreateReport(r.Context(), getMeasWorkspaceID(r), req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusCreated, rep)
+}
+
+// GetReportByID handles GET /v2/measurement/reports/{id}
+func (h *MeasurementHandler) GetReportByID(w http.ResponseWriter, r *http.Request, id string) {
+	rep, err := h.svc.GetReportByID(r.Context(), id)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, rep)
+}
+
+// UpdateReport handles PUT /v2/measurement/reports/{id}
+func (h *MeasurementHandler) UpdateReport(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateScheduledReportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	rep, err := h.svc.UpdateReport(r.Context(), id, req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, rep)
+}
+
+// DeleteReport handles DELETE /v2/measurement/reports/{id}
+func (h *MeasurementHandler) DeleteReport(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteReport(r.Context(), id); err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "scheduled report deleted"})
+}
+
+// GenerateReport handles POST /v2/measurement/reports/{id}/generate
+func (h *MeasurementHandler) GenerateReport(w http.ResponseWriter, r *http.Request, id string) {
+	rep, err := h.svc.GenerateReport(r.Context(), id)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, rep)
+}
+
+// GetMeasurementAnalytics handles GET /v2/measurement/analytics
+func (h *MeasurementHandler) GetMeasurementAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetMeasurementAnalytics(r.Context(), getMeasWorkspaceID(r))
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *MeasurementHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
