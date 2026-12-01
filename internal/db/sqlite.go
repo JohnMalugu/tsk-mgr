@@ -4166,6 +4166,34 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Measurement & Reporting tables
+	measurementMetricsQuery := `
+	CREATE TABLE IF NOT EXISTS measurement_metrics (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		metric_type TEXT NOT NULL DEFAULT 'kpi',
+		category TEXT NOT NULL DEFAULT 'service_delivery',
+		unit TEXT NOT NULL DEFAULT 'percent',
+		direction TEXT NOT NULL DEFAULT 'higher_is_better',
+		target_value REAL NOT NULL DEFAULT 0,
+		warning_threshold REAL NOT NULL DEFAULT 0,
+		critical_threshold REAL NOT NULL DEFAULT 0,
+		cadence TEXT NOT NULL DEFAULT 'monthly',
+		owner_id TEXT,
+		is_active BOOLEAN NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(measurementMetricsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
