@@ -216,18 +216,55 @@ func (s *measurementService) ListMetrics(ctx context.Context, filter model.Metri
 	return s.repo.ListMetrics(ctx, filter)
 }
 
-// Data Point stubs
+// RecordDataPoint ingests a new metric observation and automatically evaluates its threshold status
 func (s *measurementService) RecordDataPoint(ctx context.Context, workspaceID string, req model.RecordMetricDataPointRequest) (*model.MetricDataPoint, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	metric, err := s.repo.GetMetricByID(ctx, req.MetricID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	recordedAt := now
+	if req.RecordedAt != nil {
+		recordedAt = req.RecordedAt.UTC()
+	}
+
+	dp := &model.MetricDataPoint{
+		ID:          "dp_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		MetricID:    req.MetricID,
+		Value:       req.Value,
+		Status:      evaluateMetricStatus(metric, req.Value),
+		Source:      strings.TrimSpace(req.Source),
+		Notes:       strings.TrimSpace(req.Notes),
+		RecordedBy:  strings.TrimSpace(req.RecordedBy),
+		RecordedAt:  recordedAt,
+		CreatedAt:   now,
+	}
+
+	if err := s.repo.CreateDataPoint(ctx, dp); err != nil {
+		return nil, err
+	}
+	return dp, nil
 }
+
 func (s *measurementService) GetDataPointByID(ctx context.Context, id string) (*model.MetricDataPoint, error) {
-	return nil, ErrMetricDataPointNotFound
+	return s.repo.GetDataPointByID(ctx, id)
 }
+
 func (s *measurementService) DeleteDataPoint(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteDataPoint(ctx, id)
 }
+
 func (s *measurementService) ListDataPoints(ctx context.Context, filter model.MetricDataPointFilter) ([]model.MetricDataPoint, int, error) {
-	return nil, 0, nil
+	return s.repo.ListDataPoints(ctx, filter)
 }
 
 // Dashboard & Report stubs
