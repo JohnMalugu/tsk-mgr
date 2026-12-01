@@ -400,6 +400,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Measurement & Reporting (KPIs, Dashboards & Scheduled Reports)
+	if strings.HasPrefix(r.URL.Path, "/v2/measurement") {
+		if handler.GlobalMeasurementHandler == nil {
+			http.Error(w, "Measurement handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalMeasurementHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
