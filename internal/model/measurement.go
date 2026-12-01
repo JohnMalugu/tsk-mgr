@@ -180,3 +180,63 @@ type MeasurementDashboard struct {
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
+
+// Scheduled report format constants
+const (
+	ReportFormatPDF  = "pdf"
+	ReportFormatCSV  = "csv"
+	ReportFormatJSON = "json"
+	ReportFormatHTML = "html"
+)
+
+// Scheduled report cadence constants
+const (
+	ReportScheduleDaily     = "daily"
+	ReportScheduleWeekly    = "weekly"
+	ReportScheduleMonthly   = "monthly"
+	ReportScheduleQuarterly = "quarterly"
+)
+
+// Scheduled report execution status constants
+const (
+	ReportStatusPending   = "pending"
+	ReportStatusGenerated = "generated"
+	ReportStatusFailed    = "failed"
+)
+
+// IsValidReportFormat validates a report output format
+func IsValidReportFormat(f string) bool {
+	switch f {
+	case ReportFormatPDF, ReportFormatCSV, ReportFormatJSON, ReportFormatHTML:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidReportSchedule validates a report schedule cadence
+func IsValidReportSchedule(s string) bool {
+	switch s {
+	case ReportScheduleDaily, ReportScheduleWeekly, ReportScheduleMonthly, ReportScheduleQuarterly:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScheduledReport defines an automated governance or executive KPI report delivery
+type ScheduledReport struct {
+	ID              string     `json:"id"`
+	WorkspaceID     string     `json:"workspace_id"`
+	DashboardID     string     `json:"dashboard_id,omitempty"`
+	Name            string     `json:"name"`
+	Format          string     `json:"format"`
+	Schedule        string     `json:"schedule"`
+	Recipients      string     `json:"recipients"`
+	OwnerID         string     `json:"owner_id,omitempty"`
+	IsActive        bool       `json:"is_active"`
+	LastStatus      string     `json:"last_status"`
+	LastGeneratedAt *time.Time `json:"last_generated_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
