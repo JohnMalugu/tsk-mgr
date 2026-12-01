@@ -101,3 +101,29 @@ type MetricDefinition struct {
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 }
+
+// Metric threshold evaluation status constants
+const (
+	MetricStatusOnTarget = "on_target"
+	MetricStatusWarning  = "warning"
+	MetricStatusBreached = "breached"
+)
+
+// IsValidMetricStatus validates a threshold evaluation status
+func IsValidMetricStatus(st string) bool {
+	return st == MetricStatusOnTarget || st == MetricStatusWarning || st == MetricStatusBreached
+}
+
+// MetricDataPoint records a time-series observation against a MetricDefinition
+type MetricDataPoint struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	MetricID    string    `json:"metric_id"`
+	Value       float64   `json:"value"`
+	Status      string    `json:"status"`
+	Source      string    `json:"source,omitempty"`
+	Notes       string    `json:"notes,omitempty"`
+	RecordedBy  string    `json:"recorded_by,omitempty"`
+	RecordedAt  time.Time `json:"recorded_at"`
+	CreatedAt   time.Time `json:"created_at"`
+}
