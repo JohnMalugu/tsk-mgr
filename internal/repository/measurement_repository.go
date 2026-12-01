@@ -348,21 +348,136 @@ func (r *measurementRepository) ListDataPoints(ctx context.Context, filter model
 	return result, total, rows.Err()
 }
 
-// Dashboards stubs
+// CreateDashboard inserts a new executive or operational dashboard
 func (r *measurementRepository) CreateDashboard(ctx context.Context, d *model.MeasurementDashboard) error {
-	return nil
+	query := `
+		INSERT INTO measurement_dashboards (
+			id, workspace_id, name, description, dashboard_type, visibility,
+			layout_json, owner_id, is_default, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		d.ID, d.WorkspaceID, d.Name, d.Description, d.DashboardType, d.Visibility,
+		d.LayoutJSON, d.OwnerID, d.IsDefault, d.CreatedAt, d.UpdatedAt,
+	)
+	return err
 }
+
+func scanDashboard(row interface{ Scan(dest ...any) error }) (*model.MeasurementDashboard, error) {
+	var d model.MeasurementDashboard
+	var desc, layout, owner sql.NullString
+	if err := row.Scan(
+		&d.ID, &d.WorkspaceID, &d.Name, &desc, &d.DashboardType, &d.Visibility,
+		&layout, &owner, &d.IsDefault, &d.CreatedAt, &d.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	d.Description = desc.String
+	d.LayoutJSON = layout.String
+	d.OwnerID = owner.String
+	return &d, nil
+}
+
+// GetDashboardByID fetches a dashboard by ID
 func (r *measurementRepository) GetDashboardByID(ctx context.Context, id string) (*model.MeasurementDashboard, error) {
-	return nil, ErrDashboardNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, name, description, dashboard_type, visibility,
+		       layout_json, owner_id, is_default, created_at, updated_at
+		FROM measurement_dashboards WHERE id = ?
+	`, id)
+	d, err := scanDashboard(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDashboardNotFound
+	}
+	return d, err
 }
+
+// UpdateDashboard updates an existing dashboard
 func (r *measurementRepository) UpdateDashboard(ctx context.Context, d *model.MeasurementDashboard) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE measurement_dashboards
+		SET name = ?, description = ?, visibility = ?, layout_json = ?, is_default = ?, updated_at = ?
+		WHERE id = ?
+	`, d.Name, d.Description, d.Visibility, d.LayoutJSON, d.IsDefault, d.UpdatedAt, d.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDashboardNotFound
+	}
 	return nil
 }
+
+// DeleteDashboard removes a dashboard by ID
 func (r *measurementRepository) DeleteDashboard(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM measurement_dashboards WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDashboardNotFound
+	}
 	return nil
 }
+
+// ListDashboards queries dashboards with filtering and pagination
 func (r *measurementRepository) ListDashboards(ctx context.Context, filter model.MeasurementDashboardFilter) ([]model.MeasurementDashboard, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.DashboardType != "" {
+		where = append(where, "dashboard_type = ?")
+		args = append(args, filter.DashboardType)
+	}
+	if filter.Visibility != "" {
+		where = append(where, "visibility = ?")
+		args = append(args, filter.Visibility)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM measurement_dashboards WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, name, description, dashboard_type, visibility,
+		       layout_json, owner_id, is_default, created_at, updated_at
+		FROM measurement_dashboards WHERE %s
+		ORDER BY is_default DESC, created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.MeasurementDashboard, 0)
+	for rows.Next() {
+		d, err := scanDashboard(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *d)
+	}
+	return result, total, rows.Err()
 }
 
 // Scheduled Reports stubs
