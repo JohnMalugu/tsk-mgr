@@ -1,0 +1,196 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+var (
+	_ = strings.TrimPrefix
+)
+
+// MeasurementHandler exposes HTTP endpoints for ITIL 4 Measurement & Reporting
+type MeasurementHandler struct {
+	svc service.MeasurementService
+}
+
+// GlobalMeasurementHandler is the singleton handler instance
+var GlobalMeasurementHandler *MeasurementHandler
+
+// InitMeasurementHandler initializes the global MeasurementHandler singleton
+func InitMeasurementHandler(svc service.MeasurementService) {
+	GlobalMeasurementHandler = &MeasurementHandler{svc: svc}
+}
+
+// NewMeasurementHandler creates a new MeasurementHandler instance
+func NewMeasurementHandler(svc service.MeasurementService) *MeasurementHandler {
+	return &MeasurementHandler{svc: svc}
+}
+
+func getMeasWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func getMeasUser(r *http.Request) string {
+	if uid, ok := r.Context().Value("userID").(string); ok && uid != "" {
+		return uid
+	}
+	if uid := r.Header.Get("X-User-ID"); uid != "" {
+		return uid
+	}
+	if uid := r.URL.Query().Get("user_id"); uid != "" {
+		return uid
+	}
+	return "user_1"
+}
+
+func writeMeasJSON(w http.ResponseWriter, status int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeMeasError(w http.ResponseWriter, status int, msg string) {
+	writeMeasJSON(w, status, map[string]string{"error": msg})
+}
+
+func handleMeasError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrMetricDefNotFound):
+		writeMeasError(w, http.StatusNotFound, "metric definition not found")
+	case errors.Is(err, service.ErrMetricDefCodeConflict):
+		writeMeasError(w, http.StatusConflict, "metric definition with this code already exists in workspace")
+	case errors.Is(err, service.ErrMetricDataPointNotFound):
+		writeMeasError(w, http.StatusNotFound, "metric data point not found")
+	case errors.Is(err, service.ErrDashboardNotFound):
+		writeMeasError(w, http.StatusNotFound, "measurement dashboard not found")
+	case errors.Is(err, service.ErrScheduledReportNotFound):
+		writeMeasError(w, http.StatusNotFound, "scheduled report not found")
+	default:
+		writeMeasError(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+// ListMetrics handles GET /v2/measurement/metrics
+func (h *MeasurementHandler) ListMetrics(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.MetricDefinitionFilter{
+		WorkspaceID: getMeasWorkspaceID(r),
+		MetricType:  q.Get("metric_type"),
+		Category:    q.Get("category"),
+		Cadence:     q.Get("cadence"),
+		ActiveOnly:  q.Get("active_only") == "true",
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	metrics, total, err := h.svc.ListMetrics(r.Context(), filter)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+
+	writeMeasJSON(w, http.StatusOK, map[string]interface{}{
+		"metrics": metrics,
+		"total":   total,
+		"limit":   filter.Limit,
+		"offset":  filter.Offset,
+	})
+}
+
+// CreateMetric handles POST /v2/measurement/metrics
+func (h *MeasurementHandler) CreateMetric(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateMetricDefinitionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getMeasUser(r)
+	}
+
+	m, err := h.svc.CreateMetric(r.Context(), getMeasWorkspaceID(r), req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusCreated, m)
+}
+
+// GetMetricByID handles GET /v2/measurement/metrics/{id}
+func (h *MeasurementHandler) GetMetricByID(w http.ResponseWriter, r *http.Request, id string) {
+	m, err := h.svc.GetMetricByID(r.Context(), id)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, m)
+}
+
+// UpdateMetric handles PUT /v2/measurement/metrics/{id}
+func (h *MeasurementHandler) UpdateMetric(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateMetricDefinitionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeasError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	m, err := h.svc.UpdateMetric(r.Context(), id, req)
+	if err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, m)
+}
+
+// DeleteMetric handles DELETE /v2/measurement/metrics/{id}
+func (h *MeasurementHandler) DeleteMetric(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteMetric(r.Context(), id); err != nil {
+		handleMeasError(w, err)
+		return
+	}
+	writeMeasJSON(w, http.StatusOK, map[string]string{"message": "metric definition deleted"})
+}
+
+// Data Points stubs
+func (h *MeasurementHandler) ListDataPoints(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) RecordDataPoint(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) GetDataPointByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) DeleteDataPoint(w http.ResponseWriter, r *http.Request, id string) {}
+
+// Dashboards stubs
+func (h *MeasurementHandler) ListDashboards(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) CreateDashboard(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) GetDashboardByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) UpdateDashboard(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) DeleteDashboard(w http.ResponseWriter, r *http.Request, id string) {}
+
+// Scheduled Reports & Analytics stubs
+func (h *MeasurementHandler) ListReports(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) CreateReport(w http.ResponseWriter, r *http.Request) {}
+func (h *MeasurementHandler) GetReportByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) UpdateReport(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) DeleteReport(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) GenerateReport(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *MeasurementHandler) GetMeasurementAnalytics(w http.ResponseWriter, r *http.Request) {}
+
+// ServeHTTP stub
+func (h *MeasurementHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	writeMeasError(w, http.StatusNotFound, "route not found")
+}
