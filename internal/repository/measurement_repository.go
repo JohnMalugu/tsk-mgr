@@ -68,24 +68,170 @@ func NewMeasurementRepository(db *sql.DB) MeasurementRepository {
 	return &measurementRepository{db: db}
 }
 
-// Metric Definitions stubs
+// CreateMetric inserts a new governed KPI metric definition
 func (r *measurementRepository) CreateMetric(ctx context.Context, m *model.MetricDefinition) error {
+	query := `
+		INSERT INTO measurement_metrics (
+			id, workspace_id, code, name, description, metric_type, category,
+			unit, direction, target_value, warning_threshold, critical_threshold,
+			cadence, owner_id, is_active, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		m.ID, m.WorkspaceID, m.Code, m.Name, m.Description, m.MetricType, m.Category,
+		m.Unit, m.Direction, m.TargetValue, m.WarningThreshold, m.CriticalThreshold,
+		m.Cadence, m.OwnerID, m.IsActive, m.CreatedAt, m.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrMetricDefCodeConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanMetricDefinition(row interface{ Scan(dest ...any) error }) (*model.MetricDefinition, error) {
+	var m model.MetricDefinition
+	var desc, owner sql.NullString
+	if err := row.Scan(
+		&m.ID, &m.WorkspaceID, &m.Code, &m.Name, &desc, &m.MetricType, &m.Category,
+		&m.Unit, &m.Direction, &m.TargetValue, &m.WarningThreshold, &m.CriticalThreshold,
+		&m.Cadence, &owner, &m.IsActive, &m.CreatedAt, &m.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	m.Description = desc.String
+	m.OwnerID = owner.String
+	return &m, nil
+}
+
+// GetMetricByID fetches a metric definition by ID
 func (r *measurementRepository) GetMetricByID(ctx context.Context, id string) (*model.MetricDefinition, error) {
-	return nil, ErrMetricDefNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, metric_type, category,
+		       unit, direction, target_value, warning_threshold, critical_threshold,
+		       cadence, owner_id, is_active, created_at, updated_at
+		FROM measurement_metrics WHERE id = ?
+	`, id)
+	m, err := scanMetricDefinition(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMetricDefNotFound
+	}
+	return m, err
 }
+
+// GetMetricByCode fetches a metric definition by workspace and code
 func (r *measurementRepository) GetMetricByCode(ctx context.Context, workspaceID, code string) (*model.MetricDefinition, error) {
-	return nil, ErrMetricDefNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, metric_type, category,
+		       unit, direction, target_value, warning_threshold, critical_threshold,
+		       cadence, owner_id, is_active, created_at, updated_at
+		FROM measurement_metrics WHERE workspace_id = ? AND code = ?
+	`, workspaceID, code)
+	m, err := scanMetricDefinition(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMetricDefNotFound
+	}
+	return m, err
 }
+
+// UpdateMetric updates an existing metric definition
 func (r *measurementRepository) UpdateMetric(ctx context.Context, m *model.MetricDefinition) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE measurement_metrics
+		SET name = ?, description = ?, target_value = ?, warning_threshold = ?,
+		    critical_threshold = ?, cadence = ?, owner_id = ?, is_active = ?, updated_at = ?
+		WHERE id = ?
+	`, m.Name, m.Description, m.TargetValue, m.WarningThreshold, m.CriticalThreshold,
+		m.Cadence, m.OwnerID, m.IsActive, m.UpdatedAt, m.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrMetricDefNotFound
+	}
 	return nil
 }
+
+// DeleteMetric deletes a metric definition by ID
 func (r *measurementRepository) DeleteMetric(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM measurement_metrics WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrMetricDefNotFound
+	}
 	return nil
 }
+
+// ListMetrics queries metric definitions with filtering and pagination
 func (r *measurementRepository) ListMetrics(ctx context.Context, filter model.MetricDefinitionFilter) ([]model.MetricDefinition, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.MetricType != "" {
+		where = append(where, "metric_type = ?")
+		args = append(args, filter.MetricType)
+	}
+	if filter.Category != "" {
+		where = append(where, "category = ?")
+		args = append(args, filter.Category)
+	}
+	if filter.Cadence != "" {
+		where = append(where, "cadence = ?")
+		args = append(args, filter.Cadence)
+	}
+	if filter.ActiveOnly {
+		where = append(where, "is_active = 1")
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ? OR LOWER(description) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM measurement_metrics WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, description, metric_type, category,
+		       unit, direction, target_value, warning_threshold, critical_threshold,
+		       cadence, owner_id, is_active, created_at, updated_at
+		FROM measurement_metrics WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.MetricDefinition, 0)
+	for rows.Next() {
+		m, err := scanMetricDefinition(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *m)
+	}
+	return result, total, rows.Err()
 }
 
 // Data Points stubs
