@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-var (
-	_ = errors.New
-	_ = strings.TrimSpace
-)
-
 // Metric type constants (ITIL 4 Measurement & Reporting)
 const (
 	MetricTypeKPI         = "kpi"
@@ -239,4 +234,175 @@ type ScheduledReport struct {
 	LastGeneratedAt *time.Time `json:"last_generated_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// Request DTOs & Validation Rules
+
+// CreateMetricDefinitionRequest payload for registering a governed KPI/KRI/SLI
+type CreateMetricDefinitionRequest struct {
+	WorkspaceID       string  `json:"workspace_id"`
+	Code              string  `json:"code"`
+	Name              string  `json:"name"`
+	Description       string  `json:"description,omitempty"`
+	MetricType        string  `json:"metric_type"`
+	Category          string  `json:"category"`
+	Unit              string  `json:"unit"`
+	Direction         string  `json:"direction"`
+	TargetValue       float64 `json:"target_value"`
+	WarningThreshold  float64 `json:"warning_threshold"`
+	CriticalThreshold float64 `json:"critical_threshold"`
+	Cadence           string  `json:"cadence"`
+	OwnerID           string  `json:"owner_id,omitempty"`
+}
+
+func (r *CreateMetricDefinitionRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.MetricType != "" && !IsValidMetricType(r.MetricType) {
+		return errors.New("invalid metric_type")
+	}
+	if r.Category != "" && !IsValidMetricCategory(r.Category) {
+		return errors.New("invalid category")
+	}
+	if r.Direction != "" && !IsValidMetricDirection(r.Direction) {
+		return errors.New("invalid direction")
+	}
+	if r.Cadence != "" && !IsValidMetricCadence(r.Cadence) {
+		return errors.New("invalid cadence")
+	}
+	return nil
+}
+
+// UpdateMetricDefinitionRequest payload for modifying a metric definition's targets or metadata
+type UpdateMetricDefinitionRequest struct {
+	Name              *string  `json:"name,omitempty"`
+	Description       *string  `json:"description,omitempty"`
+	TargetValue       *float64 `json:"target_value,omitempty"`
+	WarningThreshold  *float64 `json:"warning_threshold,omitempty"`
+	CriticalThreshold *float64 `json:"critical_threshold,omitempty"`
+	Cadence           *string  `json:"cadence,omitempty"`
+	OwnerID           *string  `json:"owner_id,omitempty"`
+	IsActive          *bool    `json:"is_active,omitempty"`
+}
+
+func (r *UpdateMetricDefinitionRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.Cadence != nil && !IsValidMetricCadence(*r.Cadence) {
+		return errors.New("invalid cadence")
+	}
+	return nil
+}
+
+// RecordMetricDataPointRequest payload for ingesting a metric observation
+type RecordMetricDataPointRequest struct {
+	WorkspaceID string     `json:"workspace_id"`
+	MetricID    string     `json:"metric_id"`
+	Value       float64    `json:"value"`
+	Source      string     `json:"source,omitempty"`
+	Notes       string     `json:"notes,omitempty"`
+	RecordedBy  string     `json:"recorded_by,omitempty"`
+	RecordedAt  *time.Time `json:"recorded_at,omitempty"`
+}
+
+func (r *RecordMetricDataPointRequest) Validate() error {
+	if strings.TrimSpace(r.MetricID) == "" {
+		return errors.New("metric_id is required")
+	}
+	return nil
+}
+
+// CreateDashboardRequest payload for creating an executive or operational dashboard
+type CreateDashboardRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
+	DashboardType string `json:"dashboard_type"`
+	Visibility    string `json:"visibility"`
+	LayoutJSON    string `json:"layout_json,omitempty"`
+	OwnerID       string `json:"owner_id,omitempty"`
+	IsDefault     bool   `json:"is_default"`
+}
+
+func (r *CreateDashboardRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.DashboardType != "" && !IsValidDashboardType(r.DashboardType) {
+		return errors.New("invalid dashboard_type")
+	}
+	if r.Visibility != "" && !IsValidDashboardVisibility(r.Visibility) {
+		return errors.New("invalid visibility")
+	}
+	return nil
+}
+
+// UpdateDashboardRequest payload for updating a dashboard
+type UpdateDashboardRequest struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Visibility  *string `json:"visibility,omitempty"`
+	LayoutJSON  *string `json:"layout_json,omitempty"`
+	IsDefault   *bool   `json:"is_default,omitempty"`
+}
+
+func (r *UpdateDashboardRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.Visibility != nil && !IsValidDashboardVisibility(*r.Visibility) {
+		return errors.New("invalid visibility")
+	}
+	return nil
+}
+
+// CreateScheduledReportRequest payload for defining a recurring governance report
+type CreateScheduledReportRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	DashboardID string `json:"dashboard_id,omitempty"`
+	Name        string `json:"name"`
+	Format      string `json:"format"`
+	Schedule    string `json:"schedule"`
+	Recipients  string `json:"recipients"`
+	OwnerID     string `json:"owner_id,omitempty"`
+}
+
+func (r *CreateScheduledReportRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if strings.TrimSpace(r.Recipients) == "" {
+		return errors.New("recipients is required")
+	}
+	if r.Format != "" && !IsValidReportFormat(r.Format) {
+		return errors.New("invalid format")
+	}
+	if r.Schedule != "" && !IsValidReportSchedule(r.Schedule) {
+		return errors.New("invalid schedule")
+	}
+	return nil
+}
+
+// UpdateScheduledReportRequest payload for updating a scheduled report
+type UpdateScheduledReportRequest struct {
+	Name       *string `json:"name,omitempty"`
+	Format     *string `json:"format,omitempty"`
+	Schedule   *string `json:"schedule,omitempty"`
+	Recipients *string `json:"recipients,omitempty"`
+	IsActive   *bool   `json:"is_active,omitempty"`
+}
+
+func (r *UpdateScheduledReportRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.Format != nil && !IsValidReportFormat(*r.Format) {
+		return errors.New("invalid format")
+	}
+	if r.Schedule != nil && !IsValidReportSchedule(*r.Schedule) {
+		return errors.New("invalid schedule")
+	}
+	return nil
 }
