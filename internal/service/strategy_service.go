@@ -64,39 +64,227 @@ func NewStrategyService(repo repository.StrategyRepository) StrategyService {
 	return &strategyService{repo: repo}
 }
 
-// Pillars & Objectives stubs
+// CreatePillar validates and registers a new strategic pillar
 func (s *strategyService) CreatePillar(ctx context.Context, workspaceID string, req model.CreateStrategicPillarRequest) (*model.StrategicPillar, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("STR-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	cat := req.Category
+	if cat == "" {
+		cat = model.StrategyCategoryGrowth
+	}
+	horizon := strings.TrimSpace(req.Horizon)
+	if horizon == "" {
+		horizon = "3_year"
+	}
+	status := req.Status
+	if status == "" {
+		status = model.StrategyPillarDraft
+	}
+
+	now := time.Now().UTC()
+	p := &model.StrategicPillar{
+		ID:               "pil_" + uuid.New().String(),
+		WorkspaceID:      req.WorkspaceID,
+		Code:             code,
+		Name:             strings.TrimSpace(req.Name),
+		Description:      strings.TrimSpace(req.Description),
+		Category:         cat,
+		Horizon:          horizon,
+		ExecutiveSponsor: strings.TrimSpace(req.ExecutiveSponsor),
+		OwnerID:          strings.TrimSpace(req.OwnerID),
+		BudgetAllocated:  req.BudgetAllocated,
+		Status:           status,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+
+	if err := s.repo.CreatePillar(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
+
 func (s *strategyService) GetPillarByID(ctx context.Context, id string) (*model.StrategicPillar, error) {
-	return nil, ErrStrategyPillarNotFound
+	return s.repo.GetPillarByID(ctx, id)
 }
+
 func (s *strategyService) GetPillarByCode(ctx context.Context, workspaceID, code string) (*model.StrategicPillar, error) {
-	return nil, ErrStrategyPillarNotFound
+	return s.repo.GetPillarByCode(ctx, workspaceID, code)
 }
+
 func (s *strategyService) UpdatePillar(ctx context.Context, id string, req model.UpdateStrategicPillarRequest) (*model.StrategicPillar, error) {
-	return nil, ErrStrategyPillarNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetPillarByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		p.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		p.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.Horizon != nil {
+		p.Horizon = strings.TrimSpace(*req.Horizon)
+	}
+	if req.ExecutiveSponsor != nil {
+		p.ExecutiveSponsor = strings.TrimSpace(*req.ExecutiveSponsor)
+	}
+	if req.OwnerID != nil {
+		p.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.BudgetAllocated != nil {
+		p.BudgetAllocated = *req.BudgetAllocated
+	}
+	if req.Status != nil {
+		p.Status = *req.Status
+	}
+	p.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdatePillar(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
+
 func (s *strategyService) DeletePillar(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeletePillar(ctx, id)
 }
+
 func (s *strategyService) ListPillars(ctx context.Context, filter model.StrategicPillarFilter) ([]model.StrategicPillar, int, error) {
-	return nil, 0, nil
+	return s.repo.ListPillars(ctx, filter)
 }
+
+// CreateObjective validates and creates a strategic objective linked to a pillar
 func (s *strategyService) CreateObjective(ctx context.Context, workspaceID string, req model.CreateStrategicObjectiveRequest) (*model.StrategicObjective, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if _, err := s.repo.GetPillarByID(ctx, req.PillarID); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("OBJ-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	priority := req.Priority
+	if priority == "" {
+		priority = model.StrategyPriorityMedium
+	}
+	status := req.Status
+	if status == "" {
+		status = model.StrategyObjNotStarted
+	}
+
+	now := time.Now().UTC()
+	var completedAt *time.Time
+	if req.ProgressPct >= 100 || status == model.StrategyObjCompleted {
+		status = model.StrategyObjCompleted
+		req.ProgressPct = 100
+		t := now
+		completedAt = &t
+	}
+
+	o := &model.StrategicObjective{
+		ID:          "obj_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		PillarID:    req.PillarID,
+		Code:        code,
+		Title:       strings.TrimSpace(req.Title),
+		Description: strings.TrimSpace(req.Description),
+		OwnerID:     strings.TrimSpace(req.OwnerID),
+		Timeframe:   strings.TrimSpace(req.Timeframe),
+		Priority:    priority,
+		ProgressPct: req.ProgressPct,
+		Status:      status,
+		TargetDate:  req.TargetDate,
+		CompletedAt: completedAt,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateObjective(ctx, o); err != nil {
+		return nil, err
+	}
+	return o, nil
 }
+
 func (s *strategyService) GetObjectiveByID(ctx context.Context, id string) (*model.StrategicObjective, error) {
-	return nil, ErrStrategyObjectiveNotFound
+	return s.repo.GetObjectiveByID(ctx, id)
 }
+
+// UpdateObjective updates objective progress/status and auto-completes at 100% progress
 func (s *strategyService) UpdateObjective(ctx context.Context, id string, req model.UpdateStrategicObjectiveRequest) (*model.StrategicObjective, error) {
-	return nil, ErrStrategyObjectiveNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	o, err := s.repo.GetObjectiveByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Title != nil {
+		o.Title = strings.TrimSpace(*req.Title)
+	}
+	if req.Description != nil {
+		o.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.OwnerID != nil {
+		o.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.Timeframe != nil {
+		o.Timeframe = strings.TrimSpace(*req.Timeframe)
+	}
+	if req.Priority != nil {
+		o.Priority = *req.Priority
+	}
+	if req.TargetDate != nil {
+		o.TargetDate = req.TargetDate
+	}
+	if req.ProgressPct != nil {
+		o.ProgressPct = *req.ProgressPct
+	}
+	if req.Status != nil {
+		o.Status = *req.Status
+	}
+
+	now := time.Now().UTC()
+	if o.ProgressPct >= 100 || o.Status == model.StrategyObjCompleted {
+		o.ProgressPct = 100
+		o.Status = model.StrategyObjCompleted
+		if o.CompletedAt == nil {
+			o.CompletedAt = &now
+		}
+	}
+	o.UpdatedAt = now
+
+	if err := s.repo.UpdateObjective(ctx, o); err != nil {
+		return nil, err
+	}
+	return o, nil
 }
+
 func (s *strategyService) DeleteObjective(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteObjective(ctx, id)
 }
+
 func (s *strategyService) ListObjectives(ctx context.Context, filter model.StrategicObjectiveFilter) ([]model.StrategicObjective, int, error) {
-	return nil, 0, nil
+	return s.repo.ListObjectives(ctx, filter)
 }
 
 // Initiatives & Analytics stubs
