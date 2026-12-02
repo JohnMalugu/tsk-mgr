@@ -4306,6 +4306,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	strategyInitiativesQuery := `
+	CREATE TABLE IF NOT EXISTS strategy_initiatives (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		objective_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		lead_id TEXT,
+		investment_amount REAL NOT NULL DEFAULT 0,
+		expected_roi_pct REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'proposed',
+		start_date DATETIME,
+		target_date DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (objective_id) REFERENCES strategy_objectives(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(strategyInitiativesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -4744,6 +4767,12 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_meas_dash_ws_type ON measurement_dashboards(workspace_id, dashboard_type);
 	CREATE INDEX IF NOT EXISTS idx_meas_reports_ws_sched ON measurement_reports(workspace_id, schedule);
 	CREATE INDEX IF NOT EXISTS idx_meas_reports_dash ON measurement_reports(dashboard_id);
+	CREATE INDEX IF NOT EXISTS idx_strat_pillars_ws_code ON strategy_pillars(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_strat_pillars_ws_cat ON strategy_pillars(workspace_id, category);
+	CREATE INDEX IF NOT EXISTS idx_strat_obj_pillar ON strategy_objectives(pillar_id);
+	CREATE INDEX IF NOT EXISTS idx_strat_obj_ws_status ON strategy_objectives(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_strat_init_obj ON strategy_initiatives(objective_id);
+	CREATE INDEX IF NOT EXISTS idx_strat_init_ws_status ON strategy_initiatives(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
