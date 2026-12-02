@@ -251,13 +251,99 @@ func (h *StrategyHandler) DeleteObjective(w http.ResponseWriter, r *http.Request
 	writeStrategyJSON(w, http.StatusOK, map[string]string{"message": "strategic objective deleted"})
 }
 
-// Initiatives & Analytics stubs
-func (h *StrategyHandler) ListInitiatives(w http.ResponseWriter, r *http.Request) {}
-func (h *StrategyHandler) CreateInitiative(w http.ResponseWriter, r *http.Request) {}
-func (h *StrategyHandler) GetInitiativeByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *StrategyHandler) UpdateInitiative(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *StrategyHandler) DeleteInitiative(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *StrategyHandler) GetStrategyAnalytics(w http.ResponseWriter, r *http.Request) {}
+// ListInitiatives handles GET /v2/strategy/initiatives
+func (h *StrategyHandler) ListInitiatives(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.StrategicInitiativeFilter{
+		WorkspaceID: getStrategyWorkspaceID(r),
+		ObjectiveID: q.Get("objective_id"),
+		Status:      q.Get("status"),
+		LeadID:      q.Get("lead_id"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	initiatives, total, err := h.svc.ListInitiatives(r.Context(), filter)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+
+	writeStrategyJSON(w, http.StatusOK, map[string]interface{}{
+		"initiatives": initiatives,
+		"total":       total,
+		"limit":       filter.Limit,
+		"offset":      filter.Offset,
+	})
+}
+
+// CreateInitiative handles POST /v2/strategy/initiatives
+func (h *StrategyHandler) CreateInitiative(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateStrategicInitiativeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.LeadID == "" {
+		req.LeadID = getStrategyUser(r)
+	}
+
+	init, err := h.svc.CreateInitiative(r.Context(), getStrategyWorkspaceID(r), req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusCreated, init)
+}
+
+// GetInitiativeByID handles GET /v2/strategy/initiatives/{id}
+func (h *StrategyHandler) GetInitiativeByID(w http.ResponseWriter, r *http.Request, id string) {
+	init, err := h.svc.GetInitiativeByID(r.Context(), id)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, init)
+}
+
+// UpdateInitiative handles PUT /v2/strategy/initiatives/{id}
+func (h *StrategyHandler) UpdateInitiative(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateStrategicInitiativeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	init, err := h.svc.UpdateInitiative(r.Context(), id, req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, init)
+}
+
+// DeleteInitiative handles DELETE /v2/strategy/initiatives/{id}
+func (h *StrategyHandler) DeleteInitiative(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteInitiative(r.Context(), id); err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, map[string]string{"message": "strategic initiative deleted"})
+}
+
+// GetStrategyAnalytics handles GET /v2/strategy/analytics
+func (h *StrategyHandler) GetStrategyAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetStrategyAnalytics(r.Context(), getStrategyWorkspaceID(r))
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *StrategyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
