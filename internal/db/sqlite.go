@@ -4256,6 +4256,30 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Strategy Management tables
+	strategyPillarsQuery := `
+	CREATE TABLE IF NOT EXISTS strategy_pillars (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		category TEXT NOT NULL DEFAULT 'growth',
+		horizon TEXT NOT NULL DEFAULT '3_year',
+		executive_sponsor TEXT,
+		owner_id TEXT,
+		budget_allocated REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'draft',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(strategyPillarsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
