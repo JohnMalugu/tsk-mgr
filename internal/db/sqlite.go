@@ -4280,6 +4280,32 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	strategyObjectivesQuery := `
+	CREATE TABLE IF NOT EXISTS strategy_objectives (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		pillar_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		title TEXT NOT NULL,
+		description TEXT,
+		owner_id TEXT,
+		timeframe TEXT,
+		priority TEXT NOT NULL DEFAULT 'medium',
+		progress_pct REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'not_started',
+		target_date DATETIME,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code),
+		FOREIGN KEY (pillar_id) REFERENCES strategy_pillars(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(strategyObjectivesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
