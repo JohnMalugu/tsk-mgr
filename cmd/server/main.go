@@ -243,6 +243,10 @@ func main() {
 	measurementSvc := service.NewMeasurementService(measurementRepo)
 	handler.InitMeasurementHandler(measurementSvc)
 
+	strategyRepo := repository.NewStrategyRepository(sqliteDB)
+	strategySvc := service.NewStrategyService(strategyRepo)
+	handler.InitStrategyHandler(strategySvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
