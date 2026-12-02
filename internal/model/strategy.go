@@ -67,3 +67,99 @@ type StrategicPillar struct {
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
+
+// Strategic objective status constants
+const (
+	StrategyObjNotStarted = "not_started"
+	StrategyObjOnTrack    = "on_track"
+	StrategyObjAtRisk     = "at_risk"
+	StrategyObjBehind     = "behind"
+	StrategyObjCompleted  = "completed"
+	StrategyObjCancelled  = "cancelled"
+)
+
+// Strategic objective priority constants
+const (
+	StrategyPriorityCritical = "critical"
+	StrategyPriorityHigh     = "high"
+	StrategyPriorityMedium   = "medium"
+	StrategyPriorityLow      = "low"
+)
+
+// Strategic initiative status constants
+const (
+	StrategyInitProposed   = "proposed"
+	StrategyInitApproved   = "approved"
+	StrategyInitInProgress = "in_progress"
+	StrategyInitCompleted  = "completed"
+	StrategyInitOnHold     = "on_hold"
+	StrategyInitCancelled  = "cancelled"
+)
+
+// IsValidStrategyObjectiveStatus validates a strategic objective status
+func IsValidStrategyObjectiveStatus(st string) bool {
+	switch st {
+	case StrategyObjNotStarted, StrategyObjOnTrack, StrategyObjAtRisk,
+		StrategyObjBehind, StrategyObjCompleted, StrategyObjCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidStrategyPriority validates a strategic priority
+func IsValidStrategyPriority(p string) bool {
+	switch p {
+	case StrategyPriorityCritical, StrategyPriorityHigh, StrategyPriorityMedium, StrategyPriorityLow:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidStrategyInitiativeStatus validates a strategic initiative status
+func IsValidStrategyInitiativeStatus(st string) bool {
+	switch st {
+	case StrategyInitProposed, StrategyInitApproved, StrategyInitInProgress,
+		StrategyInitCompleted, StrategyInitOnHold, StrategyInitCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
+// StrategicObjective represents a measurable strategic goal aligned to a StrategicPillar
+type StrategicObjective struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	PillarID    string     `json:"pillar_id"`
+	Code        string     `json:"code"`
+	Title       string     `json:"title"`
+	Description string     `json:"description,omitempty"`
+	OwnerID     string     `json:"owner_id,omitempty"`
+	Timeframe   string     `json:"timeframe,omitempty"`
+	Priority    string     `json:"priority"`
+	ProgressPct float64    `json:"progress_pct"`
+	Status      string     `json:"status"`
+	TargetDate  *time.Time `json:"target_date,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// StrategicInitiative represents a funded execution program delivering a StrategicObjective
+type StrategicInitiative struct {
+	ID               string     `json:"id"`
+	WorkspaceID      string     `json:"workspace_id"`
+	ObjectiveID      string     `json:"objective_id"`
+	Name             string     `json:"name"`
+	Description      string     `json:"description,omitempty"`
+	LeadID           string     `json:"lead_id,omitempty"`
+	InvestmentAmount float64    `json:"investment_amount"`
+	ExpectedROIPct   float64    `json:"expected_roi_pct"`
+	Status           string     `json:"status"`
+	StartDate        *time.Time `json:"start_date,omitempty"`
+	TargetDate       *time.Time `json:"target_date,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
