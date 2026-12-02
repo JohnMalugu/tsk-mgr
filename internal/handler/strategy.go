@@ -1,0 +1,265 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+var (
+	_ = strings.TrimPrefix
+)
+
+// StrategyHandler exposes HTTP endpoints for ITIL 4 Strategy Management
+type StrategyHandler struct {
+	svc service.StrategyService
+}
+
+// GlobalStrategyHandler is the singleton handler instance
+var GlobalStrategyHandler *StrategyHandler
+
+// InitStrategyHandler initializes the global StrategyHandler singleton
+func InitStrategyHandler(svc service.StrategyService) {
+	GlobalStrategyHandler = &StrategyHandler{svc: svc}
+}
+
+// NewStrategyHandler creates a new StrategyHandler instance
+func NewStrategyHandler(svc service.StrategyService) *StrategyHandler {
+	return &StrategyHandler{svc: svc}
+}
+
+func getStrategyWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func getStrategyUser(r *http.Request) string {
+	if uid, ok := r.Context().Value("userID").(string); ok && uid != "" {
+		return uid
+	}
+	if uid := r.Header.Get("X-User-ID"); uid != "" {
+		return uid
+	}
+	if uid := r.URL.Query().Get("user_id"); uid != "" {
+		return uid
+	}
+	return "user_1"
+}
+
+func writeStrategyJSON(w http.ResponseWriter, status int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeStrategyError(w http.ResponseWriter, status int, msg string) {
+	writeStrategyJSON(w, status, map[string]string{"error": msg})
+}
+
+func handleStrategyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrStrategyPillarNotFound):
+		writeStrategyError(w, http.StatusNotFound, "strategic pillar not found")
+	case errors.Is(err, service.ErrStrategyPillarCodeConflict):
+		writeStrategyError(w, http.StatusConflict, "strategic pillar with this code already exists in workspace")
+	case errors.Is(err, service.ErrStrategyObjectiveNotFound):
+		writeStrategyError(w, http.StatusNotFound, "strategic objective not found")
+	case errors.Is(err, service.ErrStrategyObjCodeConflict):
+		writeStrategyError(w, http.StatusConflict, "strategic objective with this code already exists in workspace")
+	case errors.Is(err, service.ErrStrategyInitiativeNotFound):
+		writeStrategyError(w, http.StatusNotFound, "strategic initiative not found")
+	default:
+		writeStrategyError(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+// ListPillars handles GET /v2/strategy/pillars
+func (h *StrategyHandler) ListPillars(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.StrategicPillarFilter{
+		WorkspaceID: getStrategyWorkspaceID(r),
+		Category:    q.Get("category"),
+		Status:      q.Get("status"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	pillars, total, err := h.svc.ListPillars(r.Context(), filter)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+
+	writeStrategyJSON(w, http.StatusOK, map[string]interface{}{
+		"pillars": pillars,
+		"total":   total,
+		"limit":   filter.Limit,
+		"offset":  filter.Offset,
+	})
+}
+
+// CreatePillar handles POST /v2/strategy/pillars
+func (h *StrategyHandler) CreatePillar(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateStrategicPillarRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getStrategyUser(r)
+	}
+
+	p, err := h.svc.CreatePillar(r.Context(), getStrategyWorkspaceID(r), req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusCreated, p)
+}
+
+// GetPillarByID handles GET /v2/strategy/pillars/{id}
+func (h *StrategyHandler) GetPillarByID(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.svc.GetPillarByID(r.Context(), id)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, p)
+}
+
+// UpdatePillar handles PUT /v2/strategy/pillars/{id}
+func (h *StrategyHandler) UpdatePillar(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateStrategicPillarRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	p, err := h.svc.UpdatePillar(r.Context(), id, req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, p)
+}
+
+// DeletePillar handles DELETE /v2/strategy/pillars/{id}
+func (h *StrategyHandler) DeletePillar(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePillar(r.Context(), id); err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, map[string]string{"message": "strategic pillar deleted"})
+}
+
+// ListObjectives handles GET /v2/strategy/objectives
+func (h *StrategyHandler) ListObjectives(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.StrategicObjectiveFilter{
+		WorkspaceID: getStrategyWorkspaceID(r),
+		PillarID:    q.Get("pillar_id"),
+		Priority:    q.Get("priority"),
+		Status:      q.Get("status"),
+		OwnerID:     q.Get("owner_id"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	objectives, total, err := h.svc.ListObjectives(r.Context(), filter)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+
+	writeStrategyJSON(w, http.StatusOK, map[string]interface{}{
+		"objectives": objectives,
+		"total":      total,
+		"limit":      filter.Limit,
+		"offset":     filter.Offset,
+	})
+}
+
+// CreateObjective handles POST /v2/strategy/objectives
+func (h *StrategyHandler) CreateObjective(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateStrategicObjectiveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getStrategyUser(r)
+	}
+
+	o, err := h.svc.CreateObjective(r.Context(), getStrategyWorkspaceID(r), req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusCreated, o)
+}
+
+// GetObjectiveByID handles GET /v2/strategy/objectives/{id}
+func (h *StrategyHandler) GetObjectiveByID(w http.ResponseWriter, r *http.Request, id string) {
+	o, err := h.svc.GetObjectiveByID(r.Context(), id)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, o)
+}
+
+// UpdateObjective handles PUT /v2/strategy/objectives/{id}
+func (h *StrategyHandler) UpdateObjective(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateStrategicObjectiveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStrategyError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	o, err := h.svc.UpdateObjective(r.Context(), id, req)
+	if err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, o)
+}
+
+// DeleteObjective handles DELETE /v2/strategy/objectives/{id}
+func (h *StrategyHandler) DeleteObjective(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteObjective(r.Context(), id); err != nil {
+		handleStrategyError(w, err)
+		return
+	}
+	writeStrategyJSON(w, http.StatusOK, map[string]string{"message": "strategic objective deleted"})
+}
+
+// Initiatives & Analytics stubs
+func (h *StrategyHandler) ListInitiatives(w http.ResponseWriter, r *http.Request) {}
+func (h *StrategyHandler) CreateInitiative(w http.ResponseWriter, r *http.Request) {}
+func (h *StrategyHandler) GetInitiativeByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *StrategyHandler) UpdateInitiative(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *StrategyHandler) DeleteInitiative(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *StrategyHandler) GetStrategyAnalytics(w http.ResponseWriter, r *http.Request) {}
+
+// ServeHTTP stub
+func (h *StrategyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	writeStrategyError(w, http.StatusNotFound, "route not found")
+}
