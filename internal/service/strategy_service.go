@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	_ = uuid.New
-	_ = fmt.Sprintf
-	_ = strings.TrimSpace
-	_ = time.Now
-)
-
-var (
 	ErrStrategyPillarNotFound     = repository.ErrStrategyPillarNotFound
 	ErrStrategyPillarCodeConflict = repository.ErrStrategyPillarCodeConflict
 	ErrStrategyObjectiveNotFound  = repository.ErrStrategyObjectiveNotFound
@@ -287,22 +280,96 @@ func (s *strategyService) ListObjectives(ctx context.Context, filter model.Strat
 	return s.repo.ListObjectives(ctx, filter)
 }
 
-// Initiatives & Analytics stubs
+// CreateInitiative validates and creates a strategic initiative linked to an objective
 func (s *strategyService) CreateInitiative(ctx context.Context, workspaceID string, req model.CreateStrategicInitiativeRequest) (*model.StrategicInitiative, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if _, err := s.repo.GetObjectiveByID(ctx, req.ObjectiveID); err != nil {
+		return nil, err
+	}
+
+	status := req.Status
+	if status == "" {
+		status = model.StrategyInitProposed
+	}
+
+	now := time.Now().UTC()
+	init := &model.StrategicInitiative{
+		ID:               "ini_" + uuid.New().String(),
+		WorkspaceID:      req.WorkspaceID,
+		ObjectiveID:      req.ObjectiveID,
+		Name:             strings.TrimSpace(req.Name),
+		Description:      strings.TrimSpace(req.Description),
+		LeadID:           strings.TrimSpace(req.LeadID),
+		InvestmentAmount: req.InvestmentAmount,
+		ExpectedROIPct:   req.ExpectedROIPct,
+		Status:           status,
+		StartDate:        req.StartDate,
+		TargetDate:       req.TargetDate,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+
+	if err := s.repo.CreateInitiative(ctx, init); err != nil {
+		return nil, err
+	}
+	return init, nil
 }
+
 func (s *strategyService) GetInitiativeByID(ctx context.Context, id string) (*model.StrategicInitiative, error) {
-	return nil, ErrStrategyInitiativeNotFound
+	return s.repo.GetInitiativeByID(ctx, id)
 }
+
 func (s *strategyService) UpdateInitiative(ctx context.Context, id string, req model.UpdateStrategicInitiativeRequest) (*model.StrategicInitiative, error) {
-	return nil, ErrStrategyInitiativeNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	init, err := s.repo.GetInitiativeByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		init.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		init.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.LeadID != nil {
+		init.LeadID = strings.TrimSpace(*req.LeadID)
+	}
+	if req.InvestmentAmount != nil {
+		init.InvestmentAmount = *req.InvestmentAmount
+	}
+	if req.ExpectedROIPct != nil {
+		init.ExpectedROIPct = *req.ExpectedROIPct
+	}
+	if req.Status != nil {
+		init.Status = *req.Status
+	}
+	if req.TargetDate != nil {
+		init.TargetDate = req.TargetDate
+	}
+	init.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateInitiative(ctx, init); err != nil {
+		return nil, err
+	}
+	return init, nil
 }
+
 func (s *strategyService) DeleteInitiative(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteInitiative(ctx, id)
 }
+
 func (s *strategyService) ListInitiatives(ctx context.Context, filter model.StrategicInitiativeFilter) ([]model.StrategicInitiative, int, error) {
-	return nil, 0, nil
+	return s.repo.ListInitiatives(ctx, filter)
 }
+
 func (s *strategyService) GetStrategyAnalytics(ctx context.Context, workspaceID string) (*model.StrategyAnalytics, error) {
-	return &model.StrategyAnalytics{}, nil
+	return s.repo.GetStrategyAnalytics(ctx, workspaceID)
 }
