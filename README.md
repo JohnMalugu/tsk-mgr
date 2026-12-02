@@ -566,6 +566,13 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|PUT|DELETE /v2/measurement/reports/{id}` to inspect, update recipients/schedule, or remove a scheduled report
 - `POST /v2/measurement/reports/{id}/generate` to trigger an on-demand report generation run with automated `last_generated_at` timestamping
 - `GET /v2/measurement/analytics?workspace_id={id}` for executive Measurement & Reporting posture reporting, active KPIs, threshold health breakdown, target achievement rate (%), dashboard/report coverage, category/status distributions, and composite Measurement Health Index (0–100)
+- `GET|POST /v2/strategy/pillars` to list multi-year enterprise strategic pillars (`workspace_id`, `category`, `status`, `search`, `limit`, `offset`) or define strategic themes (`growth`, `operational_excellence`, `digital_transformation`, `security_resilience`, `sustainability`, `customer_centricity`) with budget allocations
+- `GET|PUT|DELETE /v2/strategy/pillars/{id}` to inspect, update horizon/budget/status (`draft`, `active`, `paused`, `achieved`, `retired`), or remove a strategic pillar
+- `GET|POST /v2/strategy/objectives` to query or register measurable strategic objectives aligned to a pillar (`pillar_id`, `priority`, `status`, `owner_id`, `search`) with progress tracking (0–100%)
+- `GET|PUT|DELETE /v2/strategy/objectives/{id}` to inspect, update progress/status (with automatic completion and `completed_at` timestamping at 100%), or remove a strategic objective
+- `GET|POST /v2/strategy/initiatives` to list or register funded strategic investment initiatives linked to an objective with investment amount and expected ROI (%)
+- `GET|PUT|DELETE /v2/strategy/initiatives/{id}` to inspect, advance lifecycle status (`proposed`, `approved`, `in_progress`, `completed`, `on_hold`, `cancelled`), or remove a strategic initiative
+- `GET /v2/strategy/analytics?workspace_id={id}` for executive Strategy Management posture reporting, pillar/objective/initiative counts, average objective progress (%), allocated budget vs. investment, average expected ROI (%), category/status distributions, and composite Strategy Execution Index (0–100)
 
 ## Current limitations
 
