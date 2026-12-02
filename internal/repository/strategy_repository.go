@@ -378,21 +378,155 @@ func (r *strategyRepository) ListObjectives(ctx context.Context, filter model.St
 	return result, total, rows.Err()
 }
 
-// Initiatives stubs
+// CreateInitiative inserts a new strategic initiative
 func (r *strategyRepository) CreateInitiative(ctx context.Context, init *model.StrategicInitiative) error {
-	return nil
+	query := `
+		INSERT INTO strategy_initiatives (
+			id, workspace_id, objective_id, name, description, lead_id,
+			investment_amount, expected_roi_pct, status, start_date, target_date,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		init.ID, init.WorkspaceID, init.ObjectiveID, init.Name, init.Description, init.LeadID,
+		init.InvestmentAmount, init.ExpectedROIPct, init.Status, init.StartDate, init.TargetDate,
+		init.CreatedAt, init.UpdatedAt,
+	)
+	return err
 }
+
+func scanStrategicInitiative(row interface{ Scan(dest ...any) error }) (*model.StrategicInitiative, error) {
+	var init model.StrategicInitiative
+	var desc, lead sql.NullString
+	var startDate, targetDate sql.NullTime
+	if err := row.Scan(
+		&init.ID, &init.WorkspaceID, &init.ObjectiveID, &init.Name, &desc, &lead,
+		&init.InvestmentAmount, &init.ExpectedROIPct, &init.Status, &startDate, &targetDate,
+		&init.CreatedAt, &init.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	init.Description = desc.String
+	init.LeadID = lead.String
+	if startDate.Valid {
+		t := startDate.Time
+		init.StartDate = &t
+	}
+	if targetDate.Valid {
+		t := targetDate.Time
+		init.TargetDate = &t
+	}
+	return &init, nil
+}
+
+// GetInitiativeByID fetches a strategic initiative by ID
 func (r *strategyRepository) GetInitiativeByID(ctx context.Context, id string) (*model.StrategicInitiative, error) {
-	return nil, ErrStrategyInitiativeNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, objective_id, name, description, lead_id,
+		       investment_amount, expected_roi_pct, status, start_date, target_date,
+		       created_at, updated_at
+		FROM strategy_initiatives WHERE id = ?
+	`, id)
+	init, err := scanStrategicInitiative(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrStrategyInitiativeNotFound
+	}
+	return init, err
 }
+
+// UpdateInitiative updates an existing strategic initiative
 func (r *strategyRepository) UpdateInitiative(ctx context.Context, init *model.StrategicInitiative) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE strategy_initiatives
+		SET name = ?, description = ?, lead_id = ?, investment_amount = ?,
+		    expected_roi_pct = ?, status = ?, target_date = ?, updated_at = ?
+		WHERE id = ?
+	`, init.Name, init.Description, init.LeadID, init.InvestmentAmount,
+		init.ExpectedROIPct, init.Status, init.TargetDate, init.UpdatedAt, init.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrStrategyInitiativeNotFound
+	}
 	return nil
 }
+
+// DeleteInitiative deletes a strategic initiative by ID
 func (r *strategyRepository) DeleteInitiative(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM strategy_initiatives WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrStrategyInitiativeNotFound
+	}
 	return nil
 }
+
+// ListInitiatives queries strategic initiatives with filtering and pagination
 func (r *strategyRepository) ListInitiatives(ctx context.Context, filter model.StrategicInitiativeFilter) ([]model.StrategicInitiative, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ObjectiveID != "" {
+		where = append(where, "objective_id = ?")
+		args = append(args, filter.ObjectiveID)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.LeadID != "" {
+		where = append(where, "lead_id = ?")
+		args = append(args, filter.LeadID)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(description) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM strategy_initiatives WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, objective_id, name, description, lead_id,
+		       investment_amount, expected_roi_pct, status, start_date, target_date,
+		       created_at, updated_at
+		FROM strategy_initiatives WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.StrategicInitiative, 0)
+	for rows.Next() {
+		init, err := scanStrategicInitiative(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *init)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
