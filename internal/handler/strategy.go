@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // StrategyHandler exposes HTTP endpoints for ITIL 4 Strategy Management
 type StrategyHandler struct {
 	svc service.StrategyService
@@ -345,7 +341,105 @@ func (h *StrategyHandler) GetStrategyAnalytics(w http.ResponseWriter, r *http.Re
 	writeStrategyJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/strategy/* HTTP requests
 func (h *StrategyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/strategy")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetStrategyAnalytics(w, r)
+			return
+		}
+		writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "pillars":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListPillars(w, r)
+			case http.MethodPost:
+				h.CreatePillar(w, r)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetPillarByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdatePillar(w, r, id)
+			case http.MethodDelete:
+				h.DeletePillar(w, r, id)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "objectives":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListObjectives(w, r)
+			case http.MethodPost:
+				h.CreateObjective(w, r)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetObjectiveByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateObjective(w, r, id)
+			case http.MethodDelete:
+				h.DeleteObjective(w, r, id)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "initiatives":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListInitiatives(w, r)
+			case http.MethodPost:
+				h.CreateInitiative(w, r)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetInitiativeByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateInitiative(w, r, id)
+			case http.MethodDelete:
+				h.DeleteInitiative(w, r, id)
+			default:
+				writeStrategyError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+	}
+
 	writeStrategyError(w, http.StatusNotFound, "route not found")
 }
