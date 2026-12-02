@@ -410,6 +410,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Strategy Management (Pillars, Objectives & Initiatives)
+	if strings.HasPrefix(r.URL.Path, "/v2/strategy") {
+		if handler.GlobalStrategyHandler == nil {
+			http.Error(w, "Strategy handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalStrategyHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
