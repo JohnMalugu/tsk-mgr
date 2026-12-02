@@ -12,12 +12,6 @@ import (
 )
 
 var (
-	_ = fmt.Sprintf
-	_ = math.Round
-	_ = strings.Join
-)
-
-var (
 	ErrStrategyPillarNotFound     = errors.New("strategic pillar not found")
 	ErrStrategyPillarCodeConflict = errors.New("strategic pillar with this code already exists")
 	ErrStrategyObjectiveNotFound  = errors.New("strategic objective not found")
@@ -529,7 +523,94 @@ func (r *strategyRepository) ListInitiatives(ctx context.Context, filter model.S
 	return result, total, rows.Err()
 }
 
-// Analytics stub
+// GetStrategyAnalytics aggregates executive Strategy Management execution posture KPIs
 func (r *strategyRepository) GetStrategyAnalytics(ctx context.Context, workspaceID string) (*model.StrategyAnalytics, error) {
-	return &model.StrategyAnalytics{}, nil
+	stats := &model.StrategyAnalytics{
+		CategoryDistribution: make(map[string]int),
+		ObjectiveStatusDist:  make(map[string]int),
+	}
+
+	// Pillars & budget
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_pillars WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalPillars)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_pillars WHERE workspace_id = ? AND status = ?`, workspaceID, model.StrategyPillarActive).Scan(&stats.ActivePillars)
+
+	var totalBudget sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `SELECT SUM(budget_allocated) FROM strategy_pillars WHERE workspace_id = ?`, workspaceID).Scan(&totalBudget)
+	if totalBudget.Valid {
+		stats.TotalBudgetAllocated = math.Round(totalBudget.Float64*100) / 100
+	}
+
+	catRows, err := r.db.QueryContext(ctx, `SELECT category, COUNT(*) FROM strategy_pillars WHERE workspace_id = ? GROUP BY category`, workspaceID)
+	if err == nil {
+		defer catRows.Close()
+		for catRows.Next() {
+			var cat string
+			var cnt int
+			if scanErr := catRows.Scan(&cat, &cnt); scanErr == nil {
+				stats.CategoryDistribution[cat] = cnt
+			}
+		}
+	}
+
+	// Objectives
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_objectives WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalObjectives)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_objectives WHERE workspace_id = ? AND status = ?`, workspaceID, model.StrategyObjCompleted).Scan(&stats.CompletedObjectives)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_objectives WHERE workspace_id = ? AND status IN (?, ?)`, workspaceID, model.StrategyObjAtRisk, model.StrategyObjBehind).Scan(&stats.AtRiskObjectives)
+
+	var avgProg sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `SELECT AVG(progress_pct) FROM strategy_objectives WHERE workspace_id = ?`, workspaceID).Scan(&avgProg)
+	if avgProg.Valid {
+		stats.AvgObjectiveProgress = math.Round(avgProg.Float64*100) / 100
+	}
+
+	stRows, err := r.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM strategy_objectives WHERE workspace_id = ? GROUP BY status`, workspaceID)
+	if err == nil {
+		defer stRows.Close()
+		for stRows.Next() {
+			var st string
+			var cnt int
+			if scanErr := stRows.Scan(&st, &cnt); scanErr == nil {
+				stats.ObjectiveStatusDist[st] = cnt
+			}
+		}
+	}
+
+	// Initiatives & ROI
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_initiatives WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalInitiatives)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_initiatives WHERE workspace_id = ? AND status = ?`, workspaceID, model.StrategyInitInProgress).Scan(&stats.InProgressInitiatives)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM strategy_initiatives WHERE workspace_id = ? AND status = ?`, workspaceID, model.StrategyInitCompleted).Scan(&stats.CompletedInitiatives)
+
+	var totalInv, avgROI sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `SELECT SUM(investment_amount), AVG(expected_roi_pct) FROM strategy_initiatives WHERE workspace_id = ?`, workspaceID).Scan(&totalInv, &avgROI)
+	if totalInv.Valid {
+		stats.TotalInvestment = math.Round(totalInv.Float64*100) / 100
+	}
+	if avgROI.Valid {
+		stats.AvgExpectedROIPct = math.Round(avgROI.Float64*100) / 100
+	}
+
+	// Composite Strategy Execution Index (0-100)
+	// Weighted: 50% average objective progress, 30% healthy (non-at-risk) objective ratio, 20% initiative execution momentum
+	progScore := 100.0
+	healthyObjScore := 100.0
+	if stats.TotalObjectives > 0 {
+		progScore = stats.AvgObjectiveProgress
+		healthyObjScore = (float64(stats.TotalObjectives-stats.AtRiskObjectives) / float64(stats.TotalObjectives)) * 100.0
+	}
+	initScore := 100.0
+	if stats.TotalInitiatives > 0 {
+		activeOrDone := stats.InProgressInitiatives + stats.CompletedInitiatives
+		initScore = (float64(activeOrDone) / float64(stats.TotalInitiatives)) * 100.0
+	}
+
+	index := 0.50*progScore + 0.30*healthyObjScore + 0.20*initScore
+	if index < 0 {
+		index = 0
+	}
+	if index > 100 {
+		index = 100
+	}
+	stats.StrategyExecutionIndex = math.Round(index*100) / 100
+
+	return stats, nil
 }
