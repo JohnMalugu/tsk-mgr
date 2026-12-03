@@ -12,10 +12,6 @@ import (
 )
 
 var (
-	_ = math.Round
-)
-
-var (
 	ErrOCMProgramNotFound     = errors.New("OCM program not found")
 	ErrOCMProgramCodeConflict = errors.New("OCM program with this code already exists")
 	ErrOCMAssessmentNotFound  = errors.New("OCM assessment not found")
@@ -465,7 +461,80 @@ func (r *ocmRepository) ListCommunications(ctx context.Context, filter model.OCM
 	return result, total, rows.Err()
 }
 
-// Analytics stub
+// GetOCMAnalytics aggregates executive OCM readiness, ADKAR averages, and communication KPIs
 func (r *ocmRepository) GetOCMAnalytics(ctx context.Context, workspaceID string) (*model.OCMAnalytics, error) {
-	return &model.OCMAnalytics{}, nil
+	stats := &model.OCMAnalytics{
+		StatusDistribution: make(map[string]int),
+	}
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ocm_programs WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalPrograms)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ocm_programs WHERE workspace_id = ? AND status IN (?, ?)`, workspaceID, model.OCMStatusActive, model.OCMStatusStabilizing).Scan(&stats.ActivePrograms)
+
+	var totalPeople sql.NullInt64
+	var avgReady sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `SELECT SUM(impacted_headcount), AVG(readiness_score) FROM ocm_programs WHERE workspace_id = ?`, workspaceID).Scan(&totalPeople, &avgReady)
+	if totalPeople.Valid {
+		stats.TotalImpactedPeople = int(totalPeople.Int64)
+	}
+	if avgReady.Valid {
+		stats.AvgReadinessScore = math.Round(avgReady.Float64*100) / 100
+	}
+
+	stRows, err := r.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM ocm_programs WHERE workspace_id = ? GROUP BY status`, workspaceID)
+	if err == nil {
+		defer stRows.Close()
+		for stRows.Next() {
+			var st string
+			var cnt int
+			if scanErr := stRows.Scan(&st, &cnt); scanErr == nil {
+				stats.StatusDistribution[st] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ocm_assessments WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalAssessments)
+	var avgA, avgD, avgK, avgAb, avgR sql.NullFloat64
+	_ = r.db.QueryRowContext(ctx, `
+		SELECT AVG(awareness), AVG(desire), AVG(knowledge), AVG(ability), AVG(reinforcement)
+		FROM ocm_assessments WHERE workspace_id = ?
+	`, workspaceID).Scan(&avgA, &avgD, &avgK, &avgAb, &avgR)
+	if avgA.Valid {
+		stats.AvgAwareness = math.Round(avgA.Float64*100) / 100
+	}
+	if avgD.Valid {
+		stats.AvgDesire = math.Round(avgD.Float64*100) / 100
+	}
+	if avgK.Valid {
+		stats.AvgKnowledge = math.Round(avgK.Float64*100) / 100
+	}
+	if avgAb.Valid {
+		stats.AvgAbility = math.Round(avgAb.Float64*100) / 100
+	}
+	if avgR.Valid {
+		stats.AvgReinforcement = math.Round(avgR.Float64*100) / 100
+	}
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ocm_communications WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalCommunications)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ocm_communications WHERE workspace_id = ? AND status = ?`, workspaceID, model.OCMCommSent).Scan(&stats.SentCommunications)
+
+	// Composite OCM Readiness Index (0-100)
+	// Weighted: 70% average program readiness score, 30% communication execution ratio
+	readyPart := stats.AvgReadinessScore
+	if stats.TotalPrograms == 0 {
+		readyPart = 100.0
+	}
+	commPart := 100.0
+	if stats.TotalCommunications > 0 {
+		commPart = (float64(stats.SentCommunications) / float64(stats.TotalCommunications)) * 100.0
+	}
+	index := 0.70*readyPart + 0.30*commPart
+	if index < 0 {
+		index = 0
+	}
+	if index > 100 {
+		index = 100
+	}
+	stats.OCMReadinessIndex = math.Round(index*100) / 100
+
+	return stats, nil
 }
