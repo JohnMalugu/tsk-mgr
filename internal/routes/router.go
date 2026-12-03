@@ -420,6 +420,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Organizational Change Management (OCM & ADKAR Readiness)
+	if strings.HasPrefix(r.URL.Path, "/v2/ocm") {
+		if handler.GlobalOCMHandler == nil {
+			http.Error(w, "OCM handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalOCMHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
