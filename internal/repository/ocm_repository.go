@@ -212,33 +212,257 @@ func (r *ocmRepository) RefreshProgramReadiness(ctx context.Context, programID s
 	return score, err
 }
 
-// Assessments & Communications stubs
+// CreateAssessment inserts an ADKAR readiness pulse assessment
 func (r *ocmRepository) CreateAssessment(ctx context.Context, a *model.OCMAssessment) error {
-	return nil
+	query := `
+		INSERT INTO ocm_assessments (
+			id, workspace_id, program_id, audience_group, awareness, desire,
+			knowledge, ability, reinforcement, overall_score, notes,
+			assessed_by, assessed_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		a.ID, a.WorkspaceID, a.ProgramID, a.AudienceGroup, a.Awareness, a.Desire,
+		a.Knowledge, a.Ability, a.Reinforcement, a.OverallScore, a.Notes,
+		a.AssessedBy, a.AssessedAt, a.CreatedAt,
+	)
+	return err
 }
+
+func scanOCMAssessment(row interface{ Scan(dest ...any) error }) (*model.OCMAssessment, error) {
+	var a model.OCMAssessment
+	var notes, assessedBy sql.NullString
+	if err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.ProgramID, &a.AudienceGroup, &a.Awareness, &a.Desire,
+		&a.Knowledge, &a.Ability, &a.Reinforcement, &a.OverallScore, &notes,
+		&assessedBy, &a.AssessedAt, &a.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	a.Notes = notes.String
+	a.AssessedBy = assessedBy.String
+	return &a, nil
+}
+
+// GetAssessmentByID fetches an ADKAR assessment by ID
 func (r *ocmRepository) GetAssessmentByID(ctx context.Context, id string) (*model.OCMAssessment, error) {
-	return nil, ErrOCMAssessmentNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, program_id, audience_group, awareness, desire,
+		       knowledge, ability, reinforcement, overall_score, notes,
+		       assessed_by, assessed_at, created_at
+		FROM ocm_assessments WHERE id = ?
+	`, id)
+	a, err := scanOCMAssessment(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrOCMAssessmentNotFound
+	}
+	return a, err
 }
+
+// DeleteAssessment removes an ADKAR assessment by ID
 func (r *ocmRepository) DeleteAssessment(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM ocm_assessments WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrOCMAssessmentNotFound
+	}
 	return nil
 }
+
+// ListAssessments queries ADKAR assessments with filtering and pagination
 func (r *ocmRepository) ListAssessments(ctx context.Context, filter model.OCMAssessmentFilter) ([]model.OCMAssessment, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ProgramID != "" {
+		where = append(where, "program_id = ?")
+		args = append(args, filter.ProgramID)
+	}
+	if filter.AudienceGroup != "" {
+		where = append(where, "LOWER(audience_group) LIKE ?")
+		args = append(args, "%"+strings.ToLower(filter.AudienceGroup)+"%")
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM ocm_assessments WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, program_id, audience_group, awareness, desire,
+		       knowledge, ability, reinforcement, overall_score, notes,
+		       assessed_by, assessed_at, created_at
+		FROM ocm_assessments WHERE %s
+		ORDER BY assessed_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.OCMAssessment, 0)
+	for rows.Next() {
+		a, err := scanOCMAssessment(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *a)
+	}
+	return result, total, rows.Err()
 }
+
+// CreateCommunication inserts a change communication campaign record
 func (r *ocmRepository) CreateCommunication(ctx context.Context, c *model.OCMCommunication) error {
-	return nil
+	query := `
+		INSERT INTO ocm_communications (
+			id, workspace_id, program_id, channel, title, audience_group,
+			message, owner_id, status, scheduled_at, sent_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		c.ID, c.WorkspaceID, c.ProgramID, c.Channel, c.Title, c.AudienceGroup,
+		c.Message, c.OwnerID, c.Status, c.ScheduledAt, c.SentAt, c.CreatedAt, c.UpdatedAt,
+	)
+	return err
 }
+
+func scanOCMCommunication(row interface{ Scan(dest ...any) error }) (*model.OCMCommunication, error) {
+	var c model.OCMCommunication
+	var msg, owner sql.NullString
+	var schedAt, sentAt sql.NullTime
+	if err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.ProgramID, &c.Channel, &c.Title, &c.AudienceGroup,
+		&msg, &owner, &c.Status, &schedAt, &sentAt, &c.CreatedAt, &c.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	c.Message = msg.String
+	c.OwnerID = owner.String
+	if schedAt.Valid {
+		t := schedAt.Time
+		c.ScheduledAt = &t
+	}
+	if sentAt.Valid {
+		t := sentAt.Time
+		c.SentAt = &t
+	}
+	return &c, nil
+}
+
+// GetCommunicationByID fetches a change communication by ID
 func (r *ocmRepository) GetCommunicationByID(ctx context.Context, id string) (*model.OCMCommunication, error) {
-	return nil, ErrOCMCommNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, program_id, channel, title, audience_group,
+		       message, owner_id, status, scheduled_at, sent_at, created_at, updated_at
+		FROM ocm_communications WHERE id = ?
+	`, id)
+	c, err := scanOCMCommunication(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrOCMCommNotFound
+	}
+	return c, err
 }
+
+// UpdateCommunication updates a change communication
 func (r *ocmRepository) UpdateCommunication(ctx context.Context, c *model.OCMCommunication) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE ocm_communications
+		SET title = ?, message = ?, status = ?, scheduled_at = ?, sent_at = ?, updated_at = ?
+		WHERE id = ?
+	`, c.Title, c.Message, c.Status, c.ScheduledAt, c.SentAt, c.UpdatedAt, c.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrOCMCommNotFound
+	}
 	return nil
 }
+
+// DeleteCommunication removes a change communication by ID
 func (r *ocmRepository) DeleteCommunication(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM ocm_communications WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrOCMCommNotFound
+	}
 	return nil
 }
+
+// ListCommunications queries change communications with filtering and pagination
 func (r *ocmRepository) ListCommunications(ctx context.Context, filter model.OCMCommunicationFilter) ([]model.OCMCommunication, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ProgramID != "" {
+		where = append(where, "program_id = ?")
+		args = append(args, filter.ProgramID)
+	}
+	if filter.Channel != "" {
+		where = append(where, "channel = ?")
+		args = append(args, filter.Channel)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM ocm_communications WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, program_id, channel, title, audience_group,
+		       message, owner_id, status, scheduled_at, sent_at, created_at, updated_at
+		FROM ocm_communications WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.OCMCommunication, 0)
+	for rows.Next() {
+		c, err := scanOCMCommunication(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *c)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
