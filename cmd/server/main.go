@@ -247,6 +247,10 @@ func main() {
 	strategySvc := service.NewStrategyService(strategyRepo)
 	handler.InitStrategyHandler(strategySvc)
 
+	ocmRepo := repository.NewOCMRepository(sqliteDB)
+	ocmSvc := service.NewOCMService(ocmRepo)
+	handler.InitOCMHandler(ocmSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
