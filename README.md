@@ -573,6 +573,14 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/strategy/initiatives` to list or register funded strategic investment initiatives linked to an objective with investment amount and expected ROI (%)
 - `GET|PUT|DELETE /v2/strategy/initiatives/{id}` to inspect, advance lifecycle status (`proposed`, `approved`, `in_progress`, `completed`, `on_hold`, `cancelled`), or remove a strategic initiative
 - `GET /v2/strategy/analytics?workspace_id={id}` for executive Strategy Management posture reporting, pillar/objective/initiative counts, average objective progress (%), allocated budget vs. investment, average expected ROI (%), category/status distributions, and composite Strategy Execution Index (0–100)
+- `GET|POST /v2/ocm/programs` to list Organizational Change Management (OCM) adoption programs (`workspace_id`, `program_type`, `status`, `search`, `limit`, `offset`) or register readiness programs (`digital_workplace`, `erp_rollout`, `org_restructure`, `process_transformation`, `security_culture`)
+- `GET|PUT|DELETE /v2/ocm/programs/{id}` to inspect, update sponsor/headcount/status (`planning`, `active`, `stabilizing`, `completed`, `paused`), or remove an OCM program
+- `GET|POST /v2/ocm/assessments` to list or record ADKAR readiness pulse assessments (`awareness`, `desire`, `knowledge`, `ability`, `reinforcement` 1–5) with automated `overall_score` calculation and parent program `readiness_score` refresh
+- `GET|DELETE /v2/ocm/assessments/{id}` to fetch or delete an ADKAR assessment
+- `GET|POST /v2/ocm/communications` to list or draft/schedule targeted change enablement communications (`town_hall`, `email_digest`, `training_workshop`, `champion_briefing`, `exec_memo`)
+- `GET|DELETE /v2/ocm/communications/{id}` to fetch or remove a change communication
+- `POST /v2/ocm/communications/{id}/send` to dispatch a change communication and automatically stamp `sent_at`
+- `GET /v2/ocm/analytics?workspace_id={id}` for executive OCM readiness posture reporting, impacted headcount, ADKAR dimension averages, communication execution, status distribution, and composite OCM Readiness Index (0–100)
 
 ## Current limitations
 
