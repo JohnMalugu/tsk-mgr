@@ -4329,6 +4329,63 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Organizational Change Management (OCM) tables
+	ocmTablesQuery := `
+	CREATE TABLE IF NOT EXISTS ocm_programs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		program_type TEXT NOT NULL DEFAULT 'process_transformation',
+		sponsor TEXT,
+		change_lead_id TEXT,
+		impacted_headcount INTEGER NOT NULL DEFAULT 0,
+		readiness_score REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'planning',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);
+	CREATE TABLE IF NOT EXISTS ocm_assessments (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		program_id TEXT NOT NULL,
+		audience_group TEXT NOT NULL,
+		awareness INTEGER NOT NULL,
+		desire INTEGER NOT NULL,
+		knowledge INTEGER NOT NULL,
+		ability INTEGER NOT NULL,
+		reinforcement INTEGER NOT NULL,
+		overall_score REAL NOT NULL,
+		notes TEXT,
+		assessed_by TEXT,
+		assessed_at DATETIME NOT NULL,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (program_id) REFERENCES ocm_programs(id) ON DELETE CASCADE
+	);
+	CREATE TABLE IF NOT EXISTS ocm_communications (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		program_id TEXT NOT NULL,
+		channel TEXT NOT NULL DEFAULT 'email_digest',
+		title TEXT NOT NULL,
+		audience_group TEXT NOT NULL,
+		message TEXT,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		scheduled_at DATETIME,
+		sent_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (program_id) REFERENCES ocm_programs(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(ocmTablesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -4773,6 +4830,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_strat_obj_ws_status ON strategy_objectives(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_strat_init_obj ON strategy_initiatives(objective_id);
 	CREATE INDEX IF NOT EXISTS idx_strat_init_ws_status ON strategy_initiatives(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ocm_prog_ws_code ON ocm_programs(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_ocm_prog_ws_status ON ocm_programs(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ocm_assess_prog ON ocm_assessments(program_id);
+	CREATE INDEX IF NOT EXISTS idx_ocm_comm_prog ON ocm_communications(program_id);
+	CREATE INDEX IF NOT EXISTS idx_ocm_comm_ws_status ON ocm_communications(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
