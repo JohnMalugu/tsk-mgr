@@ -63,39 +63,191 @@ func NewDesignService(repo repository.DesignRepository) DesignService {
 	return &designService{repo: repo}
 }
 
-// Packages & Requirements stubs
+// CreatePackage validates and registers a new Service Design Package (SDP)
 func (s *designService) CreatePackage(ctx context.Context, workspaceID string, req model.CreateDesignPackageRequest) (*model.ServiceDesignPackage, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("SDP-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	pt := req.PackageType
+	if pt == "" {
+		pt = model.DesignTypeNewService
+	}
+	tier := req.ServiceTier
+	if tier == "" {
+		tier = model.DesignTier2Important
+	}
+	status := req.Status
+	if status == "" {
+		status = model.DesignStatusDraft
+	}
+
+	now := time.Now().UTC()
+	pkg := &model.ServiceDesignPackage{
+		ID:           "sdp_" + uuid.New().String(),
+		WorkspaceID:  req.WorkspaceID,
+		Code:         code,
+		Name:         strings.TrimSpace(req.Name),
+		Description:  strings.TrimSpace(req.Description),
+		PackageType:  pt,
+		ServiceTier:  tier,
+		OwnerID:      strings.TrimSpace(req.OwnerID),
+		Status:       status,
+		TargetGoLive: req.TargetGoLive,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.repo.CreatePackage(ctx, pkg); err != nil {
+		return nil, err
+	}
+	return pkg, nil
 }
+
 func (s *designService) GetPackageByID(ctx context.Context, id string) (*model.ServiceDesignPackage, error) {
-	return nil, ErrDesignPackageNotFound
+	return s.repo.GetPackageByID(ctx, id)
 }
+
 func (s *designService) GetPackageByCode(ctx context.Context, workspaceID, code string) (*model.ServiceDesignPackage, error) {
-	return nil, ErrDesignPackageNotFound
+	return s.repo.GetPackageByCode(ctx, workspaceID, code)
 }
+
 func (s *designService) UpdatePackage(ctx context.Context, id string, req model.UpdateDesignPackageRequest) (*model.ServiceDesignPackage, error) {
-	return nil, ErrDesignPackageNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	pkg, err := s.repo.GetPackageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		pkg.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		pkg.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.ServiceTier != nil {
+		pkg.ServiceTier = *req.ServiceTier
+	}
+	if req.OwnerID != nil {
+		pkg.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.Status != nil {
+		pkg.Status = *req.Status
+	}
+	if req.TargetGoLive != nil {
+		pkg.TargetGoLive = req.TargetGoLive
+	}
+	pkg.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdatePackage(ctx, pkg); err != nil {
+		return nil, err
+	}
+	return pkg, nil
 }
+
 func (s *designService) DeletePackage(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeletePackage(ctx, id)
 }
+
 func (s *designService) ListPackages(ctx context.Context, filter model.DesignPackageFilter) ([]model.ServiceDesignPackage, int, error) {
-	return nil, 0, nil
+	return s.repo.ListPackages(ctx, filter)
 }
+
+// CreateRequirement validates and attaches a new NFR to an SDP
 func (s *designService) CreateRequirement(ctx context.Context, workspaceID string, req model.CreateDesignRequirementRequest) (*model.DesignRequirement, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetPackageByID(ctx, req.PackageID); err != nil {
+		return nil, err
+	}
+
+	cat := req.Category
+	if cat == "" {
+		cat = model.NFRCategoryAvailability
+	}
+	prio := req.Priority
+	if prio == "" {
+		prio = model.NFRPriorityMustHave
+	}
+
+	now := time.Now().UTC()
+	nfr := &model.DesignRequirement{
+		ID:                 "nfr_" + uuid.New().String(),
+		WorkspaceID:        req.WorkspaceID,
+		PackageID:          req.PackageID,
+		Category:           cat,
+		Title:              strings.TrimSpace(req.Title),
+		AcceptanceCriteria: strings.TrimSpace(req.AcceptanceCriteria),
+		Priority:           prio,
+		Status:             model.NFRStatusDraft,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+
+	if err := s.repo.CreateRequirement(ctx, nfr); err != nil {
+		return nil, err
+	}
+	return nfr, nil
 }
+
 func (s *designService) GetRequirementByID(ctx context.Context, id string) (*model.DesignRequirement, error) {
-	return nil, ErrDesignRequirementNotFound
+	return s.repo.GetRequirementByID(ctx, id)
 }
+
+// UpdateRequirement updates an NFR and auto-stamps VerifiedAt when verified
 func (s *designService) UpdateRequirement(ctx context.Context, id string, req model.UpdateDesignRequirementRequest) (*model.DesignRequirement, error) {
-	return nil, ErrDesignRequirementNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	nfr, err := s.repo.GetRequirementByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Title != nil {
+		nfr.Title = strings.TrimSpace(*req.Title)
+	}
+	if req.AcceptanceCriteria != nil {
+		nfr.AcceptanceCriteria = strings.TrimSpace(*req.AcceptanceCriteria)
+	}
+	if req.Priority != nil {
+		nfr.Priority = *req.Priority
+	}
+	if req.VerifiedBy != nil {
+		nfr.VerifiedBy = strings.TrimSpace(*req.VerifiedBy)
+	}
+	now := time.Now().UTC()
+	if req.Status != nil {
+		nfr.Status = *req.Status
+		if *req.Status == model.NFRStatusVerified && nfr.VerifiedAt == nil {
+			nfr.VerifiedAt = &now
+		}
+	}
+	nfr.UpdatedAt = now
+
+	if err := s.repo.UpdateRequirement(ctx, nfr); err != nil {
+		return nil, err
+	}
+	return nfr, nil
 }
+
 func (s *designService) DeleteRequirement(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteRequirement(ctx, id)
 }
+
 func (s *designService) ListRequirements(ctx context.Context, filter model.DesignRequirementFilter) ([]model.DesignRequirement, int, error) {
-	return nil, 0, nil
+	return s.repo.ListRequirements(ctx, filter)
 }
 
 // ORR Checks & Analytics stubs
