@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // DesignHandler exposes HTTP endpoints for ITIL 4 Service Design & Transition Packages
 type DesignHandler struct {
 	svc service.DesignService
@@ -339,7 +335,105 @@ func (h *DesignHandler) GetDesignAnalytics(w http.ResponseWriter, r *http.Reques
 	writeDesignJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/design/* HTTP requests
 func (h *DesignHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/design")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetDesignAnalytics(w, r)
+			return
+		}
+		writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "packages":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListPackages(w, r)
+			case http.MethodPost:
+				h.CreatePackage(w, r)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetPackageByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdatePackage(w, r, id)
+			case http.MethodDelete:
+				h.DeletePackage(w, r, id)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "requirements":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListRequirements(w, r)
+			case http.MethodPost:
+				h.CreateRequirement(w, r)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetRequirementByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateRequirement(w, r, id)
+			case http.MethodDelete:
+				h.DeleteRequirement(w, r, id)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "readiness":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListORRChecks(w, r)
+			case http.MethodPost:
+				h.CreateORRCheck(w, r)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetORRCheckByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateORRCheck(w, r, id)
+			case http.MethodDelete:
+				h.DeleteORRCheck(w, r, id)
+			default:
+				writeDesignError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+	}
+
 	writeDesignError(w, http.StatusNotFound, "route not found")
 }
