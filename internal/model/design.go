@@ -154,3 +154,59 @@ type DesignRequirement struct {
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
+
+// Operational Readiness Review (ORR) check area constants
+const (
+	ORRAreaMonitoringAlerting = "monitoring_alerting"
+	ORRAreaRunbooksKB         = "runbooks_kb"
+	ORRAreaBackupDR           = "backup_dr"
+	ORRAreaSecuritySignoff    = "security_signoff"
+	ORRAreaCapacityTested     = "capacity_tested"
+	ORRAreaSupportTrained     = "support_trained"
+	ORRAreaRollbackVerified   = "rollback_verified"
+)
+
+// ORR check status constants
+const (
+	ORRStatusPending       = "pending"
+	ORRStatusPassed        = "passed"
+	ORRStatusFailed        = "failed"
+	ORRStatusNotApplicable = "not_applicable"
+)
+
+// IsValidORRArea validates an ORR check area
+func IsValidORRArea(area string) bool {
+	switch area {
+	case ORRAreaMonitoringAlerting, ORRAreaRunbooksKB, ORRAreaBackupDR, ORRAreaSecuritySignoff,
+		ORRAreaCapacityTested, ORRAreaSupportTrained, ORRAreaRollbackVerified:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidORRStatus validates an ORR check status
+func IsValidORRStatus(st string) bool {
+	switch st {
+	case ORRStatusPending, ORRStatusPassed, ORRStatusFailed, ORRStatusNotApplicable:
+		return true
+	default:
+		return false
+	}
+}
+
+// OperationalReadinessCheck represents a pre-production operational readiness gate item
+type OperationalReadinessCheck struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	PackageID   string     `json:"package_id"`
+	CheckArea   string     `json:"check_area"`
+	Title       string     `json:"title"`
+	OwnerID     string     `json:"owner_id,omitempty"`
+	Status      string     `json:"status"`
+	EvidenceURL string     `json:"evidence_url,omitempty"`
+	Notes       string     `json:"notes,omitempty"`
+	CheckedAt   *time.Time `json:"checked_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
