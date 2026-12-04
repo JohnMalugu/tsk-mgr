@@ -4431,6 +4431,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	designReadinessQuery := `
+	CREATE TABLE IF NOT EXISTS design_readiness_checks (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		package_id TEXT NOT NULL,
+		check_area TEXT NOT NULL DEFAULT 'monitoring_alerting',
+		title TEXT NOT NULL,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'pending',
+		evidence_url TEXT,
+		notes TEXT,
+		checked_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (package_id) REFERENCES design_packages(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(designReadinessQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
