@@ -581,6 +581,13 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|DELETE /v2/ocm/communications/{id}` to fetch or remove a change communication
 - `POST /v2/ocm/communications/{id}/send` to dispatch a change communication and automatically stamp `sent_at`
 - `GET /v2/ocm/analytics?workspace_id={id}` for executive OCM readiness posture reporting, impacted headcount, ADKAR dimension averages, communication execution, status distribution, and composite OCM Readiness Index (0–100)
+- `GET|POST /v2/design/packages` to list ITIL 4 Service Design Packages (`workspace_id`, `package_type`, `service_tier`, `status`, `search`, `limit`, `offset`) or register new service blueprints (`new_service`, `major_upgrade`, `cloud_migration`, `retirement`, `platform_integration`) across criticality tiers (`tier_0_mission_critical` through `tier_3_standard`)
+- `GET|PUT|DELETE /v2/design/packages/{id}` to inspect, advance lifecycle status (`draft`, `in_design`, `peer_review`, `approved`, `handed_over`, `archived`), or remove a Service Design Package
+- `GET|POST /v2/design/requirements` to query or attach Non-Functional Requirements (NFRs) across `availability`, `performance`, `security`, `scalability`, `maintainability`, `usability`, and `compliance` with MoSCoW priority
+- `GET|PUT|DELETE /v2/design/requirements/{id}` to inspect, verify/waive/fail an NFR (with automatic `verified_at` timestamping), or remove a requirement
+- `GET|POST /v2/design/readiness` to list or register pre-production Operational Readiness Review (ORR) gate checks (`monitoring_alerting`, `runbooks_kb`, `backup_dr`, `security_signoff`, `capacity_tested`, `support_trained`, `rollback_verified`)
+- `GET|PUT|DELETE /v2/design/readiness/{id}` to inspect, record pass/fail outcomes with evidence URLs and automatic `checked_at` timestamping, or remove an ORR check
+- `GET /v2/design/analytics?workspace_id={id}` for executive Service Design & Operational Readiness posture reporting, SDP approval/handover counts, NFR verification rate (%), ORR pass rate (%), tier/category distributions, and composite Service Design Readiness Index (0–100)
 
 ## Current limitations
 
