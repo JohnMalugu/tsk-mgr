@@ -246,13 +246,98 @@ func (h *DesignHandler) DeleteRequirement(w http.ResponseWriter, r *http.Request
 	writeDesignJSON(w, http.StatusOK, map[string]string{"message": "design requirement deleted"})
 }
 
-// ORR Checks & Analytics stubs
-func (h *DesignHandler) ListORRChecks(w http.ResponseWriter, r *http.Request) {}
-func (h *DesignHandler) CreateORRCheck(w http.ResponseWriter, r *http.Request) {}
-func (h *DesignHandler) GetORRCheckByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DesignHandler) UpdateORRCheck(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DesignHandler) DeleteORRCheck(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DesignHandler) GetDesignAnalytics(w http.ResponseWriter, r *http.Request) {}
+// ListORRChecks handles GET /v2/design/readiness
+func (h *DesignHandler) ListORRChecks(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.ORRCheckFilter{
+		WorkspaceID: getDesignWorkspaceID(r),
+		PackageID:   q.Get("package_id"),
+		CheckArea:   q.Get("check_area"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	checks, total, err := h.svc.ListORRChecks(r.Context(), filter)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+
+	writeDesignJSON(w, http.StatusOK, map[string]interface{}{
+		"readiness_checks": checks,
+		"total":            total,
+		"limit":            filter.Limit,
+		"offset":           filter.Offset,
+	})
+}
+
+// CreateORRCheck handles POST /v2/design/readiness
+func (h *DesignHandler) CreateORRCheck(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateORRCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDesignError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getDesignUser(r)
+	}
+
+	chk, err := h.svc.CreateORRCheck(r.Context(), getDesignWorkspaceID(r), req)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusCreated, chk)
+}
+
+// GetORRCheckByID handles GET /v2/design/readiness/{id}
+func (h *DesignHandler) GetORRCheckByID(w http.ResponseWriter, r *http.Request, id string) {
+	chk, err := h.svc.GetORRCheckByID(r.Context(), id)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, chk)
+}
+
+// UpdateORRCheck handles PUT /v2/design/readiness/{id}
+func (h *DesignHandler) UpdateORRCheck(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateORRCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDesignError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	chk, err := h.svc.UpdateORRCheck(r.Context(), id, req)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, chk)
+}
+
+// DeleteORRCheck handles DELETE /v2/design/readiness/{id}
+func (h *DesignHandler) DeleteORRCheck(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteORRCheck(r.Context(), id); err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, map[string]string{"message": "operational readiness check deleted"})
+}
+
+// GetDesignAnalytics handles GET /v2/design/analytics
+func (h *DesignHandler) GetDesignAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetDesignAnalytics(r.Context(), getDesignWorkspaceID(r))
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *DesignHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
