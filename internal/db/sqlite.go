@@ -4902,6 +4902,12 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_ocm_assess_prog ON ocm_assessments(program_id);
 	CREATE INDEX IF NOT EXISTS idx_ocm_comm_prog ON ocm_communications(program_id);
 	CREATE INDEX IF NOT EXISTS idx_ocm_comm_ws_status ON ocm_communications(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_design_pkg_ws_code ON design_packages(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_design_pkg_ws_tier ON design_packages(workspace_id, service_tier);
+	CREATE INDEX IF NOT EXISTS idx_design_req_pkg ON design_requirements(package_id);
+	CREATE INDEX IF NOT EXISTS idx_design_req_ws_status ON design_requirements(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_design_orr_pkg ON design_readiness_checks(package_id);
+	CREATE INDEX IF NOT EXISTS idx_design_orr_ws_status ON design_readiness_checks(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
