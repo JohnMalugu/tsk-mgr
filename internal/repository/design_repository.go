@@ -12,12 +12,6 @@ import (
 )
 
 var (
-	_ = fmt.Sprintf
-	_ = math.Round
-	_ = strings.Join
-)
-
-var (
 	ErrDesignPackageNotFound     = errors.New("service design package not found")
 	ErrDesignPackageCodeConflict = errors.New("service design package with this code already exists")
 	ErrDesignRequirementNotFound = errors.New("design requirement not found")
@@ -498,7 +492,83 @@ func (r *designRepository) ListORRChecks(ctx context.Context, filter model.ORRCh
 	return result, total, rows.Err()
 }
 
-// Analytics stub
+// GetDesignAnalytics aggregates executive Service Design & Operational Readiness posture KPIs
 func (r *designRepository) GetDesignAnalytics(ctx context.Context, workspaceID string) (*model.DesignAnalytics, error) {
-	return &model.DesignAnalytics{}, nil
+	stats := &model.DesignAnalytics{
+		TierDistribution:        make(map[string]int),
+		NFRCategoryDistribution: make(map[string]int),
+	}
+
+	// Packages
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_packages WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalPackages)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_packages WHERE workspace_id = ? AND status = ?`, workspaceID, model.DesignStatusApproved).Scan(&stats.ApprovedPackages)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_packages WHERE workspace_id = ? AND status = ?`, workspaceID, model.DesignStatusHandedOver).Scan(&stats.HandedOverPackages)
+
+	tierRows, err := r.db.QueryContext(ctx, `SELECT service_tier, COUNT(*) FROM design_packages WHERE workspace_id = ? GROUP BY service_tier`, workspaceID)
+	if err == nil {
+		defer tierRows.Close()
+		for tierRows.Next() {
+			var tier string
+			var cnt int
+			if scanErr := tierRows.Scan(&tier, &cnt); scanErr == nil {
+				stats.TierDistribution[tier] = cnt
+			}
+		}
+	}
+
+	// NFR Requirements
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_requirements WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalRequirements)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_requirements WHERE workspace_id = ? AND status = ?`, workspaceID, model.NFRStatusVerified).Scan(&stats.VerifiedRequirements)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_requirements WHERE workspace_id = ? AND status = ?`, workspaceID, model.NFRStatusFailed).Scan(&stats.FailedRequirements)
+
+	if stats.TotalRequirements > 0 {
+		stats.NFRVerificationRate = math.Round((float64(stats.VerifiedRequirements)/float64(stats.TotalRequirements))*10000) / 100
+	}
+
+	catRows, err := r.db.QueryContext(ctx, `SELECT category, COUNT(*) FROM design_requirements WHERE workspace_id = ? GROUP BY category`, workspaceID)
+	if err == nil {
+		defer catRows.Close()
+		for catRows.Next() {
+			var cat string
+			var cnt int
+			if scanErr := catRows.Scan(&cat, &cnt); scanErr == nil {
+				stats.NFRCategoryDistribution[cat] = cnt
+			}
+		}
+	}
+
+	// ORR Checks
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_readiness_checks WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalORRChecks)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_readiness_checks WHERE workspace_id = ? AND status = ?`, workspaceID, model.ORRStatusPassed).Scan(&stats.PassedORRChecks)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM design_readiness_checks WHERE workspace_id = ? AND status = ?`, workspaceID, model.ORRStatusFailed).Scan(&stats.FailedORRChecks)
+
+	if stats.TotalORRChecks > 0 {
+		stats.ORRPassRate = math.Round((float64(stats.PassedORRChecks)/float64(stats.TotalORRChecks))*10000) / 100
+	}
+
+	// Composite Service Design Readiness Index (0-100)
+	// Weighted: 45% NFR verification rate, 45% ORR pass rate, 10% SDP approval/handover maturity
+	nfrPart := 100.0
+	if stats.TotalRequirements > 0 {
+		nfrPart = stats.NFRVerificationRate
+	}
+	orrPart := 100.0
+	if stats.TotalORRChecks > 0 {
+		orrPart = stats.ORRPassRate
+	}
+	pkgPart := 100.0
+	if stats.TotalPackages > 0 {
+		pkgPart = (float64(stats.ApprovedPackages+stats.HandedOverPackages) / float64(stats.TotalPackages)) * 100.0
+	}
+
+	index := 0.45*nfrPart + 0.45*orrPart + 0.10*pkgPart
+	if index < 0 {
+		index = 0
+	}
+	if index > 100 {
+		index = 100
+	}
+	stats.ServiceDesignReadinessIndex = math.Round(index*100) / 100
+
+	return stats, nil
 }
