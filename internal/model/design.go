@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-var (
-	_ = errors.New
-	_ = strings.TrimSpace
-)
-
 // Service Design Package (SDP) type constants (ITIL 4 Service Design)
 const (
 	DesignTypeNewService          = "new_service"
@@ -209,4 +204,200 @@ type OperationalReadinessCheck struct {
 	CheckedAt   *time.Time `json:"checked_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// Request DTOs & Validation Rules
+
+// CreateDesignPackageRequest payload for creating an ITIL 4 Service Design Package (SDP)
+type CreateDesignPackageRequest struct {
+	WorkspaceID  string     `json:"workspace_id"`
+	Code         string     `json:"code"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description,omitempty"`
+	PackageType  string     `json:"package_type"`
+	ServiceTier  string     `json:"service_tier"`
+	OwnerID      string     `json:"owner_id,omitempty"`
+	Status       string     `json:"status"`
+	TargetGoLive *time.Time `json:"target_go_live,omitempty"`
+}
+
+func (r *CreateDesignPackageRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.PackageType != "" && !IsValidDesignType(r.PackageType) {
+		return errors.New("invalid package_type")
+	}
+	if r.ServiceTier != "" && !IsValidDesignTier(r.ServiceTier) {
+		return errors.New("invalid service_tier")
+	}
+	if r.Status != "" && !IsValidDesignStatus(r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+// UpdateDesignPackageRequest payload for updating an SDP
+type UpdateDesignPackageRequest struct {
+	Name         *string    `json:"name,omitempty"`
+	Description  *string    `json:"description,omitempty"`
+	ServiceTier  *string    `json:"service_tier,omitempty"`
+	OwnerID      *string    `json:"owner_id,omitempty"`
+	Status       *string    `json:"status,omitempty"`
+	TargetGoLive *time.Time `json:"target_go_live,omitempty"`
+}
+
+func (r *UpdateDesignPackageRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.ServiceTier != nil && !IsValidDesignTier(*r.ServiceTier) {
+		return errors.New("invalid service_tier")
+	}
+	if r.Status != nil && !IsValidDesignStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+// CreateDesignRequirementRequest payload for adding an NFR to an SDP
+type CreateDesignRequirementRequest struct {
+	WorkspaceID        string `json:"workspace_id"`
+	PackageID          string `json:"package_id"`
+	Category           string `json:"category"`
+	Title              string `json:"title"`
+	AcceptanceCriteria string `json:"acceptance_criteria"`
+	Priority           string `json:"priority"`
+}
+
+func (r *CreateDesignRequirementRequest) Validate() error {
+	if strings.TrimSpace(r.PackageID) == "" {
+		return errors.New("package_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("title is required")
+	}
+	if strings.TrimSpace(r.AcceptanceCriteria) == "" {
+		return errors.New("acceptance_criteria is required")
+	}
+	if r.Category != "" && !IsValidNFRCategory(r.Category) {
+		return errors.New("invalid category")
+	}
+	if r.Priority != "" && !IsValidNFRPriority(r.Priority) {
+		return errors.New("invalid priority")
+	}
+	return nil
+}
+
+// UpdateDesignRequirementRequest payload for updating or verifying an NFR
+type UpdateDesignRequirementRequest struct {
+	Title              *string `json:"title,omitempty"`
+	AcceptanceCriteria *string `json:"acceptance_criteria,omitempty"`
+	Priority           *string `json:"priority,omitempty"`
+	Status             *string `json:"status,omitempty"`
+	VerifiedBy         *string `json:"verified_by,omitempty"`
+}
+
+func (r *UpdateDesignRequirementRequest) Validate() error {
+	if r.Title != nil && strings.TrimSpace(*r.Title) == "" {
+		return errors.New("title cannot be empty")
+	}
+	if r.Priority != nil && !IsValidNFRPriority(*r.Priority) {
+		return errors.New("invalid priority")
+	}
+	if r.Status != nil && !IsValidNFRStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+// CreateORRCheckRequest payload for creating an Operational Readiness Review check
+type CreateORRCheckRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	PackageID   string `json:"package_id"`
+	CheckArea   string `json:"check_area"`
+	Title       string `json:"title"`
+	OwnerID     string `json:"owner_id,omitempty"`
+	EvidenceURL string `json:"evidence_url,omitempty"`
+	Notes       string `json:"notes,omitempty"`
+}
+
+func (r *CreateORRCheckRequest) Validate() error {
+	if strings.TrimSpace(r.PackageID) == "" {
+		return errors.New("package_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("title is required")
+	}
+	if r.CheckArea != "" && !IsValidORRArea(r.CheckArea) {
+		return errors.New("invalid check_area")
+	}
+	return nil
+}
+
+// UpdateORRCheckRequest payload for evaluating or updating an ORR check
+type UpdateORRCheckRequest struct {
+	Status      *string `json:"status,omitempty"`
+	OwnerID     *string `json:"owner_id,omitempty"`
+	EvidenceURL *string `json:"evidence_url,omitempty"`
+	Notes       *string `json:"notes,omitempty"`
+}
+
+func (r *UpdateORRCheckRequest) Validate() error {
+	if r.Status != nil && !IsValidORRStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+// Query Filters
+
+// DesignPackageFilter defines query criteria for Service Design Packages
+type DesignPackageFilter struct {
+	WorkspaceID string
+	PackageType string
+	ServiceTier string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// DesignRequirementFilter defines query criteria for NFR requirements
+type DesignRequirementFilter struct {
+	WorkspaceID string
+	PackageID   string
+	Category    string
+	Priority    string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// ORRCheckFilter defines query criteria for Operational Readiness checks
+type ORRCheckFilter struct {
+	WorkspaceID string
+	PackageID   string
+	CheckArea   string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// DesignAnalytics represents executive Service Design & Operational Readiness posture KPIs
+type DesignAnalytics struct {
+	TotalPackages              int            `json:"total_packages"`
+	ApprovedPackages           int            `json:"approved_packages"`
+	HandedOverPackages         int            `json:"handed_over_packages"`
+	TotalRequirements          int            `json:"total_requirements"`
+	VerifiedRequirements       int            `json:"verified_requirements"`
+	FailedRequirements         int            `json:"failed_requirements"`
+	NFRVerificationRate        float64        `json:"nfr_verification_rate"`
+	TotalORRChecks             int            `json:"total_orr_checks"`
+	PassedORRChecks            int            `json:"passed_orr_checks"`
+	FailedORRChecks            int            `json:"failed_orr_checks"`
+	ORRPassRate                float64        `json:"orr_pass_rate"`
+	TierDistribution           map[string]int `json:"tier_distribution"`
+	NFRCategoryDistribution    map[string]int `json:"nfr_category_distribution"`
+	ServiceDesignReadinessIndex float64       `json:"service_design_readiness_index"`
 }
