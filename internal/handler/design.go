@@ -165,12 +165,86 @@ func (h *DesignHandler) DeletePackage(w http.ResponseWriter, r *http.Request, id
 	writeDesignJSON(w, http.StatusOK, map[string]string{"message": "service design package deleted"})
 }
 
-// Requirements stubs
-func (h *DesignHandler) ListRequirements(w http.ResponseWriter, r *http.Request) {}
-func (h *DesignHandler) CreateRequirement(w http.ResponseWriter, r *http.Request) {}
-func (h *DesignHandler) GetRequirementByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DesignHandler) UpdateRequirement(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DesignHandler) DeleteRequirement(w http.ResponseWriter, r *http.Request, id string) {}
+// ListRequirements handles GET /v2/design/requirements
+func (h *DesignHandler) ListRequirements(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.DesignRequirementFilter{
+		WorkspaceID: getDesignWorkspaceID(r),
+		PackageID:   q.Get("package_id"),
+		Category:    q.Get("category"),
+		Priority:    q.Get("priority"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	reqs, total, err := h.svc.ListRequirements(r.Context(), filter)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+
+	writeDesignJSON(w, http.StatusOK, map[string]interface{}{
+		"requirements": reqs,
+		"total":        total,
+		"limit":        filter.Limit,
+		"offset":       filter.Offset,
+	})
+}
+
+// CreateRequirement handles POST /v2/design/requirements
+func (h *DesignHandler) CreateRequirement(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDesignRequirementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDesignError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	nfr, err := h.svc.CreateRequirement(r.Context(), getDesignWorkspaceID(r), req)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusCreated, nfr)
+}
+
+// GetRequirementByID handles GET /v2/design/requirements/{id}
+func (h *DesignHandler) GetRequirementByID(w http.ResponseWriter, r *http.Request, id string) {
+	nfr, err := h.svc.GetRequirementByID(r.Context(), id)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, nfr)
+}
+
+// UpdateRequirement handles PUT /v2/design/requirements/{id}
+func (h *DesignHandler) UpdateRequirement(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateDesignRequirementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDesignError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	nfr, err := h.svc.UpdateRequirement(r.Context(), id, req)
+	if err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, nfr)
+}
+
+// DeleteRequirement handles DELETE /v2/design/requirements/{id}
+func (h *DesignHandler) DeleteRequirement(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteRequirement(r.Context(), id); err != nil {
+		handleDesignError(w, err)
+		return
+	}
+	writeDesignJSON(w, http.StatusOK, map[string]string{"message": "design requirement deleted"})
+}
 
 // ORR Checks & Analytics stubs
 func (h *DesignHandler) ListORRChecks(w http.ResponseWriter, r *http.Request) {}
