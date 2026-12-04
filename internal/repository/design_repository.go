@@ -362,21 +362,140 @@ func (r *designRepository) ListRequirements(ctx context.Context, filter model.De
 	return result, total, rows.Err()
 }
 
-// ORR Checks stubs
+// CreateORRCheck inserts a new Operational Readiness Review check
 func (r *designRepository) CreateORRCheck(ctx context.Context, chk *model.OperationalReadinessCheck) error {
-	return nil
+	query := `
+		INSERT INTO design_readiness_checks (
+			id, workspace_id, package_id, check_area, title, owner_id,
+			status, evidence_url, notes, checked_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		chk.ID, chk.WorkspaceID, chk.PackageID, chk.CheckArea, chk.Title, chk.OwnerID,
+		chk.Status, chk.EvidenceURL, chk.Notes, chk.CheckedAt, chk.CreatedAt, chk.UpdatedAt,
+	)
+	return err
 }
+
+func scanORRCheck(row interface{ Scan(dest ...any) error }) (*model.OperationalReadinessCheck, error) {
+	var chk model.OperationalReadinessCheck
+	var owner, evidence, notes sql.NullString
+	var checkedAt sql.NullTime
+	if err := row.Scan(
+		&chk.ID, &chk.WorkspaceID, &chk.PackageID, &chk.CheckArea, &chk.Title, &owner,
+		&chk.Status, &evidence, &notes, &checkedAt, &chk.CreatedAt, &chk.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	chk.OwnerID = owner.String
+	chk.EvidenceURL = evidence.String
+	chk.Notes = notes.String
+	if checkedAt.Valid {
+		t := checkedAt.Time
+		chk.CheckedAt = &t
+	}
+	return &chk, nil
+}
+
+// GetORRCheckByID fetches an ORR check by ID
 func (r *designRepository) GetORRCheckByID(ctx context.Context, id string) (*model.OperationalReadinessCheck, error) {
-	return nil, ErrORRCheckNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, package_id, check_area, title, owner_id,
+		       status, evidence_url, notes, checked_at, created_at, updated_at
+		FROM design_readiness_checks WHERE id = ?
+	`, id)
+	chk, err := scanORRCheck(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrORRCheckNotFound
+	}
+	return chk, err
 }
+
+// UpdateORRCheck updates an ORR check
 func (r *designRepository) UpdateORRCheck(ctx context.Context, chk *model.OperationalReadinessCheck) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE design_readiness_checks
+		SET owner_id = ?, status = ?, evidence_url = ?, notes = ?, checked_at = ?, updated_at = ?
+		WHERE id = ?
+	`, chk.OwnerID, chk.Status, chk.EvidenceURL, chk.Notes, chk.CheckedAt, chk.UpdatedAt, chk.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrORRCheckNotFound
+	}
 	return nil
 }
+
+// DeleteORRCheck removes an ORR check by ID
 func (r *designRepository) DeleteORRCheck(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM design_readiness_checks WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrORRCheckNotFound
+	}
 	return nil
 }
+
+// ListORRChecks queries ORR checks with filtering and pagination
 func (r *designRepository) ListORRChecks(ctx context.Context, filter model.ORRCheckFilter) ([]model.OperationalReadinessCheck, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PackageID != "" {
+		where = append(where, "package_id = ?")
+		args = append(args, filter.PackageID)
+	}
+	if filter.CheckArea != "" {
+		where = append(where, "check_area = ?")
+		args = append(args, filter.CheckArea)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM design_readiness_checks WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, package_id, check_area, title, owner_id,
+		       status, evidence_url, notes, checked_at, created_at, updated_at
+		FROM design_readiness_checks WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.OperationalReadinessCheck, 0)
+	for rows.Next() {
+		chk, err := scanORRCheck(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *chk)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
