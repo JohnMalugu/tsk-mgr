@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	_ = uuid.New
-	_ = fmt.Sprintf
-	_ = strings.TrimSpace
-	_ = time.Now
-)
-
-var (
 	ErrDesignPackageNotFound     = repository.ErrDesignPackageNotFound
 	ErrDesignPackageCodeConflict = repository.ErrDesignPackageCodeConflict
 	ErrDesignRequirementNotFound = repository.ErrDesignRequirementNotFound
@@ -250,22 +243,89 @@ func (s *designService) ListRequirements(ctx context.Context, filter model.Desig
 	return s.repo.ListRequirements(ctx, filter)
 }
 
-// ORR Checks & Analytics stubs
+// CreateORRCheck creates a new Operational Readiness Review check for an SDP
 func (s *designService) CreateORRCheck(ctx context.Context, workspaceID string, req model.CreateORRCheckRequest) (*model.OperationalReadinessCheck, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetPackageByID(ctx, req.PackageID); err != nil {
+		return nil, err
+	}
+
+	area := req.CheckArea
+	if area == "" {
+		area = model.ORRAreaMonitoringAlerting
+	}
+
+	now := time.Now().UTC()
+	chk := &model.OperationalReadinessCheck{
+		ID:          "orr_" + uuid.New().String(),
+		WorkspaceID: req.WorkspaceID,
+		PackageID:   req.PackageID,
+		CheckArea:   area,
+		Title:       strings.TrimSpace(req.Title),
+		OwnerID:     strings.TrimSpace(req.OwnerID),
+		Status:      model.ORRStatusPending,
+		EvidenceURL: strings.TrimSpace(req.EvidenceURL),
+		Notes:       strings.TrimSpace(req.Notes),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateORRCheck(ctx, chk); err != nil {
+		return nil, err
+	}
+	return chk, nil
 }
+
 func (s *designService) GetORRCheckByID(ctx context.Context, id string) (*model.OperationalReadinessCheck, error) {
-	return nil, ErrORRCheckNotFound
+	return s.repo.GetORRCheckByID(ctx, id)
 }
+
+// UpdateORRCheck updates an ORR check and auto-stamps CheckedAt when passed or failed
 func (s *designService) UpdateORRCheck(ctx context.Context, id string, req model.UpdateORRCheckRequest) (*model.OperationalReadinessCheck, error) {
-	return nil, ErrORRCheckNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	chk, err := s.repo.GetORRCheckByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.OwnerID != nil {
+		chk.OwnerID = strings.TrimSpace(*req.OwnerID)
+	}
+	if req.EvidenceURL != nil {
+		chk.EvidenceURL = strings.TrimSpace(*req.EvidenceURL)
+	}
+	if req.Notes != nil {
+		chk.Notes = strings.TrimSpace(*req.Notes)
+	}
+	now := time.Now().UTC()
+	if req.Status != nil {
+		chk.Status = *req.Status
+		if (*req.Status == model.ORRStatusPassed || *req.Status == model.ORRStatusFailed) && chk.CheckedAt == nil {
+			chk.CheckedAt = &now
+		}
+	}
+	chk.UpdatedAt = now
+
+	if err := s.repo.UpdateORRCheck(ctx, chk); err != nil {
+		return nil, err
+	}
+	return chk, nil
 }
+
 func (s *designService) DeleteORRCheck(ctx context.Context, id string) error {
-	return nil
+	return s.repo.DeleteORRCheck(ctx, id)
 }
+
 func (s *designService) ListORRChecks(ctx context.Context, filter model.ORRCheckFilter) ([]model.OperationalReadinessCheck, int, error) {
-	return nil, 0, nil
+	return s.repo.ListORRChecks(ctx, filter)
 }
+
 func (s *designService) GetDesignAnalytics(ctx context.Context, workspaceID string) (*model.DesignAnalytics, error) {
-	return &model.DesignAnalytics{}, nil
+	return s.repo.GetDesignAnalytics(ctx, workspaceID)
 }
