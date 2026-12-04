@@ -61,24 +61,165 @@ func NewDesignRepository(db *sql.DB) DesignRepository {
 	return &designRepository{db: db}
 }
 
-// Packages stubs
+// CreatePackage inserts a new Service Design Package (SDP)
 func (r *designRepository) CreatePackage(ctx context.Context, pkg *model.ServiceDesignPackage) error {
+	query := `
+		INSERT INTO design_packages (
+			id, workspace_id, code, name, description, package_type, service_tier,
+			owner_id, status, target_go_live, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		pkg.ID, pkg.WorkspaceID, pkg.Code, pkg.Name, pkg.Description, pkg.PackageType,
+		pkg.ServiceTier, pkg.OwnerID, pkg.Status, pkg.TargetGoLive, pkg.CreatedAt, pkg.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrDesignPackageCodeConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanDesignPackage(row interface{ Scan(dest ...any) error }) (*model.ServiceDesignPackage, error) {
+	var pkg model.ServiceDesignPackage
+	var desc, owner sql.NullString
+	var goLive sql.NullTime
+	if err := row.Scan(
+		&pkg.ID, &pkg.WorkspaceID, &pkg.Code, &pkg.Name, &desc, &pkg.PackageType,
+		&pkg.ServiceTier, &owner, &pkg.Status, &goLive, &pkg.CreatedAt, &pkg.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	pkg.Description = desc.String
+	pkg.OwnerID = owner.String
+	if goLive.Valid {
+		t := goLive.Time
+		pkg.TargetGoLive = &t
+	}
+	return &pkg, nil
+}
+
+// GetPackageByID fetches an SDP by ID
 func (r *designRepository) GetPackageByID(ctx context.Context, id string) (*model.ServiceDesignPackage, error) {
-	return nil, ErrDesignPackageNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, package_type, service_tier,
+		       owner_id, status, target_go_live, created_at, updated_at
+		FROM design_packages WHERE id = ?
+	`, id)
+	pkg, err := scanDesignPackage(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDesignPackageNotFound
+	}
+	return pkg, err
 }
+
+// GetPackageByCode fetches an SDP by workspace and code
 func (r *designRepository) GetPackageByCode(ctx context.Context, workspaceID, code string) (*model.ServiceDesignPackage, error) {
-	return nil, ErrDesignPackageNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, package_type, service_tier,
+		       owner_id, status, target_go_live, created_at, updated_at
+		FROM design_packages WHERE workspace_id = ? AND code = ?
+	`, workspaceID, code)
+	pkg, err := scanDesignPackage(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDesignPackageNotFound
+	}
+	return pkg, err
 }
+
+// UpdatePackage updates an existing SDP
 func (r *designRepository) UpdatePackage(ctx context.Context, pkg *model.ServiceDesignPackage) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE design_packages
+		SET name = ?, description = ?, service_tier = ?, owner_id = ?,
+		    status = ?, target_go_live = ?, updated_at = ?
+		WHERE id = ?
+	`, pkg.Name, pkg.Description, pkg.ServiceTier, pkg.OwnerID, pkg.Status, pkg.TargetGoLive, pkg.UpdatedAt, pkg.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDesignPackageNotFound
+	}
 	return nil
 }
+
+// DeletePackage deletes an SDP by ID
 func (r *designRepository) DeletePackage(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM design_packages WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDesignPackageNotFound
+	}
 	return nil
 }
+
+// ListPackages queries SDPs with filtering and pagination
 func (r *designRepository) ListPackages(ctx context.Context, filter model.DesignPackageFilter) ([]model.ServiceDesignPackage, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PackageType != "" {
+		where = append(where, "package_type = ?")
+		args = append(args, filter.PackageType)
+	}
+	if filter.ServiceTier != "" {
+		where = append(where, "service_tier = ?")
+		args = append(args, filter.ServiceTier)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ? OR LOWER(description) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM design_packages WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, description, package_type, service_tier,
+		       owner_id, status, target_go_live, created_at, updated_at
+		FROM design_packages WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ServiceDesignPackage, 0)
+	for rows.Next() {
+		pkg, err := scanDesignPackage(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *pkg)
+	}
+	return result, total, rows.Err()
 }
 
 // Requirements stubs
