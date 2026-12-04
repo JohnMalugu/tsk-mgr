@@ -85,3 +85,72 @@ type ServiceDesignPackage struct {
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
+
+// NFR category constants
+const (
+	NFRCategoryAvailability    = "availability"
+	NFRCategoryPerformance     = "performance"
+	NFRCategorySecurity        = "security"
+	NFRCategoryScalability     = "scalability"
+	NFRCategoryMaintainability = "maintainability"
+	NFRCategoryUsability       = "usability"
+	NFRCategoryCompliance      = "compliance"
+)
+
+// NFR priority constants (MoSCoW)
+const (
+	NFRPriorityMustHave   = "must_have"
+	NFRPriorityShouldHave = "should_have"
+	NFRPriorityCouldHave  = "could_have"
+)
+
+// NFR verification status constants
+const (
+	NFRStatusDraft    = "draft"
+	NFRStatusInReview = "in_review"
+	NFRStatusVerified = "verified"
+	NFRStatusWaived   = "waived"
+	NFRStatusFailed   = "failed"
+)
+
+// IsValidNFRCategory validates an NFR category
+func IsValidNFRCategory(cat string) bool {
+	switch cat {
+	case NFRCategoryAvailability, NFRCategoryPerformance, NFRCategorySecurity,
+		NFRCategoryScalability, NFRCategoryMaintainability, NFRCategoryUsability, NFRCategoryCompliance:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidNFRPriority validates an NFR priority
+func IsValidNFRPriority(p string) bool {
+	return p == NFRPriorityMustHave || p == NFRPriorityShouldHave || p == NFRPriorityCouldHave
+}
+
+// IsValidNFRStatus validates an NFR verification status
+func IsValidNFRStatus(st string) bool {
+	switch st {
+	case NFRStatusDraft, NFRStatusInReview, NFRStatusVerified, NFRStatusWaived, NFRStatusFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// DesignRequirement represents a non-functional or operational requirement linked to an SDP
+type DesignRequirement struct {
+	ID                 string     `json:"id"`
+	WorkspaceID        string     `json:"workspace_id"`
+	PackageID          string     `json:"package_id"`
+	Category           string     `json:"category"`
+	Title              string     `json:"title"`
+	AcceptanceCriteria string     `json:"acceptance_criteria"`
+	Priority           string     `json:"priority"`
+	Status             string     `json:"status"`
+	VerifiedBy         string     `json:"verified_by,omitempty"`
+	VerifiedAt         *time.Time `json:"verified_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
