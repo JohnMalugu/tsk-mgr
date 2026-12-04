@@ -4386,6 +4386,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Service Design & Transition Packages tables
+	designPackagesQuery := `
+	CREATE TABLE IF NOT EXISTS design_packages (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		package_type TEXT NOT NULL DEFAULT 'new_service',
+		service_tier TEXT NOT NULL DEFAULT 'tier_2_important',
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		target_go_live DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(designPackagesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
