@@ -430,6 +430,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Service Design & Transition Packages (SDP, NFR & ORR)
+	if strings.HasPrefix(r.URL.Path, "/v2/design") {
+		if handler.GlobalDesignHandler == nil {
+			http.Error(w, "Design handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalDesignHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
