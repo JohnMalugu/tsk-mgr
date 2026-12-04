@@ -222,21 +222,144 @@ func (r *designRepository) ListPackages(ctx context.Context, filter model.Design
 	return result, total, rows.Err()
 }
 
-// Requirements stubs
+// CreateRequirement inserts a new NFR DesignRequirement
 func (r *designRepository) CreateRequirement(ctx context.Context, req *model.DesignRequirement) error {
-	return nil
+	query := `
+		INSERT INTO design_requirements (
+			id, workspace_id, package_id, category, title, acceptance_criteria,
+			priority, status, verified_by, verified_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		req.ID, req.WorkspaceID, req.PackageID, req.Category, req.Title, req.AcceptanceCriteria,
+		req.Priority, req.Status, req.VerifiedBy, req.VerifiedAt, req.CreatedAt, req.UpdatedAt,
+	)
+	return err
 }
+
+func scanDesignRequirement(row interface{ Scan(dest ...any) error }) (*model.DesignRequirement, error) {
+	var req model.DesignRequirement
+	var verifiedBy sql.NullString
+	var verifiedAt sql.NullTime
+	if err := row.Scan(
+		&req.ID, &req.WorkspaceID, &req.PackageID, &req.Category, &req.Title, &req.AcceptanceCriteria,
+		&req.Priority, &req.Status, &verifiedBy, &verifiedAt, &req.CreatedAt, &req.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	req.VerifiedBy = verifiedBy.String
+	if verifiedAt.Valid {
+		t := verifiedAt.Time
+		req.VerifiedAt = &t
+	}
+	return &req, nil
+}
+
+// GetRequirementByID fetches an NFR requirement by ID
 func (r *designRepository) GetRequirementByID(ctx context.Context, id string) (*model.DesignRequirement, error) {
-	return nil, ErrDesignRequirementNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, package_id, category, title, acceptance_criteria,
+		       priority, status, verified_by, verified_at, created_at, updated_at
+		FROM design_requirements WHERE id = ?
+	`, id)
+	req, err := scanDesignRequirement(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDesignRequirementNotFound
+	}
+	return req, err
 }
+
+// UpdateRequirement updates an existing NFR requirement
 func (r *designRepository) UpdateRequirement(ctx context.Context, req *model.DesignRequirement) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE design_requirements
+		SET title = ?, acceptance_criteria = ?, priority = ?, status = ?,
+		    verified_by = ?, verified_at = ?, updated_at = ?
+		WHERE id = ?
+	`, req.Title, req.AcceptanceCriteria, req.Priority, req.Status,
+		req.VerifiedBy, req.VerifiedAt, req.UpdatedAt, req.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDesignRequirementNotFound
+	}
 	return nil
 }
+
+// DeleteRequirement deletes an NFR requirement by ID
 func (r *designRepository) DeleteRequirement(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM design_requirements WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDesignRequirementNotFound
+	}
 	return nil
 }
+
+// ListRequirements queries NFR requirements with filtering and pagination
 func (r *designRepository) ListRequirements(ctx context.Context, filter model.DesignRequirementFilter) ([]model.DesignRequirement, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PackageID != "" {
+		where = append(where, "package_id = ?")
+		args = append(args, filter.PackageID)
+	}
+	if filter.Category != "" {
+		where = append(where, "category = ?")
+		args = append(args, filter.Category)
+	}
+	if filter.Priority != "" {
+		where = append(where, "priority = ?")
+		args = append(args, filter.Priority)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM design_requirements WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, package_id, category, title, acceptance_criteria,
+		       priority, status, verified_by, verified_at, created_at, updated_at
+		FROM design_requirements WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DesignRequirement, 0)
+	for rows.Next() {
+		req, err := scanDesignRequirement(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *req)
+	}
+	return result, total, rows.Err()
 }
 
 // ORR Checks stubs
