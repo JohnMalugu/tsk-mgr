@@ -251,6 +251,10 @@ func main() {
 	ocmSvc := service.NewOCMService(ocmRepo)
 	handler.InitOCMHandler(ocmSvc)
 
+	designRepo := repository.NewDesignRepository(sqliteDB)
+	designSvc := service.NewDesignService(designRepo)
+	handler.InitDesignHandler(designSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
