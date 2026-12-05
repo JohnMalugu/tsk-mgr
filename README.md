@@ -588,6 +588,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/design/readiness` to list or register pre-production Operational Readiness Review (ORR) gate checks (`monitoring_alerting`, `runbooks_kb`, `backup_dr`, `security_signoff`, `capacity_tested`, `support_trained`, `rollback_verified`)
 - `GET|PUT|DELETE /v2/design/readiness/{id}` to inspect, record pass/fail outcomes with evidence URLs and automatic `checked_at` timestamping, or remove an ORR check
 - `GET /v2/design/analytics?workspace_id={id}` for executive Service Design & Operational Readiness posture reporting, SDP approval/handover counts, NFR verification rate (%), ORR pass rate (%), tier/category distributions, and composite Service Design Readiness Index (0–100)
+- `GET|POST /v2/infrastructure/clusters` to list managed infrastructure clusters (`workspace_id`, `cluster_type`, `provider`, `environment`, `health_status`, `search`, `limit`, `offset`) or register cloud/on-prem platforms (`kubernetes`, `vm_cluster`, `serverless_platform`, `database_cluster`, `edge_network`) across `aws`, `gcp`, `azure`, `on_prem`, and `hybrid`
+- `GET|PUT|DELETE /v2/infrastructure/clusters/{id}` to inspect, update node capacity/utilization/health status (`healthy`, `degraded`, `critical`, `maintenance`), or remove a cluster
+- `GET|POST /v2/infrastructure/maintenance` to list or schedule infrastructure maintenance windows (`patching`, `kernel_upgrade`, `hardware_swap`, `dr_failover`, `certificate_rotation`)
+- `GET|DELETE /v2/infrastructure/maintenance/{id}` to fetch or remove a maintenance window
+- `POST /v2/infrastructure/maintenance/{id}/complete` to complete a maintenance window (auto-stamping `completed_at` and restoring clusters in `maintenance` status back to `healthy`)
+- `GET /v2/infrastructure/analytics?workspace_id={id}` for executive Infrastructure & Platform Management posture reporting, production/healthy/critical cluster counts, total nodes, average utilization (%), scheduled/completed maintenance, provider/health distributions, and composite Infra Health Index (0–100)
 
 ## Current limitations
 
