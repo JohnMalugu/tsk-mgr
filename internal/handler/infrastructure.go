@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // InfraHandler exposes HTTP endpoints for ITIL 4 Infrastructure & Platform Management
 type InfraHandler struct {
 	svc service.InfraService
@@ -235,7 +231,84 @@ func (h *InfraHandler) GetInfraAnalytics(w http.ResponseWriter, r *http.Request)
 	writeInfraJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/infrastructure/* HTTP requests
 func (h *InfraHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/infrastructure")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetInfraAnalytics(w, r)
+			return
+		}
+		writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "clusters":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListClusters(w, r)
+			case http.MethodPost:
+				h.CreateCluster(w, r)
+			default:
+				writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetClusterByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateCluster(w, r, id)
+			case http.MethodDelete:
+				h.DeleteCluster(w, r, id)
+			default:
+				writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "maintenance":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListMaintenance(w, r)
+			case http.MethodPost:
+				h.ScheduleMaintenance(w, r)
+			default:
+				writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetMaintenanceByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteMaintenance(w, r, id)
+			default:
+				writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "complete" {
+			if r.Method == http.MethodPost {
+				h.CompleteMaintenance(w, r, parts[1])
+				return
+			}
+			writeInfraError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+
 	writeInfraError(w, http.StatusNotFound, "route not found")
 }
