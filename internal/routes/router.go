@@ -440,6 +440,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Infrastructure & Platform Management (Clusters & Maintenance Windows)
+	if strings.HasPrefix(r.URL.Path, "/v2/infrastructure") {
+		if handler.GlobalInfraHandler == nil {
+			http.Error(w, "Infrastructure handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalInfraHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
