@@ -255,6 +255,10 @@ func main() {
 	designSvc := service.NewDesignService(designRepo)
 	handler.InitDesignHandler(designSvc)
 
+	infraRepo := repository.NewInfraRepository(sqliteDB)
+	infraSvc := service.NewInfraService(infraRepo)
+	handler.InitInfraHandler(infraSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
