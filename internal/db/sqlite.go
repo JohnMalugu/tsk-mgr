@@ -4453,6 +4453,47 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Infrastructure & Platform Management tables
+	infraTablesQuery := `
+	CREATE TABLE IF NOT EXISTS infra_clusters (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		cluster_type TEXT NOT NULL DEFAULT 'kubernetes',
+		provider TEXT NOT NULL DEFAULT 'aws',
+		environment TEXT NOT NULL DEFAULT 'production',
+		region TEXT NOT NULL DEFAULT 'us-east-1',
+		node_count INTEGER NOT NULL DEFAULT 1,
+		utilization_pct REAL NOT NULL DEFAULT 0,
+		health_status TEXT NOT NULL DEFAULT 'healthy',
+		owner_id TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);
+	CREATE TABLE IF NOT EXISTS infra_maintenance_windows (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		cluster_id TEXT NOT NULL,
+		maint_type TEXT NOT NULL DEFAULT 'patching',
+		title TEXT NOT NULL,
+		description TEXT,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'scheduled',
+		start_time DATETIME NOT NULL,
+		end_time DATETIME NOT NULL,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (cluster_id) REFERENCES infra_clusters(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(infraTablesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -4908,6 +4949,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_design_req_ws_status ON design_requirements(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_design_orr_pkg ON design_readiness_checks(package_id);
 	CREATE INDEX IF NOT EXISTS idx_design_orr_ws_status ON design_readiness_checks(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_infra_clusters_ws_code ON infra_clusters(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_infra_clusters_ws_health ON infra_clusters(workspace_id, health_status);
+	CREATE INDEX IF NOT EXISTS idx_infra_maint_cluster ON infra_maintenance_windows(cluster_id);
+	CREATE INDEX IF NOT EXISTS idx_infra_maint_ws_status ON infra_maintenance_windows(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
