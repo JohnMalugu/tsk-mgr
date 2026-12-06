@@ -4494,6 +4494,32 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Software Development & Lifecycle Governance (SDLC) table
+	sdlcTableQuery := `
+	CREATE TABLE IF NOT EXISTS sdlc_artifacts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		artifact_type TEXT NOT NULL DEFAULT 'microservice',
+		language TEXT NOT NULL DEFAULT 'go',
+		repo_url TEXT,
+		cicd_maturity TEXT NOT NULL DEFAULT 'ci_only',
+		test_coverage_pct REAL NOT NULL DEFAULT 0,
+		tech_debt_score INTEGER NOT NULL DEFAULT 0,
+		lead_time_hours REAL NOT NULL DEFAULT 0,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(sdlcTableQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -4953,6 +4979,8 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_infra_clusters_ws_health ON infra_clusters(workspace_id, health_status);
 	CREATE INDEX IF NOT EXISTS idx_infra_maint_cluster ON infra_maintenance_windows(cluster_id);
 	CREATE INDEX IF NOT EXISTS idx_infra_maint_ws_status ON infra_maintenance_windows(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_sdlc_art_ws_code ON sdlc_artifacts(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_sdlc_art_ws_status ON sdlc_artifacts(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
