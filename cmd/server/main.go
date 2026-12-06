@@ -259,6 +259,10 @@ func main() {
 	infraSvc := service.NewInfraService(infraRepo)
 	handler.InitInfraHandler(infraSvc)
 
+	sdlcRepo := repository.NewSDLCRepository(sqliteDB)
+	sdlcSvc := service.NewSDLCService(sdlcRepo)
+	handler.InitSDLCHandler(sdlcSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
