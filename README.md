@@ -594,6 +594,9 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|DELETE /v2/infrastructure/maintenance/{id}` to fetch or remove a maintenance window
 - `POST /v2/infrastructure/maintenance/{id}/complete` to complete a maintenance window (auto-stamping `completed_at` and restoring clusters in `maintenance` status back to `healthy`)
 - `GET /v2/infrastructure/analytics?workspace_id={id}` for executive Infrastructure & Platform Management posture reporting, production/healthy/critical cluster counts, total nodes, average utilization (%), scheduled/completed maintenance, provider/health distributions, and composite Infra Health Index (0–100)
+- `GET|POST /v2/sdlc/repositories` to list governed software repositories/artifacts (`workspace_id`, `artifact_type`, `language`, `cicd_maturity`, `status`, `search`, `limit`, `offset`) or register microservices, libraries, frontend/mobile apps, CLI tools, and IaC modules with test coverage, tech debt, and DORA lead time metrics
+- `GET|PUT|DELETE /v2/sdlc/repositories/{id}` to inspect, update CI/CD maturity/quality metrics/status, or remove a software repository artifact
+- `GET /v2/sdlc/analytics?workspace_id={id}` for executive Software Development & DORA maturity reporting, production CD adoption, average test coverage (%), tech debt score, lead time hours, maturity/language distributions, and composite SDLC Maturity Index (0–100)
 
 ## Current limitations
 
