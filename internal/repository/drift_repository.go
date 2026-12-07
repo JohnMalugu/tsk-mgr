@@ -12,10 +12,6 @@ import (
 )
 
 var (
-	_ = math.Round
-)
-
-var (
 	ErrDriftBaselineNotFound     = errors.New("configuration baseline not found")
 	ErrDriftBaselineCodeConflict = errors.New("configuration baseline with this code already exists")
 	ErrDriftFindingNotFound      = errors.New("drift finding not found")
@@ -332,7 +328,62 @@ func (r *driftRepository) ListFindings(ctx context.Context, filter model.DriftFi
 	return result, total, rows.Err()
 }
 
-// Analytics stub
 func (r *driftRepository) GetDriftAnalytics(ctx context.Context, workspaceID string) (*model.DriftAnalytics, error) {
-	return &model.DriftAnalytics{}, nil
+	stats := &model.DriftAnalytics{
+		SeverityDistribution:  make(map[string]int),
+		DriftTypeDistribution: make(map[string]int),
+	}
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_baselines WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalBaselines)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_baselines WHERE workspace_id = ? AND status = ?`, workspaceID, model.BaselineStatusActive).Scan(&stats.ActiveBaselines)
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_findings WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalFindings)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_findings WHERE workspace_id = ? AND status IN (?, ?)`, workspaceID, model.DriftStatusOpen, model.DriftStatusRemediating).Scan(&stats.OpenFindings)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_findings WHERE workspace_id = ? AND status = ?`, workspaceID, model.DriftStatusRemediated).Scan(&stats.RemediatedFindings)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM drift_findings WHERE workspace_id = ? AND status IN (?, ?) AND severity = ?`, workspaceID, model.DriftStatusOpen, model.DriftStatusRemediating, model.DriftSeverityCritical).Scan(&stats.CriticalOpenFindings)
+
+	if stats.TotalFindings > 0 {
+		stats.RemediationRatePct = math.Round((float64(stats.RemediatedFindings)/float64(stats.TotalFindings))*10000) / 100
+	}
+
+	sevRows, err := r.db.QueryContext(ctx, `SELECT severity, COUNT(*) FROM drift_findings WHERE workspace_id = ? GROUP BY severity`, workspaceID)
+	if err == nil {
+		defer sevRows.Close()
+		for sevRows.Next() {
+			var sev string
+			var cnt int
+			if scanErr := sevRows.Scan(&sev, &cnt); scanErr == nil {
+				stats.SeverityDistribution[sev] = cnt
+			}
+		}
+	}
+
+	typeRows, err := r.db.QueryContext(ctx, `SELECT drift_type, COUNT(*) FROM drift_findings WHERE workspace_id = ? GROUP BY drift_type`, workspaceID)
+	if err == nil {
+		defer typeRows.Close()
+		for typeRows.Next() {
+			var dt string
+			var cnt int
+			if scanErr := typeRows.Scan(&dt, &cnt); scanErr == nil {
+				stats.DriftTypeDistribution[dt] = cnt
+			}
+		}
+	}
+
+	// Composite Config Integrity Index (0-100)
+	// Weighted: remediation rate minus critical open finding penalty
+	integrity := 100.0
+	if stats.TotalFindings > 0 {
+		integrity = stats.RemediationRatePct
+	}
+	integrity -= float64(stats.CriticalOpenFindings) * 15.0
+	if integrity < 0 {
+		integrity = 0
+	}
+	if integrity > 100 {
+		integrity = 100
+	}
+	stats.ConfigIntegrityIndex = math.Round(integrity*100) / 100
+
+	return stats, nil
 }
