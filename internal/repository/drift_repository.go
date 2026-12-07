@@ -192,22 +192,147 @@ func (r *driftRepository) ListBaselines(ctx context.Context, filter model.Config
 	return result, total, rows.Err()
 }
 
-// Findings & Analytics stubs
 func (r *driftRepository) CreateFinding(ctx context.Context, f *model.DriftFinding) error {
-	return nil
+	query := `
+		INSERT INTO drift_findings (
+			id, workspace_id, baseline_id, resource_id, drift_type, severity,
+			summary, expected_val, actual_val, status, detected_at, remediated_at,
+			remediated_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		f.ID, f.WorkspaceID, f.BaselineID, f.ResourceID, f.DriftType, f.Severity,
+		f.Summary, f.ExpectedVal, f.ActualVal, f.Status, f.DetectedAt, f.RemediatedAt,
+		f.RemediatedBy, f.CreatedAt, f.UpdatedAt,
+	)
+	return err
 }
+
+func scanDriftFinding(row interface{ Scan(dest ...any) error }) (*model.DriftFinding, error) {
+	var f model.DriftFinding
+	var exp, act, remBy sql.NullString
+	var remAt sql.NullTime
+	if err := row.Scan(
+		&f.ID, &f.WorkspaceID, &f.BaselineID, &f.ResourceID, &f.DriftType, &f.Severity,
+		&f.Summary, &exp, &act, &f.Status, &f.DetectedAt, &remAt,
+		&remBy, &f.CreatedAt, &f.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	f.ExpectedVal = exp.String
+	f.ActualVal = act.String
+	f.RemediatedBy = remBy.String
+	if remAt.Valid {
+		t := remAt.Time
+		f.RemediatedAt = &t
+	}
+	return &f, nil
+}
+
 func (r *driftRepository) GetFindingByID(ctx context.Context, id string) (*model.DriftFinding, error) {
-	return nil, ErrDriftFindingNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, baseline_id, resource_id, drift_type, severity,
+		       summary, expected_val, actual_val, status, detected_at, remediated_at,
+		       remediated_by, created_at, updated_at
+		FROM drift_findings WHERE id = ?
+	`, id)
+	f, err := scanDriftFinding(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDriftFindingNotFound
+	}
+	return f, err
 }
+
 func (r *driftRepository) UpdateFinding(ctx context.Context, f *model.DriftFinding) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE drift_findings
+		SET status = ?, remediated_at = ?, remediated_by = ?, updated_at = ?
+		WHERE id = ?
+	`, f.Status, f.RemediatedAt, f.RemediatedBy, f.UpdatedAt, f.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDriftFindingNotFound
+	}
 	return nil
 }
+
 func (r *driftRepository) DeleteFinding(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM drift_findings WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDriftFindingNotFound
+	}
 	return nil
 }
+
 func (r *driftRepository) ListFindings(ctx context.Context, filter model.DriftFindingFilter) ([]model.DriftFinding, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.BaselineID != "" {
+		where = append(where, "baseline_id = ?")
+		args = append(args, filter.BaselineID)
+	}
+	if filter.DriftType != "" {
+		where = append(where, "drift_type = ?")
+		args = append(args, filter.DriftType)
+	}
+	if filter.Severity != "" {
+		where = append(where, "severity = ?")
+		args = append(args, filter.Severity)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM drift_findings WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, baseline_id, resource_id, drift_type, severity,
+		       summary, expected_val, actual_val, status, detected_at, remediated_at,
+		       remediated_by, created_at, updated_at
+		FROM drift_findings WHERE %s
+		ORDER BY detected_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DriftFinding, 0)
+	for rows.Next() {
+		f, err := scanDriftFinding(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *f)
+	}
+	return result, total, rows.Err()
 }
+
+// Analytics stub
 func (r *driftRepository) GetDriftAnalytics(ctx context.Context, workspaceID string) (*model.DriftAnalytics, error) {
 	return &model.DriftAnalytics{}, nil
 }
