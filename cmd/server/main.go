@@ -267,6 +267,10 @@ func main() {
 	vsSvc := service.NewValueStreamService(vsRepo)
 	handler.InitValueStreamHandler(vsSvc)
 
+	driftRepo := repository.NewDriftRepository(sqliteDB)
+	driftSvc := service.NewDriftService(driftRepo)
+	handler.InitDriftHandler(driftSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
