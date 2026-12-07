@@ -460,6 +460,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Business Analysis & Value Stream Mapping (Lean Flow Efficiency)
+	if strings.HasPrefix(r.URL.Path, "/v2/valuestream") {
+		if handler.GlobalValueStreamHandler == nil {
+			http.Error(w, "ValueStream handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalValueStreamHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return

@@ -263,6 +263,10 @@ func main() {
 	sdlcSvc := service.NewSDLCService(sdlcRepo)
 	handler.InitSDLCHandler(sdlcSvc)
 
+	vsRepo := repository.NewValueStreamRepository(sqliteDB)
+	vsSvc := service.NewValueStreamService(vsRepo)
+	handler.InitValueStreamHandler(vsSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
