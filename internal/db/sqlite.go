@@ -4546,6 +4546,48 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Configuration & Environment Drift Detection tables
+	driftTablesQuery := `
+	CREATE TABLE IF NOT EXISTS drift_baselines (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		baseline_type TEXT NOT NULL DEFAULT 'terraform_state',
+		environment TEXT NOT NULL DEFAULT 'production',
+		version TEXT NOT NULL DEFAULT '1.0.0',
+		checksum TEXT,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		last_checked_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);
+	CREATE TABLE IF NOT EXISTS drift_findings (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		baseline_id TEXT NOT NULL,
+		resource_id TEXT NOT NULL,
+		drift_type TEXT NOT NULL DEFAULT 'modified',
+		severity TEXT NOT NULL DEFAULT 'medium',
+		summary TEXT NOT NULL,
+		expected_val TEXT,
+		actual_val TEXT,
+		status TEXT NOT NULL DEFAULT 'open',
+		detected_at DATETIME NOT NULL,
+		remediated_at DATETIME,
+		remediated_by TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (baseline_id) REFERENCES drift_baselines(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(driftTablesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -5009,6 +5051,9 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_sdlc_art_ws_status ON sdlc_artifacts(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_vs_stages_ws_stream ON value_stream_stages(workspace_id, stream_name);
 	CREATE INDEX IF NOT EXISTS idx_vs_stages_ws_code ON value_stream_stages(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_drift_base_ws_code ON drift_baselines(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_drift_find_base ON drift_findings(baseline_id);
+	CREATE INDEX IF NOT EXISTS idx_drift_find_ws_status ON drift_findings(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
