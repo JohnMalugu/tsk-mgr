@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // DriftHandler exposes HTTP endpoints for ITIL 4 Configuration Drift Detection
 type DriftHandler struct {
 	svc service.DriftService
@@ -229,7 +225,84 @@ func (h *DriftHandler) GetDriftAnalytics(w http.ResponseWriter, r *http.Request)
 	writeDriftJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/drift/* HTTP requests
 func (h *DriftHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/drift")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetDriftAnalytics(w, r)
+			return
+		}
+		writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "baselines":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListBaselines(w, r)
+			case http.MethodPost:
+				h.CreateBaseline(w, r)
+			default:
+				writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetBaselineByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateBaseline(w, r, id)
+			case http.MethodDelete:
+				h.DeleteBaseline(w, r, id)
+			default:
+				writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "findings":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListFindings(w, r)
+			case http.MethodPost:
+				h.RecordFinding(w, r)
+			default:
+				writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetFindingByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteFinding(w, r, id)
+			default:
+				writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "remediate" {
+			if r.Method == http.MethodPost {
+				h.RemediateFinding(w, r, parts[1])
+				return
+			}
+			writeDriftError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+
 	writeDriftError(w, http.StatusNotFound, "route not found")
 }
