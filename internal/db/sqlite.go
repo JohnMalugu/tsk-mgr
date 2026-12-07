@@ -4520,6 +4520,32 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// ITIL 4 Business Analysis & Value Stream Mapping table
+	valueStreamTableQuery := `
+	CREATE TABLE IF NOT EXISTS value_stream_stages (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		stream_name TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		stage_type TEXT NOT NULL DEFAULT 'build',
+		sequence_order INTEGER NOT NULL DEFAULT 1,
+		process_hours REAL NOT NULL DEFAULT 0,
+		wait_hours REAL NOT NULL DEFAULT 0,
+		percent_ca REAL NOT NULL DEFAULT 100,
+		is_bottleneck BOOLEAN NOT NULL DEFAULT 0,
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(valueStreamTableQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -4981,6 +5007,8 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_infra_maint_ws_status ON infra_maintenance_windows(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_sdlc_art_ws_code ON sdlc_artifacts(workspace_id, code);
 	CREATE INDEX IF NOT EXISTS idx_sdlc_art_ws_status ON sdlc_artifacts(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_vs_stages_ws_stream ON value_stream_stages(workspace_id, stream_name);
+	CREATE INDEX IF NOT EXISTS idx_vs_stages_ws_code ON value_stream_stages(workspace_id, code);
 	`
 
 	_, err = db.Exec(indexQuery)
