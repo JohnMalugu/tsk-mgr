@@ -600,6 +600,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/valuestream/stages` to list mapped ITIL 4 Value Stream stages (`workspace_id`, `stream_name`, `stage_type`, `status`, `bottleneck_only`, `limit`, `offset`) or register value stream steps (`ideation`, `discovery`, `design`, `build`, `verify`, `deploy`, `operate`, `support`) with process hours, wait hours, `%C&A`, and bottleneck tracking
 - `GET|PUT|DELETE /v2/valuestream/stages/{id}` to inspect, optimize lead/wait times or bottleneck status, or remove a value stream stage
 - `GET /v2/valuestream/analytics?workspace_id={id}` for executive Lean Value Stream Mapping posture reporting, total process/wait/lead time hours, Flow Efficiency (%), average `%C&A`, bottleneck counts, stage type distribution, and composite Value Stream Efficiency Index (0–100)
+- `GET|POST /v2/drift/baselines` to list golden configuration baselines (`workspace_id`, `baseline_type`, `environment`, `status`, `search`, `limit`, `offset`) or register baselines (`kubernetes_manifest`, `terraform_state`, `iam_policy`, `os_hardening`, `database_config`, `network_firewall`) with checksums
+- `GET|PUT|DELETE /v2/drift/baselines/{id}` to inspect, version/update, or remove a configuration baseline
+- `GET|POST /v2/drift/findings` to query or record detected configuration drift findings (`modified`, `added`, `removed`, `permission_escalation`, `unencrypted`) with automated parent baseline `last_checked_at` timestamping
+- `GET|DELETE /v2/drift/findings/{id}` to inspect or remove a drift finding
+- `POST /v2/drift/findings/{id}/remediate` to resolve a drift finding (`remediated`, `accepted`, `false_positive`) with automatic `remediated_at` timestamping
+- `GET /v2/drift/analytics?workspace_id={id}` for executive Configuration Integrity & Drift Detection posture reporting, open/remediated/critical findings, remediation rate (%), severity/drift-type distributions, and composite Config Integrity Index (0–100)
 
 ## Current limitations
 
