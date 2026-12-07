@@ -1,0 +1,213 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+var (
+	_ = math.Round
+)
+
+var (
+	ErrDriftBaselineNotFound     = errors.New("configuration baseline not found")
+	ErrDriftBaselineCodeConflict = errors.New("configuration baseline with this code already exists")
+	ErrDriftFindingNotFound      = errors.New("drift finding not found")
+)
+
+// DriftRepository defines persistence operations for ITIL 4 Configuration Drift Detection
+type DriftRepository interface {
+	// Baselines
+	CreateBaseline(ctx context.Context, b *model.ConfigBaseline) error
+	GetBaselineByID(ctx context.Context, id string) (*model.ConfigBaseline, error)
+	UpdateBaseline(ctx context.Context, b *model.ConfigBaseline) error
+	DeleteBaseline(ctx context.Context, id string) error
+	ListBaselines(ctx context.Context, filter model.ConfigBaselineFilter) ([]model.ConfigBaseline, int, error)
+
+	// Findings
+	CreateFinding(ctx context.Context, f *model.DriftFinding) error
+	GetFindingByID(ctx context.Context, id string) (*model.DriftFinding, error)
+	UpdateFinding(ctx context.Context, f *model.DriftFinding) error
+	DeleteFinding(ctx context.Context, id string) error
+	ListFindings(ctx context.Context, filter model.DriftFindingFilter) ([]model.DriftFinding, int, error)
+
+	// Analytics
+	GetDriftAnalytics(ctx context.Context, workspaceID string) (*model.DriftAnalytics, error)
+}
+
+type driftRepository struct {
+	db *sql.DB
+}
+
+// NewDriftRepository creates a SQLite-backed DriftRepository
+func NewDriftRepository(db *sql.DB) DriftRepository {
+	return &driftRepository{db: db}
+}
+
+func (r *driftRepository) CreateBaseline(ctx context.Context, b *model.ConfigBaseline) error {
+	query := `
+		INSERT INTO drift_baselines (
+			id, workspace_id, code, name, baseline_type, environment, version,
+			checksum, owner_id, status, last_checked_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		b.ID, b.WorkspaceID, b.Code, b.Name, b.BaselineType, b.Environment, b.Version,
+		b.Checksum, b.OwnerID, b.Status, b.LastCheckedAt, b.CreatedAt, b.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrDriftBaselineCodeConflict
+		}
+		return err
+	}
+	return nil
+}
+
+func scanConfigBaseline(row interface{ Scan(dest ...any) error }) (*model.ConfigBaseline, error) {
+	var b model.ConfigBaseline
+	var checksum, owner sql.NullString
+	var lastChecked sql.NullTime
+	if err := row.Scan(
+		&b.ID, &b.WorkspaceID, &b.Code, &b.Name, &b.BaselineType, &b.Environment, &b.Version,
+		&checksum, &owner, &b.Status, &lastChecked, &b.CreatedAt, &b.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	b.Checksum = checksum.String
+	b.OwnerID = owner.String
+	if lastChecked.Valid {
+		t := lastChecked.Time
+		b.LastCheckedAt = &t
+	}
+	return &b, nil
+}
+
+func (r *driftRepository) GetBaselineByID(ctx context.Context, id string) (*model.ConfigBaseline, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, baseline_type, environment, version,
+		       checksum, owner_id, status, last_checked_at, created_at, updated_at
+		FROM drift_baselines WHERE id = ?
+	`, id)
+	b, err := scanConfigBaseline(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDriftBaselineNotFound
+	}
+	return b, err
+}
+
+func (r *driftRepository) UpdateBaseline(ctx context.Context, b *model.ConfigBaseline) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE drift_baselines
+		SET name = ?, version = ?, checksum = ?, owner_id = ?, status = ?,
+		    last_checked_at = ?, updated_at = ?
+		WHERE id = ?
+	`, b.Name, b.Version, b.Checksum, b.OwnerID, b.Status, b.LastCheckedAt, b.UpdatedAt, b.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDriftBaselineNotFound
+	}
+	return nil
+}
+
+func (r *driftRepository) DeleteBaseline(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM drift_baselines WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDriftBaselineNotFound
+	}
+	return nil
+}
+
+func (r *driftRepository) ListBaselines(ctx context.Context, filter model.ConfigBaselineFilter) ([]model.ConfigBaseline, int, error) {
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.BaselineType != "" {
+		where = append(where, "baseline_type = ?")
+		args = append(args, filter.BaselineType)
+	}
+	if filter.Environment != "" {
+		where = append(where, "environment = ?")
+		args = append(args, filter.Environment)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM drift_baselines WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, baseline_type, environment, version,
+		       checksum, owner_id, status, last_checked_at, created_at, updated_at
+		FROM drift_baselines WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.ConfigBaseline, 0)
+	for rows.Next() {
+		b, err := scanConfigBaseline(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *b)
+	}
+	return result, total, rows.Err()
+}
+
+// Findings & Analytics stubs
+func (r *driftRepository) CreateFinding(ctx context.Context, f *model.DriftFinding) error {
+	return nil
+}
+func (r *driftRepository) GetFindingByID(ctx context.Context, id string) (*model.DriftFinding, error) {
+	return nil, ErrDriftFindingNotFound
+}
+func (r *driftRepository) UpdateFinding(ctx context.Context, f *model.DriftFinding) error {
+	return nil
+}
+func (r *driftRepository) DeleteFinding(ctx context.Context, id string) error {
+	return nil
+}
+func (r *driftRepository) ListFindings(ctx context.Context, filter model.DriftFindingFilter) ([]model.DriftFinding, int, error) {
+	return nil, 0, nil
+}
+func (r *driftRepository) GetDriftAnalytics(ctx context.Context, workspaceID string) (*model.DriftAnalytics, error) {
+	return &model.DriftAnalytics{}, nil
+}
