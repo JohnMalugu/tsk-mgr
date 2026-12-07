@@ -470,6 +470,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 ITIL Configuration & Environment Drift Detection
+	if strings.HasPrefix(r.URL.Path, "/v2/drift") {
+		if handler.GlobalDriftHandler == nil {
+			http.Error(w, "Drift handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalDriftHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
