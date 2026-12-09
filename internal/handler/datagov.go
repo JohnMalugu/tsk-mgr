@@ -380,13 +380,90 @@ func (h *DataGovHandler) DeleteAIModel(w http.ResponseWriter, r *http.Request, i
 	writeDGJSON(w, http.StatusOK, map[string]string{"message": "AI model deleted"})
 }
 
-// DQ Incidents & Analytics stubs
-func (h *DataGovHandler) ListDQIncidents(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) CreateDQIncident(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) GetDQIncidentByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) ResolveDQIncident(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) DeleteDQIncident(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) GetDataGovAnalytics(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) ListDQIncidents(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.DQIncidentFilter{
+		WorkspaceID:  getDGWorkspaceID(r),
+		AssetID:      q.Get("asset_id"),
+		IncidentType: q.Get("incident_type"),
+		Severity:     q.Get("severity"),
+		Status:       q.Get("status"),
+		Limit:        limit,
+		Offset:       offset,
+	}
+
+	incidents, total, err := h.svc.ListDQIncidents(r.Context(), filter)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]interface{}{
+		"incidents": incidents,
+		"total":     total,
+		"limit":     filter.Limit,
+		"offset":    filter.Offset,
+	})
+}
+
+func (h *DataGovHandler) CreateDQIncident(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDQIncidentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ReportedBy == "" {
+		req.ReportedBy = getDGUser(r)
+	}
+	inc, err := h.svc.CreateDQIncident(r.Context(), getDGWorkspaceID(r), req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusCreated, inc)
+}
+
+func (h *DataGovHandler) GetDQIncidentByID(w http.ResponseWriter, r *http.Request, id string) {
+	inc, err := h.svc.GetDQIncidentByID(r.Context(), id)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, inc)
+}
+
+func (h *DataGovHandler) ResolveDQIncident(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.ResolveDQIncidentRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.ResolvedBy == "" {
+		req.ResolvedBy = getDGUser(r)
+	}
+	inc, err := h.svc.ResolveDQIncident(r.Context(), id, req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, inc)
+}
+
+func (h *DataGovHandler) DeleteDQIncident(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteDQIncident(r.Context(), id); err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]string{"message": "data quality incident deleted"})
+}
+
+func (h *DataGovHandler) GetDataGovAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetDataGovAnalytics(r.Context(), getDGWorkspaceID(r))
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, analytics)
+}
 
 // ServeHTTP stub
 func (h *DataGovHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
