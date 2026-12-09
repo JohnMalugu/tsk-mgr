@@ -4656,6 +4656,30 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	datagovAIModelsQuery := `
+	CREATE TABLE IF NOT EXISTS datagov_ai_models (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		model_type TEXT NOT NULL DEFAULT 'predictive_ml',
+		version TEXT NOT NULL DEFAULT '1.0.0',
+		risk_tier TEXT NOT NULL DEFAULT 'limited',
+		training_asset_id TEXT,
+		bias_audit_status TEXT NOT NULL DEFAULT 'not_audited',
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'development',
+		last_audited_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(datagovAIModelsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
