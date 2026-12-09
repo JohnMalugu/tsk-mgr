@@ -78,15 +78,142 @@ func NewDataGovRepository(db *sql.DB) DataGovRepository {
 	return &dataGovRepository{db: db}
 }
 
-// Data Assets stubs
-func (r *dataGovRepository) CreateAsset(ctx context.Context, a *model.DataAsset) error { return nil }
-func (r *dataGovRepository) GetAssetByID(ctx context.Context, id string) (*model.DataAsset, error) {
-	return nil, ErrDataAssetNotFound
+func (r *dataGovRepository) CreateAsset(ctx context.Context, a *model.DataAsset) error {
+	query := `
+		INSERT INTO datagov_assets (
+			id, workspace_id, code, name, description, asset_type, classification,
+			steward_id, retention_days, encryption_enabled, status, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		a.ID, a.WorkspaceID, a.Code, a.Name, a.Description, a.AssetType, a.Classification,
+		a.StewardID, a.RetentionDays, a.EncryptionEnabled, a.Status, a.CreatedAt, a.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrDataAssetCodeConflict
+		}
+		return err
+	}
+	return nil
 }
-func (r *dataGovRepository) UpdateAsset(ctx context.Context, a *model.DataAsset) error { return nil }
-func (r *dataGovRepository) DeleteAsset(ctx context.Context, id string) error          { return nil }
+
+func scanDataAsset(row interface{ Scan(dest ...any) error }) (*model.DataAsset, error) {
+	var a model.DataAsset
+	var desc, steward sql.NullString
+	if err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.Code, &a.Name, &desc, &a.AssetType, &a.Classification,
+		&steward, &a.RetentionDays, &a.EncryptionEnabled, &a.Status, &a.CreatedAt, &a.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	a.Description = desc.String
+	a.StewardID = steward.String
+	return &a, nil
+}
+
+func (r *dataGovRepository) GetAssetByID(ctx context.Context, id string) (*model.DataAsset, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, asset_type, classification,
+		       steward_id, retention_days, encryption_enabled, status, created_at, updated_at
+		FROM datagov_assets WHERE id = ?
+	`, id)
+	a, err := scanDataAsset(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDataAssetNotFound
+	}
+	return a, err
+}
+
+func (r *dataGovRepository) UpdateAsset(ctx context.Context, a *model.DataAsset) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE datagov_assets
+		SET name = ?, description = ?, classification = ?, steward_id = ?,
+		    retention_days = ?, encryption_enabled = ?, status = ?, updated_at = ?
+		WHERE id = ?
+	`, a.Name, a.Description, a.Classification, a.StewardID,
+		a.RetentionDays, a.EncryptionEnabled, a.Status, a.UpdatedAt, a.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDataAssetNotFound
+	}
+	return nil
+}
+
+func (r *dataGovRepository) DeleteAsset(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM datagov_assets WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDataAssetNotFound
+	}
+	return nil
+}
+
 func (r *dataGovRepository) ListAssets(ctx context.Context, filter model.DataAssetFilter) ([]model.DataAsset, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AssetType != "" {
+		where = append(where, "asset_type = ?")
+		args = append(args, filter.AssetType)
+	}
+	if filter.Classification != "" {
+		where = append(where, "classification = ?")
+		args = append(args, filter.Classification)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM datagov_assets WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, description, asset_type, classification,
+		       steward_id, retention_days, encryption_enabled, status, created_at, updated_at
+		FROM datagov_assets WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DataAsset, 0)
+	for rows.Next() {
+		a, err := scanDataAsset(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *a)
+	}
+	return result, total, rows.Err()
 }
 
 // Data Policies stubs
