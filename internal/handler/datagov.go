@@ -1,0 +1,192 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+var (
+	_ = strings.TrimPrefix
+)
+
+// DataGovHandler exposes HTTP endpoints for Enterprise Data Governance, Privacy & AI Compliance
+type DataGovHandler struct {
+	svc service.DataGovService
+}
+
+// GlobalDataGovHandler is the singleton handler instance
+var GlobalDataGovHandler *DataGovHandler
+
+// InitDataGovHandler initializes the global DataGovHandler singleton
+func InitDataGovHandler(svc service.DataGovService) {
+	GlobalDataGovHandler = &DataGovHandler{svc: svc}
+}
+
+func getDGWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func getDGUser(r *http.Request) string {
+	if uid, ok := r.Context().Value("userID").(string); ok && uid != "" {
+		return uid
+	}
+	if uid := r.Header.Get("X-User-ID"); uid != "" {
+		return uid
+	}
+	return "user_1"
+}
+
+func writeDGJSON(w http.ResponseWriter, status int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeDGError(w http.ResponseWriter, status int, msg string) {
+	writeDGJSON(w, status, map[string]string{"error": msg})
+}
+
+func handleDGError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrDataAssetNotFound):
+		writeDGError(w, http.StatusNotFound, "data asset not found")
+	case errors.Is(err, service.ErrDataAssetCodeConflict):
+		writeDGError(w, http.StatusConflict, "data asset with this code already exists in workspace")
+	case errors.Is(err, service.ErrDataPolicyNotFound):
+		writeDGError(w, http.StatusNotFound, "data policy not found")
+	case errors.Is(err, service.ErrDataPolicyCodeConflict):
+		writeDGError(w, http.StatusConflict, "data policy with this code already exists in workspace")
+	case errors.Is(err, service.ErrDSARNotFound):
+		writeDGError(w, http.StatusNotFound, "data subject request not found")
+	case errors.Is(err, service.ErrAIModelNotFound):
+		writeDGError(w, http.StatusNotFound, "AI model record not found")
+	case errors.Is(err, service.ErrAIModelCodeConflict):
+		writeDGError(w, http.StatusConflict, "AI model with this code already exists in workspace")
+	case errors.Is(err, service.ErrDQIncidentNotFound):
+		writeDGError(w, http.StatusNotFound, "data quality incident not found")
+	default:
+		writeDGError(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+func (h *DataGovHandler) ListAssets(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.DataAssetFilter{
+		WorkspaceID:    getDGWorkspaceID(r),
+		AssetType:      q.Get("asset_type"),
+		Classification: q.Get("classification"),
+		Status:         q.Get("status"),
+		Search:         q.Get("search"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+
+	assets, total, err := h.svc.ListAssets(r.Context(), filter)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]interface{}{
+		"assets": assets,
+		"total":  total,
+		"limit":  filter.Limit,
+		"offset": filter.Offset,
+	})
+}
+
+func (h *DataGovHandler) CreateAsset(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDataAssetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.StewardID == "" {
+		req.StewardID = getDGUser(r)
+	}
+	a, err := h.svc.CreateAsset(r.Context(), getDGWorkspaceID(r), req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusCreated, a)
+}
+
+func (h *DataGovHandler) GetAssetByID(w http.ResponseWriter, r *http.Request, id string) {
+	a, err := h.svc.GetAssetByID(r.Context(), id)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, a)
+}
+
+func (h *DataGovHandler) UpdateAsset(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateDataAssetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	a, err := h.svc.UpdateAsset(r.Context(), id, req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, a)
+}
+
+func (h *DataGovHandler) DeleteAsset(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAsset(r.Context(), id); err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]string{"message": "data asset deleted"})
+}
+
+// Policies stubs
+func (h *DataGovHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) GetPolicyByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) DeletePolicy(w http.ResponseWriter, r *http.Request, id string) {}
+
+// DSAR stubs
+func (h *DataGovHandler) ListDSARs(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) CreateDSAR(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) GetDSARByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) CompleteDSAR(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) DeleteDSAR(w http.ResponseWriter, r *http.Request, id string) {}
+
+// AI Models stubs
+func (h *DataGovHandler) ListAIModels(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) CreateAIModel(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) GetAIModelByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) UpdateAIModel(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) DeleteAIModel(w http.ResponseWriter, r *http.Request, id string) {}
+
+// DQ Incidents & Analytics stubs
+func (h *DataGovHandler) ListDQIncidents(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) CreateDQIncident(w http.ResponseWriter, r *http.Request) {}
+func (h *DataGovHandler) GetDQIncidentByID(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) ResolveDQIncident(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) DeleteDQIncident(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) GetDataGovAnalytics(w http.ResponseWriter, r *http.Request) {}
+
+// ServeHTTP stub
+func (h *DataGovHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	writeDGError(w, http.StatusNotFound, "route not found")
+}
