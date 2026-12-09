@@ -271,6 +271,10 @@ func main() {
 	driftSvc := service.NewDriftService(driftRepo)
 	handler.InitDriftHandler(driftSvc)
 
+	dataGovRepo := repository.NewDataGovRepository(sqliteDB)
+	dataGovSvc := service.NewDataGovService(dataGovRepo)
+	handler.InitDataGovHandler(dataGovSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
