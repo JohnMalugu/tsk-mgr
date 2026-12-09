@@ -606,6 +606,17 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|DELETE /v2/drift/findings/{id}` to inspect or remove a drift finding
 - `POST /v2/drift/findings/{id}/remediate` to resolve a drift finding (`remediated`, `accepted`, `false_positive`) with automatic `remediated_at` timestamping
 - `GET /v2/drift/analytics?workspace_id={id}` for executive Configuration Integrity & Drift Detection posture reporting, open/remediated/critical findings, remediation rate (%), severity/drift-type distributions, and composite Config Integrity Index (0–100)
+- `GET|POST /v2/datagov/assets` to list cataloged enterprise data assets (`workspace_id`, `asset_type`, `classification`, `status`, `search`, `limit`, `offset`) or register datasets/tables/streams/ML stores with sensitivity classification (`public`, `internal`, `confidential`, `restricted_pii`, `regulated_phi`) and encryption tracking
+- `GET|PUT|DELETE /v2/datagov/assets/{id}` to inspect, reclassify/update retention/encryption, or remove a data asset
+- `GET|POST /v2/datagov/policies` to list or author data retention, anonymization, access control, cross-border transfer, and AI training consent policies mapped to `gdpr`, `ccpa`, `hipaa`, `eu_ai_act`, and `iso27701`
+- `GET|PUT|DELETE /v2/datagov/policies/{id}` to inspect, update enforcement mode/retention, or remove a data policy
+- `GET|POST /v2/datagov/dsars` to list or log GDPR/CCPA Data Subject Access Requests (`access`, `erasure`, `rectification`, `portability`, `opt_out`) with default 30-day statutory SLA due dates
+- `GET|DELETE /v2/datagov/dsars/{id}` and `POST /v2/datagov/dsars/{id}/complete` to inspect, remove, or fulfill a DSAR with automatic `completed_at` timestamping
+- `GET|POST /v2/datagov/models` to browse or register AI/ML models (`llm`, `predictive_ml`, `recommendation`, `computer_vision`, `anomaly_detection`) with EU AI Act risk tiers (`minimal`, `limited`, `high_risk`, `unacceptable`) and bias audit tracking
+- `GET|PUT|DELETE /v2/datagov/models/{id}` to inspect, record bias audit outcomes (auto-stamping `last_audited_at`), or remove an AI model record
+- `GET|POST /v2/datagov/incidents` to list or log data quality & privacy incidents (`schema_break`, `freshness_miss`, `completeness_drop`, `pii_exposure`, `bias_drift`)
+- `GET|DELETE /v2/datagov/incidents/{id}` and `POST /v2/datagov/incidents/{id}/resolve` to inspect, remove, or resolve a data quality incident
+- `GET /v2/datagov/analytics?workspace_id={id}` for executive Data Governance, Privacy & AI Compliance posture reporting, encryption coverage (%), active policies, DSAR completion, high-risk/audited AI models, open DQ incidents, classification/risk distributions, and composite DataGov Health Index (0–100)
 
 ## Current limitations
 
