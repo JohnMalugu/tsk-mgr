@@ -634,19 +634,139 @@ func (r *dataGovRepository) ListAIModels(ctx context.Context, filter model.AIMod
 	return result, total, rows.Err()
 }
 
-// DQ Incidents stubs
 func (r *dataGovRepository) CreateDQIncident(ctx context.Context, inc *model.DataQualityIncident) error {
-	return nil
+	query := `
+		INSERT INTO datagov_incidents (
+			id, workspace_id, asset_id, incident_type, severity, title, description,
+			status, reported_by, resolved_by, resolved_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		inc.ID, inc.WorkspaceID, inc.AssetID, inc.IncidentType, inc.Severity, inc.Title, inc.Description,
+		inc.Status, inc.ReportedBy, inc.ResolvedBy, inc.ResolvedAt, inc.CreatedAt, inc.UpdatedAt,
+	)
+	return err
 }
+
+func scanDQIncident(row interface{ Scan(dest ...any) error }) (*model.DataQualityIncident, error) {
+	var inc model.DataQualityIncident
+	var desc, repBy, resBy sql.NullString
+	var resAt sql.NullTime
+	if err := row.Scan(
+		&inc.ID, &inc.WorkspaceID, &inc.AssetID, &inc.IncidentType, &inc.Severity, &inc.Title, &desc,
+		&inc.Status, &repBy, &resBy, &resAt, &inc.CreatedAt, &inc.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	inc.Description = desc.String
+	inc.ReportedBy = repBy.String
+	inc.ResolvedBy = resBy.String
+	if resAt.Valid {
+		t := resAt.Time
+		inc.ResolvedAt = &t
+	}
+	return &inc, nil
+}
+
 func (r *dataGovRepository) GetDQIncidentByID(ctx context.Context, id string) (*model.DataQualityIncident, error) {
-	return nil, ErrDQIncidentNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, asset_id, incident_type, severity, title, description,
+		       status, reported_by, resolved_by, resolved_at, created_at, updated_at
+		FROM datagov_incidents WHERE id = ?
+	`, id)
+	inc, err := scanDQIncident(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDQIncidentNotFound
+	}
+	return inc, err
 }
+
 func (r *dataGovRepository) UpdateDQIncident(ctx context.Context, inc *model.DataQualityIncident) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE datagov_incidents
+		SET status = ?, resolved_by = ?, resolved_at = ?, updated_at = ?
+		WHERE id = ?
+	`, inc.Status, inc.ResolvedBy, inc.ResolvedAt, inc.UpdatedAt, inc.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDQIncidentNotFound
+	}
 	return nil
 }
-func (r *dataGovRepository) DeleteDQIncident(ctx context.Context, id string) error { return nil }
+
+func (r *dataGovRepository) DeleteDQIncident(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM datagov_incidents WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDQIncidentNotFound
+	}
+	return nil
+}
+
 func (r *dataGovRepository) ListDQIncidents(ctx context.Context, filter model.DQIncidentFilter) ([]model.DataQualityIncident, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.AssetID != "" {
+		where = append(where, "asset_id = ?")
+		args = append(args, filter.AssetID)
+	}
+	if filter.IncidentType != "" {
+		where = append(where, "incident_type = ?")
+		args = append(args, filter.IncidentType)
+	}
+	if filter.Severity != "" {
+		where = append(where, "severity = ?")
+		args = append(args, filter.Severity)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM datagov_incidents WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, asset_id, incident_type, severity, title, description,
+		       status, reported_by, resolved_by, resolved_at, created_at, updated_at
+		FROM datagov_incidents WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DataQualityIncident, 0)
+	for rows.Next() {
+		inc, err := scanDQIncident(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *inc)
+	}
+	return result, total, rows.Err()
 }
 
 // Analytics stub
