@@ -276,32 +276,186 @@ func (s *dataGovService) ListPolicies(ctx context.Context, filter model.DataPoli
 	return s.repo.ListPolicies(ctx, filter)
 }
 
-// DSAR & AI Models stubs
 func (s *dataGovService) CreateDSAR(ctx context.Context, workspaceID string, req model.CreateDSARRequest) (*model.DataSubjectRequest, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	rt := req.RequestType
+	if rt == "" {
+		rt = model.DSARTypeAccess
+	}
+	reg := req.Regulation
+	if reg == "" {
+		reg = model.DataRegGDPR
+	}
+
+	now := time.Now().UTC()
+	due := now.Add(30 * 24 * time.Hour)
+	if req.DueDate != nil {
+		due = req.DueDate.UTC()
+	}
+
+	d := &model.DataSubjectRequest{
+		ID:             "dsar_" + uuid.New().String(),
+		WorkspaceID:    req.WorkspaceID,
+		RequestType:    rt,
+		RequesterEmail: strings.TrimSpace(req.RequesterEmail),
+		Regulation:     reg,
+		Status:         model.DSARStatusReceived,
+		AssignedTo:     strings.TrimSpace(req.AssignedTo),
+		Notes:          strings.TrimSpace(req.Notes),
+		DueDate:        due,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	if err := s.repo.CreateDSAR(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
+
 func (s *dataGovService) GetDSARByID(ctx context.Context, id string) (*model.DataSubjectRequest, error) {
-	return nil, ErrDSARNotFound
+	return s.repo.GetDSARByID(ctx, id)
 }
+
 func (s *dataGovService) CompleteDSAR(ctx context.Context, id string) (*model.DataSubjectRequest, error) {
-	return nil, ErrDSARNotFound
+	d, err := s.repo.GetDSARByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	d.Status = model.DSARStatusCompleted
+	d.CompletedAt = &now
+	d.UpdatedAt = now
+	if err := s.repo.UpdateDSAR(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
-func (s *dataGovService) DeleteDSAR(ctx context.Context, id string) error { return nil }
+
+func (s *dataGovService) DeleteDSAR(ctx context.Context, id string) error {
+	return s.repo.DeleteDSAR(ctx, id)
+}
+
 func (s *dataGovService) ListDSARs(ctx context.Context, filter model.DSARFilter) ([]model.DataSubjectRequest, int, error) {
-	return nil, 0, nil
+	return s.repo.ListDSARs(ctx, filter)
 }
+
 func (s *dataGovService) CreateAIModel(ctx context.Context, workspaceID string, req model.CreateAIModelRequest) (*model.AIModelRecord, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if req.TrainingAssetID != "" {
+		if _, err := s.repo.GetAssetByID(ctx, req.TrainingAssetID); err != nil {
+			return nil, err
+		}
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("AIM-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	mt := req.ModelType
+	if mt == "" {
+		mt = model.AIModelPredictiveML
+	}
+	ver := strings.TrimSpace(req.Version)
+	if ver == "" {
+		ver = "1.0.0"
+	}
+	rt := req.RiskTier
+	if rt == "" {
+		rt = model.AIRiskLimited
+	}
+	bias := req.BiasAuditStatus
+	if bias == "" {
+		bias = model.AIBiasNotAudited
+	}
+	st := req.Status
+	if st == "" {
+		st = model.AIModelDevelopment
+	}
+
+	now := time.Now().UTC()
+	var lastAudit *time.Time
+	if bias != model.AIBiasNotAudited {
+		t := now
+		lastAudit = &t
+	}
+
+	m := &model.AIModelRecord{
+		ID:              "aim_" + uuid.New().String(),
+		WorkspaceID:     req.WorkspaceID,
+		Code:            code,
+		Name:            strings.TrimSpace(req.Name),
+		ModelType:       mt,
+		Version:         ver,
+		RiskTier:        rt,
+		TrainingAssetID: req.TrainingAssetID,
+		BiasAuditStatus: bias,
+		OwnerID:         strings.TrimSpace(req.OwnerID),
+		Status:          st,
+		LastAuditedAt:   lastAudit,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := s.repo.CreateAIModel(ctx, m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
+
 func (s *dataGovService) GetAIModelByID(ctx context.Context, id string) (*model.AIModelRecord, error) {
-	return nil, ErrAIModelNotFound
+	return s.repo.GetAIModelByID(ctx, id)
 }
+
 func (s *dataGovService) UpdateAIModel(ctx context.Context, id string, req model.UpdateAIModelRequest) (*model.AIModelRecord, error) {
-	return nil, ErrAIModelNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	m, err := s.repo.GetAIModelByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Version != nil {
+		m.Version = strings.TrimSpace(*req.Version)
+	}
+	if req.RiskTier != nil {
+		m.RiskTier = *req.RiskTier
+	}
+	now := time.Now().UTC()
+	if req.BiasAuditStatus != nil {
+		m.BiasAuditStatus = *req.BiasAuditStatus
+		if *req.BiasAuditStatus != model.AIBiasNotAudited {
+			m.LastAuditedAt = &now
+		}
+	}
+	if req.Status != nil {
+		m.Status = *req.Status
+	}
+	m.UpdatedAt = now
+
+	if err := s.repo.UpdateAIModel(ctx, m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
-func (s *dataGovService) DeleteAIModel(ctx context.Context, id string) error { return nil }
+
+func (s *dataGovService) DeleteAIModel(ctx context.Context, id string) error {
+	return s.repo.DeleteAIModel(ctx, id)
+}
+
 func (s *dataGovService) ListAIModels(ctx context.Context, filter model.AIModelFilter) ([]model.AIModelRecord, int, error) {
-	return nil, 0, nil
+	return s.repo.ListAIModels(ctx, filter)
 }
 
 // DQ Incidents & Analytics stubs
