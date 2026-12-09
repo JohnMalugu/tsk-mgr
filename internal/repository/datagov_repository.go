@@ -483,19 +483,155 @@ func (r *dataGovRepository) ListDSARs(ctx context.Context, filter model.DSARFilt
 	return result, total, rows.Err()
 }
 
-// AI Models stubs
 func (r *dataGovRepository) CreateAIModel(ctx context.Context, m *model.AIModelRecord) error {
+	query := `
+		INSERT INTO datagov_ai_models (
+			id, workspace_id, code, name, model_type, version, risk_tier,
+			training_asset_id, bias_audit_status, owner_id, status, last_audited_at,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		m.ID, m.WorkspaceID, m.Code, m.Name, m.ModelType, m.Version, m.RiskTier,
+		m.TrainingAssetID, m.BiasAuditStatus, m.OwnerID, m.Status, m.LastAuditedAt,
+		m.CreatedAt, m.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrAIModelCodeConflict
+		}
+		return err
+	}
 	return nil
 }
+
+func scanAIModel(row interface{ Scan(dest ...any) error }) (*model.AIModelRecord, error) {
+	var m model.AIModelRecord
+	var trainAsset, owner sql.NullString
+	var lastAudit sql.NullTime
+	if err := row.Scan(
+		&m.ID, &m.WorkspaceID, &m.Code, &m.Name, &m.ModelType, &m.Version, &m.RiskTier,
+		&trainAsset, &m.BiasAuditStatus, &owner, &m.Status, &lastAudit,
+		&m.CreatedAt, &m.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	m.TrainingAssetID = trainAsset.String
+	m.OwnerID = owner.String
+	if lastAudit.Valid {
+		t := lastAudit.Time
+		m.LastAuditedAt = &t
+	}
+	return &m, nil
+}
+
 func (r *dataGovRepository) GetAIModelByID(ctx context.Context, id string) (*model.AIModelRecord, error) {
-	return nil, ErrAIModelNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, model_type, version, risk_tier,
+		       training_asset_id, bias_audit_status, owner_id, status, last_audited_at,
+		       created_at, updated_at
+		FROM datagov_ai_models WHERE id = ?
+	`, id)
+	m, err := scanAIModel(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAIModelNotFound
+	}
+	return m, err
 }
+
 func (r *dataGovRepository) UpdateAIModel(ctx context.Context, m *model.AIModelRecord) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE datagov_ai_models
+		SET version = ?, risk_tier = ?, bias_audit_status = ?, status = ?,
+		    last_audited_at = ?, updated_at = ?
+		WHERE id = ?
+	`, m.Version, m.RiskTier, m.BiasAuditStatus, m.Status, m.LastAuditedAt, m.UpdatedAt, m.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrAIModelNotFound
+	}
 	return nil
 }
-func (r *dataGovRepository) DeleteAIModel(ctx context.Context, id string) error { return nil }
+
+func (r *dataGovRepository) DeleteAIModel(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM datagov_ai_models WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrAIModelNotFound
+	}
+	return nil
+}
+
 func (r *dataGovRepository) ListAIModels(ctx context.Context, filter model.AIModelFilter) ([]model.AIModelRecord, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ModelType != "" {
+		where = append(where, "model_type = ?")
+		args = append(args, filter.ModelType)
+	}
+	if filter.RiskTier != "" {
+		where = append(where, "risk_tier = ?")
+		args = append(args, filter.RiskTier)
+	}
+	if filter.BiasAuditStatus != "" {
+		where = append(where, "bias_audit_status = ?")
+		args = append(args, filter.BiasAuditStatus)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM datagov_ai_models WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, model_type, version, risk_tier,
+		       training_asset_id, bias_audit_status, owner_id, status, last_audited_at,
+		       created_at, updated_at
+		FROM datagov_ai_models WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.AIModelRecord, 0)
+	for rows.Next() {
+		m, err := scanAIModel(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *m)
+	}
+	return result, total, rows.Err()
 }
 
 // DQ Incidents stubs
