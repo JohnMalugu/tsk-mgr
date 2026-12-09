@@ -582,3 +582,75 @@ func (r *CreateDQIncidentRequest) Validate() error {
 type ResolveDQIncidentRequest struct {
 	ResolvedBy string `json:"resolved_by,omitempty"`
 }
+
+// Query Filters & Executive Data/AI Governance Analytics
+
+type DataAssetFilter struct {
+	WorkspaceID    string
+	AssetType      string
+	Classification string
+	Status         string
+	Search         string
+	Limit          int
+	Offset         int
+}
+
+type DataPolicyFilter struct {
+	WorkspaceID string
+	PolicyType  string
+	Regulation  string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+type DSARFilter struct {
+	WorkspaceID string
+	RequestType string
+	Regulation  string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+type AIModelFilter struct {
+	WorkspaceID     string
+	ModelType       string
+	RiskTier        string
+	BiasAuditStatus string
+	Status          string
+	Search          string
+	Limit           int
+	Offset          int
+}
+
+type DQIncidentFilter struct {
+	WorkspaceID  string
+	AssetID      string
+	IncidentType string
+	Severity     string
+	Status       string
+	Limit        int
+	Offset       int
+}
+
+// DataGovAnalytics represents executive Data Governance, Privacy & AI Compliance KPIs
+type DataGovAnalytics struct {
+	TotalAssets                int            `json:"total_assets"`
+	SensitivePIIAssets         int            `json:"sensitive_pii_assets"`
+	EncryptedAssets            int            `json:"encrypted_assets"`
+	EncryptionCoveragePct      float64        `json:"encryption_coverage_pct"`
+	ActivePolicies             int            `json:"active_policies"`
+	TotalDSARs                 int            `json:"total_dsars"`
+	OpenDSARs                  int            `json:"open_dsars"`
+	CompletedDSARs             int            `json:"completed_dsars"`
+	TotalAIModels              int            `json:"total_ai_models"`
+	HighRiskAIModels           int            `json:"high_risk_ai_models"`
+	AuditedAIModels            int            `json:"audited_ai_models"`
+	OpenDQIncidents            int            `json:"open_dq_incidents"`
+	ResolvedDQIncidents        int            `json:"resolved_dq_incidents"`
+	ClassificationDistribution map[string]int `json:"classification_distribution"`
+	AIRiskDistribution         map[string]int `json:"ai_risk_distribution"`
+	DataGovHealthIndex         float64        `json:"datagov_health_index"`
+}
