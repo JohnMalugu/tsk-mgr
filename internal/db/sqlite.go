@@ -4680,6 +4680,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	datagovIncidentsQuery := `
+	CREATE TABLE IF NOT EXISTS datagov_incidents (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		asset_id TEXT NOT NULL,
+		incident_type TEXT NOT NULL DEFAULT 'schema_break',
+		severity TEXT NOT NULL DEFAULT 'medium',
+		title TEXT NOT NULL,
+		description TEXT,
+		status TEXT NOT NULL DEFAULT 'open',
+		reported_by TEXT,
+		resolved_by TEXT,
+		resolved_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (asset_id) REFERENCES datagov_assets(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(datagovIncidentsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
