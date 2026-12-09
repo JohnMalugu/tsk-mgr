@@ -5169,6 +5169,14 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_drift_base_ws_code ON drift_baselines(workspace_id, code);
 	CREATE INDEX IF NOT EXISTS idx_drift_find_base ON drift_findings(baseline_id);
 	CREATE INDEX IF NOT EXISTS idx_drift_find_ws_status ON drift_findings(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dg_assets_ws_code ON datagov_assets(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_dg_assets_ws_class ON datagov_assets(workspace_id, classification);
+	CREATE INDEX IF NOT EXISTS idx_dg_policies_ws_code ON datagov_policies(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_dg_dsars_ws_status ON datagov_dsars(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dg_models_ws_code ON datagov_ai_models(workspace_id, code);
+	CREATE INDEX IF NOT EXISTS idx_dg_models_ws_risk ON datagov_ai_models(workspace_id, risk_tier);
+	CREATE INDEX IF NOT EXISTS idx_dg_inc_asset ON datagov_incidents(asset_id);
+	CREATE INDEX IF NOT EXISTS idx_dg_inc_ws_status ON datagov_incidents(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
