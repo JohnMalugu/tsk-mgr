@@ -4635,6 +4635,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	datagovDSARsQuery := `
+	CREATE TABLE IF NOT EXISTS datagov_dsars (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		request_type TEXT NOT NULL DEFAULT 'access',
+		requester_email TEXT NOT NULL,
+		regulation TEXT NOT NULL DEFAULT 'gdpr',
+		status TEXT NOT NULL DEFAULT 'received',
+		assigned_to TEXT,
+		notes TEXT,
+		due_date DATETIME NOT NULL,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(datagovDSARsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
