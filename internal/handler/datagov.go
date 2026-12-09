@@ -11,10 +11,6 @@ import (
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
 )
 
-var (
-	_ = strings.TrimPrefix
-)
-
 // DataGovHandler exposes HTTP endpoints for Enterprise Data Governance, Privacy & AI Compliance
 type DataGovHandler struct {
 	svc service.DataGovService
@@ -465,7 +461,171 @@ func (h *DataGovHandler) GetDataGovAnalytics(w http.ResponseWriter, r *http.Requ
 	writeDGJSON(w, http.StatusOK, analytics)
 }
 
-// ServeHTTP stub
+// ServeHTTP dispatches /v2/datagov/* HTTP requests
 func (h *DataGovHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/datagov")
+	path = strings.Trim(path, "/")
+
+	if path == "" || path == "analytics" {
+		if r.Method == http.MethodGet {
+			h.GetDataGovAnalytics(w, r)
+			return
+		}
+		writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	parts := strings.Split(path, "/")
+	resource := parts[0]
+
+	switch resource {
+	case "assets":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListAssets(w, r)
+			case http.MethodPost:
+				h.CreateAsset(w, r)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetAssetByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateAsset(w, r, id)
+			case http.MethodDelete:
+				h.DeleteAsset(w, r, id)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "policies":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListPolicies(w, r)
+			case http.MethodPost:
+				h.CreatePolicy(w, r)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetPolicyByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdatePolicy(w, r, id)
+			case http.MethodDelete:
+				h.DeletePolicy(w, r, id)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "dsars":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListDSARs(w, r)
+			case http.MethodPost:
+				h.CreateDSAR(w, r)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetDSARByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteDSAR(w, r, id)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "complete" {
+			if r.Method == http.MethodPost {
+				h.CompleteDSAR(w, r, parts[1])
+				return
+			}
+			writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+
+	case "models":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListAIModels(w, r)
+			case http.MethodPost:
+				h.CreateAIModel(w, r)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetAIModelByID(w, r, id)
+			case http.MethodPut, http.MethodPatch:
+				h.UpdateAIModel(w, r, id)
+			case http.MethodDelete:
+				h.DeleteAIModel(w, r, id)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+
+	case "incidents":
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				h.ListDQIncidents(w, r)
+			case http.MethodPost:
+				h.CreateDQIncident(w, r)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 2 {
+			id := parts[1]
+			switch r.Method {
+			case http.MethodGet:
+				h.GetDQIncidentByID(w, r, id)
+			case http.MethodDelete:
+				h.DeleteDQIncident(w, r, id)
+			default:
+				writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if len(parts) == 3 && parts[2] == "resolve" {
+			if r.Method == http.MethodPost {
+				h.ResolveDQIncident(w, r, parts[1])
+				return
+			}
+			writeDGError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	}
+
 	writeDGError(w, http.StatusNotFound, "route not found")
 }
