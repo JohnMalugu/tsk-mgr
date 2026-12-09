@@ -480,6 +480,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Data Governance, Privacy & AI Compliance
+	if strings.HasPrefix(r.URL.Path, "/v2/datagov") {
+		if handler.GlobalDataGovHandler == nil {
+			http.Error(w, "DataGov handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalDataGovHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
