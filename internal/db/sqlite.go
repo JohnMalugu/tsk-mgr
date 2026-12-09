@@ -4612,6 +4612,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	datagovPoliciesQuery := `
+	CREATE TABLE IF NOT EXISTS datagov_policies (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		policy_type TEXT NOT NULL DEFAULT 'retention',
+		regulation TEXT NOT NULL DEFAULT 'gdpr',
+		retention_days INTEGER NOT NULL DEFAULT 365,
+		enforcement_mode TEXT NOT NULL DEFAULT 'audit_log',
+		owner_id TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(datagovPoliciesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
