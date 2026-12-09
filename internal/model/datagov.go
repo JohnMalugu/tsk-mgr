@@ -82,3 +82,80 @@ type DataAsset struct {
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 }
+
+// Data policy type constants
+const (
+	DataPolicyRetention           = "retention"
+	DataPolicyAnonymization       = "anonymization"
+	DataPolicyAccessControl       = "access_control"
+	DataPolicyCrossBorderTransfer = "cross_border_transfer"
+	DataPolicyAITrainingConsent   = "ai_training_consent"
+)
+
+// Privacy & AI regulation constants
+const (
+	DataRegGDPR     = "gdpr"
+	DataRegCCPA     = "ccpa"
+	DataRegHIPAA    = "hipaa"
+	DataRegEUAIAct  = "eu_ai_act"
+	DataRegISO27701 = "iso27701"
+	DataRegInternal = "internal"
+)
+
+// Policy enforcement mode constants
+const (
+	PolicyEnforceAdvisory       = "advisory"
+	PolicyEnforceAutomatedBlock = "automated_block"
+	PolicyEnforceAuditLog       = "audit_log"
+)
+
+// Policy lifecycle status constants
+const (
+	DataPolicyDraft   = "draft"
+	DataPolicyActive  = "active"
+	DataPolicyRetired = "retired"
+)
+
+func IsValidDataPolicyType(pt string) bool {
+	switch pt {
+	case DataPolicyRetention, DataPolicyAnonymization, DataPolicyAccessControl,
+		DataPolicyCrossBorderTransfer, DataPolicyAITrainingConsent:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidDataRegulation(reg string) bool {
+	switch reg {
+	case DataRegGDPR, DataRegCCPA, DataRegHIPAA, DataRegEUAIAct, DataRegISO27701, DataRegInternal:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidPolicyEnforcement(em string) bool {
+	return em == PolicyEnforceAdvisory || em == PolicyEnforceAutomatedBlock || em == PolicyEnforceAuditLog
+}
+
+func IsValidDataPolicyStatus(st string) bool {
+	return st == DataPolicyDraft || st == DataPolicyActive || st == DataPolicyRetired
+}
+
+// DataPolicy represents a governed data retention, privacy, or AI consent rule
+type DataPolicy struct {
+	ID              string    `json:"id"`
+	WorkspaceID     string    `json:"workspace_id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description,omitempty"`
+	PolicyType      string    `json:"policy_type"`
+	Regulation      string    `json:"regulation"`
+	RetentionDays   int       `json:"retention_days"`
+	EnforcementMode string    `json:"enforcement_mode"`
+	OwnerID         string    `json:"owner_id,omitempty"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
