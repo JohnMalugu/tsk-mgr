@@ -216,15 +216,141 @@ func (r *dataGovRepository) ListAssets(ctx context.Context, filter model.DataAss
 	return result, total, rows.Err()
 }
 
-// Data Policies stubs
-func (r *dataGovRepository) CreatePolicy(ctx context.Context, p *model.DataPolicy) error { return nil }
-func (r *dataGovRepository) GetPolicyByID(ctx context.Context, id string) (*model.DataPolicy, error) {
-	return nil, ErrDataPolicyNotFound
+func (r *dataGovRepository) CreatePolicy(ctx context.Context, p *model.DataPolicy) error {
+	query := `
+		INSERT INTO datagov_policies (
+			id, workspace_id, code, name, description, policy_type, regulation,
+			retention_days, enforcement_mode, owner_id, status, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		p.ID, p.WorkspaceID, p.Code, p.Name, p.Description, p.PolicyType, p.Regulation,
+		p.RetentionDays, p.EnforcementMode, p.OwnerID, p.Status, p.CreatedAt, p.UpdatedAt,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrDataPolicyCodeConflict
+		}
+		return err
+	}
+	return nil
 }
-func (r *dataGovRepository) UpdatePolicy(ctx context.Context, p *model.DataPolicy) error { return nil }
-func (r *dataGovRepository) DeletePolicy(ctx context.Context, id string) error           { return nil }
+
+func scanDataPolicy(row interface{ Scan(dest ...any) error }) (*model.DataPolicy, error) {
+	var p model.DataPolicy
+	var desc, owner sql.NullString
+	if err := row.Scan(
+		&p.ID, &p.WorkspaceID, &p.Code, &p.Name, &desc, &p.PolicyType, &p.Regulation,
+		&p.RetentionDays, &p.EnforcementMode, &owner, &p.Status, &p.CreatedAt, &p.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	p.Description = desc.String
+	p.OwnerID = owner.String
+	return &p, nil
+}
+
+func (r *dataGovRepository) GetPolicyByID(ctx context.Context, id string) (*model.DataPolicy, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, code, name, description, policy_type, regulation,
+		       retention_days, enforcement_mode, owner_id, status, created_at, updated_at
+		FROM datagov_policies WHERE id = ?
+	`, id)
+	p, err := scanDataPolicy(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDataPolicyNotFound
+	}
+	return p, err
+}
+
+func (r *dataGovRepository) UpdatePolicy(ctx context.Context, p *model.DataPolicy) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE datagov_policies
+		SET name = ?, description = ?, retention_days = ?, enforcement_mode = ?,
+		    status = ?, updated_at = ?
+		WHERE id = ?
+	`, p.Name, p.Description, p.RetentionDays, p.EnforcementMode, p.Status, p.UpdatedAt, p.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDataPolicyNotFound
+	}
+	return nil
+}
+
+func (r *dataGovRepository) DeletePolicy(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM datagov_policies WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDataPolicyNotFound
+	}
+	return nil
+}
+
 func (r *dataGovRepository) ListPolicies(ctx context.Context, filter model.DataPolicyFilter) ([]model.DataPolicy, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PolicyType != "" {
+		where = append(where, "policy_type = ?")
+		args = append(args, filter.PolicyType)
+	}
+	if filter.Regulation != "" {
+		where = append(where, "regulation = ?")
+		args = append(args, filter.Regulation)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(code) LIKE ?)")
+		q := "%" + strings.ToLower(filter.Search) + "%"
+		args = append(args, q, q)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM datagov_policies WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, description, policy_type, regulation,
+		       retention_days, enforcement_mode, owner_id, status, created_at, updated_at
+		FROM datagov_policies WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DataPolicy, 0)
+	for rows.Next() {
+		p, err := scanDataPolicy(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *p)
+	}
+	return result, total, rows.Err()
 }
 
 // DSAR stubs
