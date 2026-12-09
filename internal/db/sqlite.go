@@ -4588,6 +4588,30 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	// Enterprise Data Governance, Privacy & AI Compliance tables
+	datagovAssetsQuery := `
+	CREATE TABLE IF NOT EXISTS datagov_assets (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		asset_type TEXT NOT NULL DEFAULT 'database_table',
+		classification TEXT NOT NULL DEFAULT 'internal',
+		steward_id TEXT,
+		retention_days INTEGER NOT NULL DEFAULT 365,
+		encryption_enabled BOOLEAN NOT NULL DEFAULT 1,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, code)
+	);`
+
+	_, err = db.Exec(datagovAssetsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
