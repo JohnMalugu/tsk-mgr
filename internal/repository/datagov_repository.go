@@ -353,19 +353,134 @@ func (r *dataGovRepository) ListPolicies(ctx context.Context, filter model.DataP
 	return result, total, rows.Err()
 }
 
-// DSAR stubs
 func (r *dataGovRepository) CreateDSAR(ctx context.Context, d *model.DataSubjectRequest) error {
-	return nil
+	query := `
+		INSERT INTO datagov_dsars (
+			id, workspace_id, request_type, requester_email, regulation, status,
+			assigned_to, notes, due_date, completed_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.ExecContext(ctx, query,
+		d.ID, d.WorkspaceID, d.RequestType, d.RequesterEmail, d.Regulation, d.Status,
+		d.AssignedTo, d.Notes, d.DueDate, d.CompletedAt, d.CreatedAt, d.UpdatedAt,
+	)
+	return err
 }
+
+func scanDSAR(row interface{ Scan(dest ...any) error }) (*model.DataSubjectRequest, error) {
+	var d model.DataSubjectRequest
+	var assigned, notes sql.NullString
+	var completedAt sql.NullTime
+	if err := row.Scan(
+		&d.ID, &d.WorkspaceID, &d.RequestType, &d.RequesterEmail, &d.Regulation, &d.Status,
+		&assigned, &notes, &d.DueDate, &completedAt, &d.CreatedAt, &d.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	d.AssignedTo = assigned.String
+	d.Notes = notes.String
+	if completedAt.Valid {
+		t := completedAt.Time
+		d.CompletedAt = &t
+	}
+	return &d, nil
+}
+
 func (r *dataGovRepository) GetDSARByID(ctx context.Context, id string) (*model.DataSubjectRequest, error) {
-	return nil, ErrDSARNotFound
+	row := r.db.QueryRowContext(ctx, `
+		SELECT id, workspace_id, request_type, requester_email, regulation, status,
+		       assigned_to, notes, due_date, completed_at, created_at, updated_at
+		FROM datagov_dsars WHERE id = ?
+	`, id)
+	d, err := scanDSAR(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrDSARNotFound
+	}
+	return d, err
 }
+
 func (r *dataGovRepository) UpdateDSAR(ctx context.Context, d *model.DataSubjectRequest) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE datagov_dsars
+		SET status = ?, assigned_to = ?, notes = ?, completed_at = ?, updated_at = ?
+		WHERE id = ?
+	`, d.Status, d.AssignedTo, d.Notes, d.CompletedAt, d.UpdatedAt, d.ID)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDSARNotFound
+	}
 	return nil
 }
-func (r *dataGovRepository) DeleteDSAR(ctx context.Context, id string) error { return nil }
+
+func (r *dataGovRepository) DeleteDSAR(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM datagov_dsars WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrDSARNotFound
+	}
+	return nil
+}
+
 func (r *dataGovRepository) ListDSARs(ctx context.Context, filter model.DSARFilter) ([]model.DataSubjectRequest, int, error) {
-	return nil, 0, nil
+	where := []string{"1=1"}
+	args := []interface{}{}
+
+	if filter.WorkspaceID != "" {
+		where = append(where, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.RequestType != "" {
+		where = append(where, "request_type = ?")
+		args = append(args, filter.RequestType)
+	}
+	if filter.Regulation != "" {
+		where = append(where, "regulation = ?")
+		args = append(args, filter.Regulation)
+	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := r.db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM datagov_dsars WHERE %s", whereSQL), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, request_type, requester_email, regulation, status,
+		       assigned_to, notes, due_date, completed_at, created_at, updated_at
+		FROM datagov_dsars WHERE %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?
+	`, whereSQL)
+	queryArgs := append(args, limit, filter.Offset)
+
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]model.DataSubjectRequest, 0)
+	for rows.Next() {
+		d, err := scanDSAR(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		result = append(result, *d)
+	}
+	return result, total, rows.Err()
 }
 
 // AI Models stubs
