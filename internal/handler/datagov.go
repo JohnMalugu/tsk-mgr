@@ -157,12 +157,81 @@ func (h *DataGovHandler) DeleteAsset(w http.ResponseWriter, r *http.Request, id 
 	writeDGJSON(w, http.StatusOK, map[string]string{"message": "data asset deleted"})
 }
 
-// Policies stubs
-func (h *DataGovHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) GetPolicyByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) DeletePolicy(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.DataPolicyFilter{
+		WorkspaceID: getDGWorkspaceID(r),
+		PolicyType:  q.Get("policy_type"),
+		Regulation:  q.Get("regulation"),
+		Status:      q.Get("status"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+
+	policies, total, err := h.svc.ListPolicies(r.Context(), filter)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]interface{}{
+		"policies": policies,
+		"total":    total,
+		"limit":    filter.Limit,
+		"offset":   filter.Offset,
+	})
+}
+
+func (h *DataGovHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDataPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getDGUser(r)
+	}
+	p, err := h.svc.CreatePolicy(r.Context(), getDGWorkspaceID(r), req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusCreated, p)
+}
+
+func (h *DataGovHandler) GetPolicyByID(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.svc.GetPolicyByID(r.Context(), id)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, p)
+}
+
+func (h *DataGovHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateDataPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	p, err := h.svc.UpdatePolicy(r.Context(), id, req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, p)
+}
+
+func (h *DataGovHandler) DeletePolicy(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePolicy(r.Context(), id); err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]string{"message": "data policy deleted"})
+}
 
 // DSAR stubs
 func (h *DataGovHandler) ListDSARs(w http.ResponseWriter, r *http.Request) {}
