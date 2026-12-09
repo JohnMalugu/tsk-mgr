@@ -303,12 +303,82 @@ func (h *DataGovHandler) DeleteDSAR(w http.ResponseWriter, r *http.Request, id s
 	writeDGJSON(w, http.StatusOK, map[string]string{"message": "DSAR deleted"})
 }
 
-// AI Models stubs
-func (h *DataGovHandler) ListAIModels(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) CreateAIModel(w http.ResponseWriter, r *http.Request) {}
-func (h *DataGovHandler) GetAIModelByID(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) UpdateAIModel(w http.ResponseWriter, r *http.Request, id string) {}
-func (h *DataGovHandler) DeleteAIModel(w http.ResponseWriter, r *http.Request, id string) {}
+func (h *DataGovHandler) ListAIModels(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+
+	filter := model.AIModelFilter{
+		WorkspaceID:     getDGWorkspaceID(r),
+		ModelType:       q.Get("model_type"),
+		RiskTier:        q.Get("risk_tier"),
+		BiasAuditStatus: q.Get("bias_audit_status"),
+		Status:          q.Get("status"),
+		Search:          q.Get("search"),
+		Limit:           limit,
+		Offset:          offset,
+	}
+
+	models, total, err := h.svc.ListAIModels(r.Context(), filter)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]interface{}{
+		"models": models,
+		"total":  total,
+		"limit":  filter.Limit,
+		"offset": filter.Offset,
+	})
+}
+
+func (h *DataGovHandler) CreateAIModel(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateAIModelRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.OwnerID == "" {
+		req.OwnerID = getDGUser(r)
+	}
+	m, err := h.svc.CreateAIModel(r.Context(), getDGWorkspaceID(r), req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusCreated, m)
+}
+
+func (h *DataGovHandler) GetAIModelByID(w http.ResponseWriter, r *http.Request, id string) {
+	m, err := h.svc.GetAIModelByID(r.Context(), id)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, m)
+}
+
+func (h *DataGovHandler) UpdateAIModel(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateAIModelRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDGError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	m, err := h.svc.UpdateAIModel(r.Context(), id, req)
+	if err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, m)
+}
+
+func (h *DataGovHandler) DeleteAIModel(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAIModel(r.Context(), id); err != nil {
+		handleDGError(w, err)
+		return
+	}
+	writeDGJSON(w, http.StatusOK, map[string]string{"message": "AI model deleted"})
+}
 
 // DQ Incidents & Analytics stubs
 func (h *DataGovHandler) ListDQIncidents(w http.ResponseWriter, r *http.Request) {}
