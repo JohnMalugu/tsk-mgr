@@ -299,3 +299,67 @@ type AIModelRecord struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
+
+// Data quality incident type constants
+const (
+	DQIncidentSchemaBreak      = "schema_break"
+	DQIncidentFreshnessMiss    = "freshness_miss"
+	DQIncidentCompletenessDrop = "completeness_drop"
+	DQIncidentPIIExposure      = "pii_exposure"
+	DQIncidentBiasDrift        = "bias_drift"
+)
+
+// Data quality incident severity constants
+const (
+	DQSeverityCritical = "critical"
+	DQSeverityHigh     = "high"
+	DQSeverityMedium   = "medium"
+	DQSeverityLow      = "low"
+)
+
+// Data quality incident status constants
+const (
+	DQStatusOpen          = "open"
+	DQStatusInvestigating = "investigating"
+	DQStatusResolved      = "resolved"
+)
+
+func IsValidDQIncidentType(it string) bool {
+	switch it {
+	case DQIncidentSchemaBreak, DQIncidentFreshnessMiss, DQIncidentCompletenessDrop,
+		DQIncidentPIIExposure, DQIncidentBiasDrift:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidDQSeverity(sev string) bool {
+	switch sev {
+	case DQSeverityCritical, DQSeverityHigh, DQSeverityMedium, DQSeverityLow:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidDQStatus(st string) bool {
+	return st == DQStatusOpen || st == DQStatusInvestigating || st == DQStatusResolved
+}
+
+// DataQualityIncident tracks data freshness, schema, completeness, PII leak, or AI bias incidents
+type DataQualityIncident struct {
+	ID           string     `json:"id"`
+	WorkspaceID  string     `json:"workspace_id"`
+	AssetID      string     `json:"asset_id"`
+	IncidentType string     `json:"incident_type"`
+	Severity     string     `json:"severity"`
+	Title        string     `json:"title"`
+	Description  string     `json:"description,omitempty"`
+	Status       string     `json:"status"`
+	ReportedBy   string     `json:"reported_by,omitempty"`
+	ResolvedBy   string     `json:"resolved_by,omitempty"`
+	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
