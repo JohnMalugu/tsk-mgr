@@ -211,3 +211,91 @@ type DataSubjectRequest struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
+
+// AI model type constants (EU AI Act / Enterprise AI Governance)
+const (
+	AIModelLLM              = "llm"
+	AIModelPredictiveML     = "predictive_ml"
+	AIModelRecommendation   = "recommendation"
+	AIModelComputerVision   = "computer_vision"
+	AIModelAnomalyDetection = "anomaly_detection"
+)
+
+// AI risk tier constants (EU AI Act classification)
+const (
+	AIRiskMinimal      = "minimal"
+	AIRiskLimited      = "limited"
+	AIRiskHighRisk     = "high_risk"
+	AIRiskUnacceptable = "unacceptable"
+)
+
+// AI bias & fairness audit status constants
+const (
+	AIBiasNotAudited = "not_audited"
+	AIBiasPassed     = "passed"
+	AIBiasFlagged    = "flagged"
+	AIBiasMitigated  = "mitigated"
+)
+
+// AI model deployment status constants
+const (
+	AIModelDevelopment = "development"
+	AIModelStaging     = "staging"
+	AIModelProduction  = "production"
+	AIModelSuspended   = "suspended"
+	AIModelRetired     = "retired"
+)
+
+func IsValidAIModelType(mt string) bool {
+	switch mt {
+	case AIModelLLM, AIModelPredictiveML, AIModelRecommendation, AIModelComputerVision, AIModelAnomalyDetection:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidAIRiskTier(rt string) bool {
+	switch rt {
+	case AIRiskMinimal, AIRiskLimited, AIRiskHighRisk, AIRiskUnacceptable:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidAIBiasStatus(bs string) bool {
+	switch bs {
+	case AIBiasNotAudited, AIBiasPassed, AIBiasFlagged, AIBiasMitigated:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidAIModelStatus(st string) bool {
+	switch st {
+	case AIModelDevelopment, AIModelStaging, AIModelProduction, AIModelSuspended, AIModelRetired:
+		return true
+	default:
+		return false
+	}
+}
+
+// AIModelRecord represents a governed enterprise AI/ML model registered for compliance & bias tracking
+type AIModelRecord struct {
+	ID              string     `json:"id"`
+	WorkspaceID     string     `json:"workspace_id"`
+	Code            string     `json:"code"`
+	Name            string     `json:"name"`
+	ModelType       string     `json:"model_type"`
+	Version         string     `json:"version"`
+	RiskTier        string     `json:"risk_tier"`
+	TrainingAssetID string     `json:"training_asset_id,omitempty"`
+	BiasAuditStatus string     `json:"bias_audit_status"`
+	OwnerID         string     `json:"owner_id,omitempty"`
+	Status          string     `json:"status"`
+	LastAuditedAt   *time.Time `json:"last_audited_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
