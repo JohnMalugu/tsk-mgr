@@ -159,3 +159,55 @@ type DataPolicy struct {
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
+
+// DSAR request type constants
+const (
+	DSARTypeAccess        = "access"
+	DSARTypeErasure       = "erasure"
+	DSARTypeRectification = "rectification"
+	DSARTypePortability   = "portability"
+	DSARTypeOptOut        = "opt_out"
+)
+
+// DSAR lifecycle status constants
+const (
+	DSARStatusReceived   = "received"
+	DSARStatusVerifying  = "verifying"
+	DSARStatusInProgress = "in_progress"
+	DSARStatusCompleted  = "completed"
+	DSARStatusRejected   = "rejected"
+)
+
+func IsValidDSARType(rt string) bool {
+	switch rt {
+	case DSARTypeAccess, DSARTypeErasure, DSARTypeRectification, DSARTypePortability, DSARTypeOptOut:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsValidDSARStatus(st string) bool {
+	switch st {
+	case DSARStatusReceived, DSARStatusVerifying, DSARStatusInProgress, DSARStatusCompleted, DSARStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// DataSubjectRequest represents a GDPR/CCPA Data Subject Access Request (DSAR)
+type DataSubjectRequest struct {
+	ID             string     `json:"id"`
+	WorkspaceID    string     `json:"workspace_id"`
+	RequestType    string     `json:"request_type"`
+	RequesterEmail string     `json:"requester_email"`
+	Regulation     string     `json:"regulation"`
+	Status         string     `json:"status"`
+	AssignedTo     string     `json:"assigned_to,omitempty"`
+	Notes          string     `json:"notes,omitempty"`
+	DueDate        time.Time  `json:"due_date"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
