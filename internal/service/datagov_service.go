@@ -80,32 +80,200 @@ func NewDataGovService(repo repository.DataGovRepository) DataGovService {
 	return &dataGovService{repo: repo}
 }
 
-// Assets & Policies stubs
 func (s *dataGovService) CreateAsset(ctx context.Context, workspaceID string, req model.CreateDataAssetRequest) (*model.DataAsset, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("DAT-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	at := req.AssetType
+	if at == "" {
+		at = model.DataAssetDatabaseTable
+	}
+	cls := req.Classification
+	if cls == "" {
+		cls = model.DataClassInternal
+	}
+	ret := req.RetentionDays
+	if ret == 0 {
+		ret = 365
+	}
+	st := req.Status
+	if st == "" {
+		st = model.DataAssetActive
+	}
+
+	now := time.Now().UTC()
+	a := &model.DataAsset{
+		ID:                "das_" + uuid.New().String(),
+		WorkspaceID:       req.WorkspaceID,
+		Code:              code,
+		Name:              strings.TrimSpace(req.Name),
+		Description:       strings.TrimSpace(req.Description),
+		AssetType:         at,
+		Classification:    cls,
+		StewardID:         strings.TrimSpace(req.StewardID),
+		RetentionDays:     ret,
+		EncryptionEnabled: req.EncryptionEnabled,
+		Status:            st,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	if err := s.repo.CreateAsset(ctx, a); err != nil {
+		return nil, err
+	}
+	return a, nil
 }
+
 func (s *dataGovService) GetAssetByID(ctx context.Context, id string) (*model.DataAsset, error) {
-	return nil, ErrDataAssetNotFound
+	return s.repo.GetAssetByID(ctx, id)
 }
+
 func (s *dataGovService) UpdateAsset(ctx context.Context, id string, req model.UpdateDataAssetRequest) (*model.DataAsset, error) {
-	return nil, ErrDataAssetNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	a, err := s.repo.GetAssetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		a.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		a.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.Classification != nil {
+		a.Classification = *req.Classification
+	}
+	if req.StewardID != nil {
+		a.StewardID = strings.TrimSpace(*req.StewardID)
+	}
+	if req.RetentionDays != nil {
+		a.RetentionDays = *req.RetentionDays
+	}
+	if req.EncryptionEnabled != nil {
+		a.EncryptionEnabled = *req.EncryptionEnabled
+	}
+	if req.Status != nil {
+		a.Status = *req.Status
+	}
+	a.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdateAsset(ctx, a); err != nil {
+		return nil, err
+	}
+	return a, nil
 }
-func (s *dataGovService) DeleteAsset(ctx context.Context, id string) error { return nil }
+
+func (s *dataGovService) DeleteAsset(ctx context.Context, id string) error {
+	return s.repo.DeleteAsset(ctx, id)
+}
+
 func (s *dataGovService) ListAssets(ctx context.Context, filter model.DataAssetFilter) ([]model.DataAsset, int, error) {
-	return nil, 0, nil
+	return s.repo.ListAssets(ctx, filter)
 }
+
 func (s *dataGovService) CreatePolicy(ctx context.Context, workspaceID string, req model.CreateDataPolicyRequest) (*model.DataPolicy, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		code = fmt.Sprintf("POL-%s", strings.ToUpper(uuid.New().String()[:8]))
+	}
+	pt := req.PolicyType
+	if pt == "" {
+		pt = model.DataPolicyRetention
+	}
+	reg := req.Regulation
+	if reg == "" {
+		reg = model.DataRegGDPR
+	}
+	enf := req.EnforcementMode
+	if enf == "" {
+		enf = model.PolicyEnforceAuditLog
+	}
+	st := req.Status
+	if st == "" {
+		st = model.DataPolicyActive
+	}
+
+	now := time.Now().UTC()
+	p := &model.DataPolicy{
+		ID:              "dpl_" + uuid.New().String(),
+		WorkspaceID:     req.WorkspaceID,
+		Code:            code,
+		Name:            strings.TrimSpace(req.Name),
+		Description:     strings.TrimSpace(req.Description),
+		PolicyType:      pt,
+		Regulation:      reg,
+		RetentionDays:   req.RetentionDays,
+		EnforcementMode: enf,
+		OwnerID:         strings.TrimSpace(req.OwnerID),
+		Status:          st,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := s.repo.CreatePolicy(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
+
 func (s *dataGovService) GetPolicyByID(ctx context.Context, id string) (*model.DataPolicy, error) {
-	return nil, ErrDataPolicyNotFound
+	return s.repo.GetPolicyByID(ctx, id)
 }
+
 func (s *dataGovService) UpdatePolicy(ctx context.Context, id string, req model.UpdateDataPolicyRequest) (*model.DataPolicy, error) {
-	return nil, ErrDataPolicyNotFound
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetPolicyByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		p.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		p.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.RetentionDays != nil {
+		p.RetentionDays = *req.RetentionDays
+	}
+	if req.EnforcementMode != nil {
+		p.EnforcementMode = *req.EnforcementMode
+	}
+	if req.Status != nil {
+		p.Status = *req.Status
+	}
+	p.UpdatedAt = time.Now().UTC()
+
+	if err := s.repo.UpdatePolicy(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
-func (s *dataGovService) DeletePolicy(ctx context.Context, id string) error { return nil }
+
+func (s *dataGovService) DeletePolicy(ctx context.Context, id string) error {
+	return s.repo.DeletePolicy(ctx, id)
+}
+
 func (s *dataGovService) ListPolicies(ctx context.Context, filter model.DataPolicyFilter) ([]model.DataPolicy, int, error) {
-	return nil, 0, nil
+	return s.repo.ListPolicies(ctx, filter)
 }
 
 // DSAR & AI Models stubs
