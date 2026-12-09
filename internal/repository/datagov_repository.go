@@ -12,12 +12,6 @@ import (
 )
 
 var (
-	_ = fmt.Sprintf
-	_ = math.Round
-	_ = strings.Join
-)
-
-var (
 	ErrDataAssetNotFound      = errors.New("data asset not found")
 	ErrDataAssetCodeConflict  = errors.New("data asset with this code already exists")
 	ErrDataPolicyNotFound     = errors.New("data policy not found")
@@ -769,7 +763,84 @@ func (r *dataGovRepository) ListDQIncidents(ctx context.Context, filter model.DQ
 	return result, total, rows.Err()
 }
 
-// Analytics stub
 func (r *dataGovRepository) GetDataGovAnalytics(ctx context.Context, workspaceID string) (*model.DataGovAnalytics, error) {
-	return &model.DataGovAnalytics{}, nil
+	stats := &model.DataGovAnalytics{
+		ClassificationDistribution: make(map[string]int),
+		AIRiskDistribution:         make(map[string]int),
+	}
+
+	// Data Assets
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_assets WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalAssets)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_assets WHERE workspace_id = ? AND classification IN (?, ?)`, workspaceID, model.DataClassRestrictedPII, model.DataClassRegulatedPHI).Scan(&stats.SensitivePIIAssets)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_assets WHERE workspace_id = ? AND encryption_enabled = 1`, workspaceID).Scan(&stats.EncryptedAssets)
+
+	if stats.TotalAssets > 0 {
+		stats.EncryptionCoveragePct = math.Round((float64(stats.EncryptedAssets)/float64(stats.TotalAssets))*10000) / 100
+	}
+
+	classRows, err := r.db.QueryContext(ctx, `SELECT classification, COUNT(*) FROM datagov_assets WHERE workspace_id = ? GROUP BY classification`, workspaceID)
+	if err == nil {
+		defer classRows.Close()
+		for classRows.Next() {
+			var cls string
+			var cnt int
+			if scanErr := classRows.Scan(&cls, &cnt); scanErr == nil {
+				stats.ClassificationDistribution[cls] = cnt
+			}
+		}
+	}
+
+	// Policies
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_policies WHERE workspace_id = ? AND status = ?`, workspaceID, model.DataPolicyActive).Scan(&stats.ActivePolicies)
+
+	// DSARs
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_dsars WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalDSARs)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_dsars WHERE workspace_id = ? AND status IN (?, ?, ?)`, workspaceID, model.DSARStatusReceived, model.DSARStatusVerifying, model.DSARStatusInProgress).Scan(&stats.OpenDSARs)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_dsars WHERE workspace_id = ? AND status = ?`, workspaceID, model.DSARStatusCompleted).Scan(&stats.CompletedDSARs)
+
+	// AI Models
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_ai_models WHERE workspace_id = ?`, workspaceID).Scan(&stats.TotalAIModels)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_ai_models WHERE workspace_id = ? AND risk_tier IN (?, ?)`, workspaceID, model.AIRiskHighRisk, model.AIRiskUnacceptable).Scan(&stats.HighRiskAIModels)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_ai_models WHERE workspace_id = ? AND bias_audit_status IN (?, ?)`, workspaceID, model.AIBiasPassed, model.AIBiasMitigated).Scan(&stats.AuditedAIModels)
+
+	riskRows, err := r.db.QueryContext(ctx, `SELECT risk_tier, COUNT(*) FROM datagov_ai_models WHERE workspace_id = ? GROUP BY risk_tier`, workspaceID)
+	if err == nil {
+		defer riskRows.Close()
+		for riskRows.Next() {
+			var rt string
+			var cnt int
+			if scanErr := riskRows.Scan(&rt, &cnt); scanErr == nil {
+				stats.AIRiskDistribution[rt] = cnt
+			}
+		}
+	}
+
+	// DQ Incidents
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_incidents WHERE workspace_id = ? AND status IN (?, ?)`, workspaceID, model.DQStatusOpen, model.DQStatusInvestigating).Scan(&stats.OpenDQIncidents)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM datagov_incidents WHERE workspace_id = ? AND status = ?`, workspaceID, model.DQStatusResolved).Scan(&stats.ResolvedDQIncidents)
+
+	// Composite Data & AI Governance Health Index (0-100)
+	encPart := 100.0
+	if stats.TotalAssets > 0 {
+		encPart = stats.EncryptionCoveragePct
+	}
+	aiPart := 100.0
+	if stats.TotalAIModels > 0 {
+		aiPart = (float64(stats.AuditedAIModels) / float64(stats.TotalAIModels)) * 100.0
+	}
+	dsarPart := 100.0
+	if stats.TotalDSARs > 0 {
+		dsarPart = (float64(stats.CompletedDSARs) / float64(stats.TotalDSARs)) * 100.0
+	}
+
+	health := 0.45*encPart + 0.30*aiPart + 0.25*dsarPart - float64(stats.OpenDQIncidents)*5.0
+	if health < 0 {
+		health = 0
+	}
+	if health > 100 {
+		health = 100
+	}
+	stats.DataGovHealthIndex = math.Round(health*100) / 100
+
+	return stats, nil
 }
