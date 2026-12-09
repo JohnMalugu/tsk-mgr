@@ -6,11 +6,6 @@ import (
 	"time"
 )
 
-var (
-	_ = errors.New
-	_ = strings.TrimSpace
-)
-
 // Data asset type constants (Enterprise Data Governance & Privacy)
 const (
 	DataAssetDatabaseTable = "database_table"
@@ -362,4 +357,228 @@ type DataQualityIncident struct {
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// Request DTOs & Validation Rules
+
+type CreateDataAssetRequest struct {
+	WorkspaceID       string `json:"workspace_id"`
+	Code              string `json:"code"`
+	Name              string `json:"name"`
+	Description       string `json:"description,omitempty"`
+	AssetType         string `json:"asset_type"`
+	Classification    string `json:"classification"`
+	StewardID         string `json:"steward_id,omitempty"`
+	RetentionDays     int    `json:"retention_days"`
+	EncryptionEnabled bool   `json:"encryption_enabled"`
+	Status            string `json:"status"`
+}
+
+func (r *CreateDataAssetRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.AssetType != "" && !IsValidDataAssetType(r.AssetType) {
+		return errors.New("invalid asset_type")
+	}
+	if r.Classification != "" && !IsValidDataClassification(r.Classification) {
+		return errors.New("invalid classification")
+	}
+	if r.Status != "" && !IsValidDataAssetStatus(r.Status) {
+		return errors.New("invalid status")
+	}
+	if r.RetentionDays < 0 {
+		return errors.New("retention_days cannot be negative")
+	}
+	return nil
+}
+
+type UpdateDataAssetRequest struct {
+	Name              *string `json:"name,omitempty"`
+	Description       *string `json:"description,omitempty"`
+	Classification    *string `json:"classification,omitempty"`
+	StewardID         *string `json:"steward_id,omitempty"`
+	RetentionDays     *int    `json:"retention_days,omitempty"`
+	EncryptionEnabled *bool   `json:"encryption_enabled,omitempty"`
+	Status            *string `json:"status,omitempty"`
+}
+
+func (r *UpdateDataAssetRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.Classification != nil && !IsValidDataClassification(*r.Classification) {
+		return errors.New("invalid classification")
+	}
+	if r.Status != nil && !IsValidDataAssetStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	if r.RetentionDays != nil && *r.RetentionDays < 0 {
+		return errors.New("retention_days cannot be negative")
+	}
+	return nil
+}
+
+type CreateDataPolicyRequest struct {
+	WorkspaceID     string `json:"workspace_id"`
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	Description     string `json:"description,omitempty"`
+	PolicyType      string `json:"policy_type"`
+	Regulation      string `json:"regulation"`
+	RetentionDays   int    `json:"retention_days"`
+	EnforcementMode string `json:"enforcement_mode"`
+	OwnerID         string `json:"owner_id,omitempty"`
+	Status          string `json:"status"`
+}
+
+func (r *CreateDataPolicyRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.PolicyType != "" && !IsValidDataPolicyType(r.PolicyType) {
+		return errors.New("invalid policy_type")
+	}
+	if r.Regulation != "" && !IsValidDataRegulation(r.Regulation) {
+		return errors.New("invalid regulation")
+	}
+	if r.EnforcementMode != "" && !IsValidPolicyEnforcement(r.EnforcementMode) {
+		return errors.New("invalid enforcement_mode")
+	}
+	if r.Status != "" && !IsValidDataPolicyStatus(r.Status) {
+		return errors.New("invalid status")
+	}
+	if r.RetentionDays < 0 {
+		return errors.New("retention_days cannot be negative")
+	}
+	return nil
+}
+
+type UpdateDataPolicyRequest struct {
+	Name            *string `json:"name,omitempty"`
+	Description     *string `json:"description,omitempty"`
+	RetentionDays   *int    `json:"retention_days,omitempty"`
+	EnforcementMode *string `json:"enforcement_mode,omitempty"`
+	Status          *string `json:"status,omitempty"`
+}
+
+func (r *UpdateDataPolicyRequest) Validate() error {
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		return errors.New("name cannot be empty")
+	}
+	if r.EnforcementMode != nil && !IsValidPolicyEnforcement(*r.EnforcementMode) {
+		return errors.New("invalid enforcement_mode")
+	}
+	if r.Status != nil && !IsValidDataPolicyStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	if r.RetentionDays != nil && *r.RetentionDays < 0 {
+		return errors.New("retention_days cannot be negative")
+	}
+	return nil
+}
+
+type CreateDSARRequest struct {
+	WorkspaceID    string     `json:"workspace_id"`
+	RequestType    string     `json:"request_type"`
+	RequesterEmail string     `json:"requester_email"`
+	Regulation     string     `json:"regulation"`
+	AssignedTo     string     `json:"assigned_to,omitempty"`
+	Notes          string     `json:"notes,omitempty"`
+	DueDate        *time.Time `json:"due_date,omitempty"`
+}
+
+func (r *CreateDSARRequest) Validate() error {
+	if strings.TrimSpace(r.RequesterEmail) == "" {
+		return errors.New("requester_email is required")
+	}
+	if r.RequestType != "" && !IsValidDSARType(r.RequestType) {
+		return errors.New("invalid request_type")
+	}
+	if r.Regulation != "" && !IsValidDataRegulation(r.Regulation) {
+		return errors.New("invalid regulation")
+	}
+	return nil
+}
+
+type CreateAIModelRequest struct {
+	WorkspaceID     string `json:"workspace_id"`
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	ModelType       string `json:"model_type"`
+	Version         string `json:"version"`
+	RiskTier        string `json:"risk_tier"`
+	TrainingAssetID string `json:"training_asset_id,omitempty"`
+	BiasAuditStatus string `json:"bias_audit_status"`
+	OwnerID         string `json:"owner_id,omitempty"`
+	Status          string `json:"status"`
+}
+
+func (r *CreateAIModelRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("name is required")
+	}
+	if r.ModelType != "" && !IsValidAIModelType(r.ModelType) {
+		return errors.New("invalid model_type")
+	}
+	if r.RiskTier != "" && !IsValidAIRiskTier(r.RiskTier) {
+		return errors.New("invalid risk_tier")
+	}
+	if r.BiasAuditStatus != "" && !IsValidAIBiasStatus(r.BiasAuditStatus) {
+		return errors.New("invalid bias_audit_status")
+	}
+	if r.Status != "" && !IsValidAIModelStatus(r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+type UpdateAIModelRequest struct {
+	Version         *string `json:"version,omitempty"`
+	RiskTier        *string `json:"risk_tier,omitempty"`
+	BiasAuditStatus *string `json:"bias_audit_status,omitempty"`
+	Status          *string `json:"status,omitempty"`
+}
+
+func (r *UpdateAIModelRequest) Validate() error {
+	if r.RiskTier != nil && !IsValidAIRiskTier(*r.RiskTier) {
+		return errors.New("invalid risk_tier")
+	}
+	if r.BiasAuditStatus != nil && !IsValidAIBiasStatus(*r.BiasAuditStatus) {
+		return errors.New("invalid bias_audit_status")
+	}
+	if r.Status != nil && !IsValidAIModelStatus(*r.Status) {
+		return errors.New("invalid status")
+	}
+	return nil
+}
+
+type CreateDQIncidentRequest struct {
+	WorkspaceID  string `json:"workspace_id"`
+	AssetID      string `json:"asset_id"`
+	IncidentType string `json:"incident_type"`
+	Severity     string `json:"severity"`
+	Title        string `json:"title"`
+	Description  string `json:"description,omitempty"`
+	ReportedBy   string `json:"reported_by,omitempty"`
+}
+
+func (r *CreateDQIncidentRequest) Validate() error {
+	if strings.TrimSpace(r.AssetID) == "" {
+		return errors.New("asset_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("title is required")
+	}
+	if r.IncidentType != "" && !IsValidDQIncidentType(r.IncidentType) {
+		return errors.New("invalid incident_type")
+	}
+	if r.Severity != "" && !IsValidDQSeverity(r.Severity) {
+		return errors.New("invalid severity")
+	}
+	return nil
+}
+
+type ResolveDQIncidentRequest struct {
+	ResolvedBy string `json:"resolved_by,omitempty"`
 }
