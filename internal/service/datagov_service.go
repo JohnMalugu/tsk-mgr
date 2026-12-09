@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	_ = uuid.New
-	_ = fmt.Sprintf
-	_ = strings.TrimSpace
-	_ = time.Now
-)
-
-var (
 	ErrDataAssetNotFound      = repository.ErrDataAssetNotFound
 	ErrDataAssetCodeConflict  = repository.ErrDataAssetCodeConflict
 	ErrDataPolicyNotFound     = repository.ErrDataPolicyNotFound
@@ -458,20 +451,75 @@ func (s *dataGovService) ListAIModels(ctx context.Context, filter model.AIModelF
 	return s.repo.ListAIModels(ctx, filter)
 }
 
-// DQ Incidents & Analytics stubs
 func (s *dataGovService) CreateDQIncident(ctx context.Context, workspaceID string, req model.CreateDQIncidentRequest) (*model.DataQualityIncident, error) {
-	return nil, nil
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = workspaceID
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetAssetByID(ctx, req.AssetID); err != nil {
+		return nil, err
+	}
+
+	it := req.IncidentType
+	if it == "" {
+		it = model.DQIncidentSchemaBreak
+	}
+	sev := req.Severity
+	if sev == "" {
+		sev = model.DQSeverityMedium
+	}
+
+	now := time.Now().UTC()
+	inc := &model.DataQualityIncident{
+		ID:           "dqi_" + uuid.New().String(),
+		WorkspaceID:  req.WorkspaceID,
+		AssetID:      req.AssetID,
+		IncidentType: it,
+		Severity:     sev,
+		Title:        strings.TrimSpace(req.Title),
+		Description:  strings.TrimSpace(req.Description),
+		Status:       model.DQStatusOpen,
+		ReportedBy:   strings.TrimSpace(req.ReportedBy),
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.repo.CreateDQIncident(ctx, inc); err != nil {
+		return nil, err
+	}
+	return inc, nil
 }
+
 func (s *dataGovService) GetDQIncidentByID(ctx context.Context, id string) (*model.DataQualityIncident, error) {
-	return nil, ErrDQIncidentNotFound
+	return s.repo.GetDQIncidentByID(ctx, id)
 }
+
 func (s *dataGovService) ResolveDQIncident(ctx context.Context, id string, req model.ResolveDQIncidentRequest) (*model.DataQualityIncident, error) {
-	return nil, ErrDQIncidentNotFound
+	inc, err := s.repo.GetDQIncidentByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	inc.Status = model.DQStatusResolved
+	inc.ResolvedBy = strings.TrimSpace(req.ResolvedBy)
+	inc.ResolvedAt = &now
+	inc.UpdatedAt = now
+	if err := s.repo.UpdateDQIncident(ctx, inc); err != nil {
+		return nil, err
+	}
+	return inc, nil
 }
-func (s *dataGovService) DeleteDQIncident(ctx context.Context, id string) error { return nil }
+
+func (s *dataGovService) DeleteDQIncident(ctx context.Context, id string) error {
+	return s.repo.DeleteDQIncident(ctx, id)
+}
+
 func (s *dataGovService) ListDQIncidents(ctx context.Context, filter model.DQIncidentFilter) ([]model.DataQualityIncident, int, error) {
-	return nil, 0, nil
+	return s.repo.ListDQIncidents(ctx, filter)
 }
+
 func (s *dataGovService) GetDataGovAnalytics(ctx context.Context, workspaceID string) (*model.DataGovAnalytics, error) {
-	return &model.DataGovAnalytics{}, nil
+	return s.repo.GetDataGovAnalytics(ctx, workspaceID)
 }
