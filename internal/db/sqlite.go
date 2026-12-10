@@ -4703,6 +4703,98 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	featureFlagsQuery := `
+	CREATE TABLE IF NOT EXISTS feature_flags (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		flag_key TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		flag_type TEXT NOT NULL DEFAULT 'boolean',
+		default_value TEXT NOT NULL DEFAULT 'false',
+		enabled INTEGER NOT NULL DEFAULT 0,
+		environment TEXT NOT NULL DEFAULT 'prod',
+		rollout_percentage REAL NOT NULL DEFAULT 0,
+		owner TEXT,
+		tags TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, flag_key, environment)
+	);`
+
+	_, err = db.Exec(featureFlagsQuery)
+	if err != nil {
+		return err
+	}
+
+	featureFlagRulesQuery := `
+	CREATE TABLE IF NOT EXISTS feature_flag_rules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		flag_id TEXT NOT NULL,
+		priority INTEGER NOT NULL DEFAULT 1,
+		attribute TEXT NOT NULL,
+		operator TEXT NOT NULL DEFAULT 'eq',
+		target_values TEXT NOT NULL,
+		serve_value TEXT NOT NULL,
+		rollout_percentage REAL NOT NULL DEFAULT 100,
+		enabled INTEGER NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (flag_id) REFERENCES feature_flags(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(featureFlagRulesQuery)
+	if err != nil {
+		return err
+	}
+
+	featureFlagEvaluationsQuery := `
+	CREATE TABLE IF NOT EXISTS feature_flag_evaluations (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		flag_id TEXT NOT NULL,
+		subject_key TEXT NOT NULL,
+		environment TEXT NOT NULL DEFAULT 'prod',
+		served_value TEXT NOT NULL,
+		matched_rule_id TEXT,
+		reason TEXT NOT NULL DEFAULT 'default',
+		evaluated_at DATETIME NOT NULL,
+		FOREIGN KEY (flag_id) REFERENCES feature_flags(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(featureFlagEvaluationsQuery)
+	if err != nil {
+		return err
+	}
+
+	featureFlagExperimentsQuery := `
+	CREATE TABLE IF NOT EXISTS feature_flag_experiments (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		flag_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		hypothesis TEXT,
+		control_variant TEXT NOT NULL DEFAULT 'control',
+		treatment_variant TEXT NOT NULL DEFAULT 'treatment',
+		metric_name TEXT NOT NULL,
+		sample_size INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'draft',
+		winning_variant TEXT,
+		confidence_level REAL NOT NULL DEFAULT 0,
+		started_at DATETIME,
+		concluded_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (flag_id) REFERENCES feature_flags(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(featureFlagExperimentsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -5177,6 +5269,13 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_dg_models_ws_risk ON datagov_ai_models(workspace_id, risk_tier);
 	CREATE INDEX IF NOT EXISTS idx_dg_inc_asset ON datagov_incidents(asset_id);
 	CREATE INDEX IF NOT EXISTS idx_dg_inc_ws_status ON datagov_incidents(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ff_flags_ws_key ON feature_flags(workspace_id, flag_key);
+	CREATE INDEX IF NOT EXISTS idx_ff_flags_ws_env ON feature_flags(workspace_id, environment);
+	CREATE INDEX IF NOT EXISTS idx_ff_rules_flag_prio ON feature_flag_rules(flag_id, priority);
+	CREATE INDEX IF NOT EXISTS idx_ff_evals_flag_time ON feature_flag_evaluations(flag_id, evaluated_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_ff_evals_ws_subj ON feature_flag_evaluations(workspace_id, subject_key);
+	CREATE INDEX IF NOT EXISTS idx_ff_exp_flag_status ON feature_flag_experiments(flag_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ff_exp_ws_status ON feature_flag_experiments(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
