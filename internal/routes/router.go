@@ -490,6 +490,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Feature Flagging, Progressive Delivery & Experimentation
+	if strings.HasPrefix(r.URL.Path, "/v2/featureflags") {
+		if handler.GlobalFeatureFlagHandler == nil {
+			http.Error(w, "FeatureFlag handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalFeatureFlagHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
