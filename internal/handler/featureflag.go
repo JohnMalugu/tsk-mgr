@@ -188,3 +188,243 @@ func (h *FeatureFlagHandler) HandleDeleteRule(w http.ResponseWriter, r *http.Req
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleEvaluateFlag handles POST /v2/featureflags/flags/{id}/evaluate
+func (h *FeatureFlagHandler) HandleEvaluateFlag(w http.ResponseWriter, r *http.Request, flagID string) {
+	var req model.EvaluateFlagRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeFFError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	eval, err := h.svc.EvaluateFlag(flagID, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeFFError(w, status, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, eval)
+}
+
+// HandleListEvaluations handles GET /v2/featureflags/evaluations
+func (h *FeatureFlagHandler) HandleListEvaluations(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseFFPagination(r)
+	filter := model.FlagEvaluationFilter{
+		WorkspaceID: getFFWorkspaceID(r),
+		FlagID:      r.URL.Query().Get("flag_id"),
+		SubjectKey:  r.URL.Query().Get("subject_key"),
+		Reason:      r.URL.Query().Get("reason"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	evals, total, err := h.svc.ListEvaluations(filter)
+	if err != nil {
+		writeFFError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, map[string]any{
+		"evaluations": evals,
+		"total":       total,
+		"limit":       limit,
+		"offset":      offset,
+	})
+}
+
+// HandleCreateExperiment handles POST /v2/featureflags/experiments
+func (h *FeatureFlagHandler) HandleCreateExperiment(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateFlagExperimentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeFFError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getFFWorkspaceID(r)
+	}
+	exp, err := h.svc.CreateExperiment(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeFFError(w, status, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusCreated, exp)
+}
+
+// HandleListExperiments handles GET /v2/featureflags/experiments
+func (h *FeatureFlagHandler) HandleListExperiments(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseFFPagination(r)
+	filter := model.FlagExperimentFilter{
+		WorkspaceID: getFFWorkspaceID(r),
+		FlagID:      r.URL.Query().Get("flag_id"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	exps, total, err := h.svc.ListExperiments(filter)
+	if err != nil {
+		writeFFError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, map[string]any{
+		"experiments": exps,
+		"total":       total,
+		"limit":       limit,
+		"offset":      offset,
+	})
+}
+
+// HandleGetExperiment handles GET /v2/featureflags/experiments/{id}
+func (h *FeatureFlagHandler) HandleGetExperiment(w http.ResponseWriter, r *http.Request, id string) {
+	exp, err := h.svc.GetExperiment(id)
+	if err != nil {
+		writeFFError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, exp)
+}
+
+// HandleStartExperiment handles POST /v2/featureflags/experiments/{id}/start
+func (h *FeatureFlagHandler) HandleStartExperiment(w http.ResponseWriter, r *http.Request, id string) {
+	exp, err := h.svc.StartExperiment(id)
+	if err != nil {
+		writeFFError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, exp)
+}
+
+// HandleConcludeExperiment handles POST /v2/featureflags/experiments/{id}/conclude
+func (h *FeatureFlagHandler) HandleConcludeExperiment(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.ConcludeExperimentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeFFError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	exp, err := h.svc.ConcludeExperiment(id, req)
+	if err != nil {
+		writeFFError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, exp)
+}
+
+// HandleDeleteExperiment handles DELETE /v2/featureflags/experiments/{id}
+func (h *FeatureFlagHandler) HandleDeleteExperiment(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteExperiment(id); err != nil {
+		writeFFError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// HandleGetAnalytics handles GET /v2/featureflags/analytics
+func (h *FeatureFlagHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getFFWorkspaceID(r))
+	if err != nil {
+		writeFFError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeFFJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/featureflags/* routes
+func (h *FeatureFlagHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/featureflags")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/evaluations" && r.Method == http.MethodGet:
+		h.HandleListEvaluations(w, r)
+		return
+
+	case path == "/flags":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListFlags(w, r)
+		case http.MethodPost:
+			h.HandleCreateFlag(w, r)
+		default:
+			writeFFError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/flags/"):
+		rest := strings.TrimPrefix(path, "/flags/")
+		if strings.HasSuffix(rest, "/rules") {
+			flagID := strings.TrimSuffix(rest, "/rules")
+			switch r.Method {
+			case http.MethodGet:
+				h.HandleListRules(w, r, flagID)
+			case http.MethodPost:
+				h.HandleCreateRule(w, r, flagID)
+			default:
+				writeFFError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if strings.HasSuffix(rest, "/evaluate") && r.Method == http.MethodPost {
+			flagID := strings.TrimSuffix(rest, "/evaluate")
+			h.HandleEvaluateFlag(w, r, flagID)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetFlag(w, r, rest)
+		case http.MethodPut:
+			h.HandleUpdateFlag(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteFlag(w, r, rest)
+		default:
+			writeFFError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/rules/") && r.Method == http.MethodDelete:
+		ruleID := strings.TrimPrefix(path, "/rules/")
+		h.HandleDeleteRule(w, r, ruleID)
+		return
+
+	case path == "/experiments":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListExperiments(w, r)
+		case http.MethodPost:
+			h.HandleCreateExperiment(w, r)
+		default:
+			writeFFError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/experiments/"):
+		rest := strings.TrimPrefix(path, "/experiments/")
+		if strings.HasSuffix(rest, "/start") && r.Method == http.MethodPost {
+			expID := strings.TrimSuffix(rest, "/start")
+			h.HandleStartExperiment(w, r, expID)
+			return
+		}
+		if strings.HasSuffix(rest, "/conclude") && r.Method == http.MethodPost {
+			expID := strings.TrimSuffix(rest, "/conclude")
+			h.HandleConcludeExperiment(w, r, expID)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetExperiment(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteExperiment(w, r, rest)
+		default:
+			writeFFError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	writeFFError(w, http.StatusNotFound, "feature flags route not found")
+}
