@@ -275,6 +275,10 @@ func main() {
 	dataGovSvc := service.NewDataGovService(dataGovRepo)
 	handler.InitDataGovHandler(dataGovSvc)
 
+	featureFlagRepo := repository.NewFeatureFlagRepository(sqliteDB)
+	featureFlagSvc := service.NewFeatureFlagService(featureFlagRepo)
+	handler.InitFeatureFlagHandler(featureFlagSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
