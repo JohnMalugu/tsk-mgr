@@ -617,6 +617,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/datagov/incidents` to list or log data quality & privacy incidents (`schema_break`, `freshness_miss`, `completeness_drop`, `pii_exposure`, `bias_drift`)
 - `GET|DELETE /v2/datagov/incidents/{id}` and `POST /v2/datagov/incidents/{id}/resolve` to inspect, remove, or resolve a data quality incident
 - `GET /v2/datagov/analytics?workspace_id={id}` for executive Data Governance, Privacy & AI Compliance posture reporting, encryption coverage (%), active policies, DSAR completion, high-risk/audited AI models, open DQ incidents, classification/risk distributions, and composite DataGov Health Index (0–100)
+- `GET|POST /v2/featureflags/flags` to list managed feature flags (`workspace_id`, `environment`, `status`, `enabled`, `search`, `limit`, `offset`) or create progressive delivery flags (`boolean`, `string`, `number`, `json`) with rollout percentages
+- `GET|PUT|DELETE /v2/featureflags/flags/{id}` to inspect, toggle/adjust rollout or lifecycle status (`active`, `stale`, `archived`), or remove a feature flag
+- `GET|POST /v2/featureflags/flags/{id}/rules` and `DELETE /v2/featureflags/rules/{id}` to manage prioritized audience targeting rules (`eq`, `neq`, `in`, `contains`, `gt`, `lt`) with per-rule rollout percentages
+- `POST /v2/featureflags/flags/{id}/evaluate` and `GET /v2/featureflags/evaluations` to run deterministic FNV-1a bucket flag evaluations for a subject with full audit logging
+- `GET|POST /v2/featureflags/experiments`, `GET|DELETE /v2/featureflags/experiments/{id}`, `POST /v2/featureflags/experiments/{id}/start`, and `POST /v2/featureflags/experiments/{id}/conclude` to manage A/B experiment lifecycles (`draft`, `running`, `concluded`, `aborted`) with confidence level and winning variant tracking
+- `GET /v2/featureflags/analytics?workspace_id={id}` for executive Feature Flagging & Experimentation posture reporting, enabled/stale/archived flag counts, active targeting rules, evaluation volume, running/concluded experiments, environment breakdown, and composite Flag Hygiene Score (0–100)
 
 ## Current limitations
 
