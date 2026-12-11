@@ -4795,6 +4795,70 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	apigwRoutesQuery := `
+	CREATE TABLE IF NOT EXISTS apigw_routes (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		path_pattern TEXT NOT NULL,
+		upstream_url TEXT NOT NULL,
+		methods TEXT NOT NULL DEFAULT 'GET,POST',
+		auth_mode TEXT NOT NULL DEFAULT 'api_key',
+		rate_limit_rpm INTEGER NOT NULL DEFAULT 600,
+		timeout_ms INTEGER NOT NULL DEFAULT 5000,
+		circuit_breaker_enabled INTEGER NOT NULL DEFAULT 1,
+		status TEXT NOT NULL DEFAULT 'active',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, path_pattern)
+	);`
+
+	_, err = db.Exec(apigwRoutesQuery)
+	if err != nil {
+		return err
+	}
+
+	apigwAPIKeysQuery := `
+	CREATE TABLE IF NOT EXISTS apigw_api_keys (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		key_prefix TEXT NOT NULL,
+		key_hash TEXT NOT NULL UNIQUE,
+		owner TEXT,
+		scopes TEXT,
+		rate_limit_rpm INTEGER NOT NULL DEFAULT 600,
+		status TEXT NOT NULL DEFAULT 'active',
+		expires_at DATETIME,
+		last_used_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(apigwAPIKeysQuery)
+	if err != nil {
+		return err
+	}
+
+	apigwTrafficEventsQuery := `
+	CREATE TABLE IF NOT EXISTS apigw_traffic_events (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		route_id TEXT NOT NULL,
+		api_key_id TEXT,
+		status_code INTEGER NOT NULL,
+		latency_ms REAL NOT NULL DEFAULT 0,
+		throttled INTEGER NOT NULL DEFAULT 0,
+		client_ip TEXT,
+		recorded_at DATETIME NOT NULL,
+		FOREIGN KEY (route_id) REFERENCES apigw_routes(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(apigwTrafficEventsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -5276,6 +5340,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_ff_evals_ws_subj ON feature_flag_evaluations(workspace_id, subject_key);
 	CREATE INDEX IF NOT EXISTS idx_ff_exp_flag_status ON feature_flag_experiments(flag_id, status);
 	CREATE INDEX IF NOT EXISTS idx_ff_exp_ws_status ON feature_flag_experiments(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_apigw_routes_ws_status ON apigw_routes(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_apigw_keys_ws_status ON apigw_api_keys(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_apigw_keys_hash ON apigw_api_keys(key_hash);
+	CREATE INDEX IF NOT EXISTS idx_apigw_traffic_route_time ON apigw_traffic_events(route_id, recorded_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_apigw_traffic_ws_time ON apigw_traffic_events(workspace_id, recorded_at DESC);
 	`
 
 	_, err = db.Exec(indexQuery)
