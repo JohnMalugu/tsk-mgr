@@ -623,6 +623,10 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `POST /v2/featureflags/flags/{id}/evaluate` and `GET /v2/featureflags/evaluations` to run deterministic FNV-1a bucket flag evaluations for a subject with full audit logging
 - `GET|POST /v2/featureflags/experiments`, `GET|DELETE /v2/featureflags/experiments/{id}`, `POST /v2/featureflags/experiments/{id}/start`, and `POST /v2/featureflags/experiments/{id}/conclude` to manage A/B experiment lifecycles (`draft`, `running`, `concluded`, `aborted`) with confidence level and winning variant tracking
 - `GET /v2/featureflags/analytics?workspace_id={id}` for executive Feature Flagging & Experimentation posture reporting, enabled/stale/archived flag counts, active targeting rules, evaluation volume, running/concluded experiments, environment breakdown, and composite Flag Hygiene Score (0–100)
+- `GET|POST /v2/apigateway/routes` and `GET|PUT|DELETE /v2/apigateway/routes/{id}` to register, update, or remove managed API gateway routes with auth mode (`api_key`, `jwt`, `mtls`, `public`), rate limits (RPM), timeouts, and circuit breakers
+- `GET|POST /v2/apigateway/keys`, `GET|DELETE /v2/apigateway/keys/{id}`, and `POST /v2/apigateway/keys/{id}/revoke` to issue SHA-256-hashed consumer API keys (returning raw secrets once on creation), track `last_used_at`, and revoke credentials
+- `GET|POST /v2/apigateway/traffic` to ingest and query gateway request telemetry (`status_code`, `latency_ms`, `throttled`, `client_ip`)
+- `GET /v2/apigateway/analytics?workspace_id={id}` for executive API Gateway posture reporting, active routes/keys, throttled and 5xx error rates, average latency, auth mode breakdown, and composite Gateway Reliability Score (0–100)
 
 ## Current limitations
 
