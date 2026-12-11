@@ -279,6 +279,10 @@ func main() {
 	featureFlagSvc := service.NewFeatureFlagService(featureFlagRepo)
 	handler.InitFeatureFlagHandler(featureFlagSvc)
 
+	apiGwRepo := repository.NewAPIGatewayRepository(sqliteDB)
+	apiGwSvc := service.NewAPIGatewayService(apiGwRepo)
+	handler.InitAPIGatewayHandler(apiGwSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

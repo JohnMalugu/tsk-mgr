@@ -500,6 +500,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise API Gateway, Rate Limiting & API Key Lifecycle
+	if strings.HasPrefix(r.URL.Path, "/v2/apigateway") {
+		if handler.GlobalAPIGatewayHandler == nil {
+			http.Error(w, "APIGateway handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalAPIGatewayHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
