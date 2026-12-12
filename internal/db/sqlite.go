@@ -4859,6 +4859,50 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	vaultSecretsQuery := `
+	CREATE TABLE IF NOT EXISTS vault_secrets (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		path TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		secret_type TEXT NOT NULL DEFAULT 'generic',
+		environment TEXT NOT NULL DEFAULT 'prod',
+		current_version INTEGER NOT NULL DEFAULT 1,
+		checksum_sha256 TEXT NOT NULL,
+		rotation_interval_days INTEGER NOT NULL DEFAULT 90,
+		last_rotated_at DATETIME,
+		next_rotation_at DATETIME,
+		status TEXT NOT NULL DEFAULT 'active',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE(workspace_id, path, environment)
+	);`
+
+	_, err = db.Exec(vaultSecretsQuery)
+	if err != nil {
+		return err
+	}
+
+	vaultSecretVersionsQuery := `
+	CREATE TABLE IF NOT EXISTS vault_secret_versions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		secret_id TEXT NOT NULL,
+		version_number INTEGER NOT NULL,
+		checksum_sha256 TEXT NOT NULL,
+		rotated_by TEXT,
+		change_note TEXT,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (secret_id) REFERENCES vault_secrets(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(vaultSecretVersionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
