@@ -20,6 +20,12 @@ type SecretsRepository interface {
 
 	CreateSecretVersion(v *model.SecretVersion) error
 	ListSecretVersions(secretID string) ([]model.SecretVersion, error)
+
+	CreateCertificate(cert *model.TLSCertificate) error
+	GetCertificateByID(id string) (*model.TLSCertificate, error)
+	ListCertificates(filter model.TLSCertificateFilter) ([]model.TLSCertificate, int, error)
+	UpdateCertificate(cert *model.TLSCertificate) error
+	DeleteCertificate(id string) error
 }
 
 type sqliteSecretsRepository struct {
@@ -238,4 +244,152 @@ func (r *sqliteSecretsRepository) ListSecretVersions(secretID string) ([]model.S
 		versions = append(versions, v)
 	}
 	return versions, rows.Err()
+}
+
+func scanTLSCertificate(row interface{ Scan(...any) error }) (*model.TLSCertificate, error) {
+	var c model.TLSCertificate
+	var autoRenewInt int
+	var owner sql.NullString
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.Domain, &c.Issuer, &c.Fingerprint,
+		&c.KeyAlgo, &autoRenewInt, &c.NotBefore, &c.NotAfter,
+		&c.Status, &owner, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.AutoRenew = autoRenewInt != 0
+	c.Owner = owner.String
+	return &c, nil
+}
+
+func (r *sqliteSecretsRepository) CreateCertificate(cert *model.TLSCertificate) error {
+	arInt := 0
+	if cert.AutoRenew {
+		arInt = 1
+	}
+	query := `
+		INSERT INTO vault_certificates (
+			id, workspace_id, domain, issuer, fingerprint, key_algo, auto_renew,
+			not_before, not_after, status, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		cert.ID, cert.WorkspaceID, cert.Domain, cert.Issuer, cert.Fingerprint,
+		cert.KeyAlgo, arInt, cert.NotBefore, cert.NotAfter,
+		cert.Status, cert.Owner, cert.CreatedAt, cert.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSecretsRepository) GetCertificateByID(id string) (*model.TLSCertificate, error) {
+	query := `
+		SELECT id, workspace_id, domain, issuer, fingerprint, key_algo, auto_renew,
+		       not_before, not_after, status, owner, created_at, updated_at
+		FROM vault_certificates WHERE id = ?
+	`
+	c, err := scanTLSCertificate(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("certificate not found: %s", id)
+	}
+	return c, err
+}
+
+func (r *sqliteSecretsRepository) ListCertificates(filter model.TLSCertificateFilter) ([]model.TLSCertificate, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Domain != "" {
+		conds = append(conds, "domain LIKE ?")
+		args = append(args, "%"+filter.Domain+"%")
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM vault_certificates "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, domain, issuer, fingerprint, key_algo, auto_renew,
+		       not_before, not_after, status, owner, created_at, updated_at
+		FROM vault_certificates %s
+		ORDER BY not_after ASC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	certs := make([]model.TLSCertificate, 0)
+	for rows.Next() {
+		c, err := scanTLSCertificate(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		certs = append(certs, *c)
+	}
+	return certs, total, rows.Err()
+}
+
+func (r *sqliteSecretsRepository) UpdateCertificate(cert *model.TLSCertificate) error {
+	cert.UpdatedAt = time.Now().UTC()
+	arInt := 0
+	if cert.AutoRenew {
+		arInt = 1
+	}
+	query := `
+		UPDATE vault_certificates
+		SET fingerprint = ?, auto_renew = ?, not_before = ?, not_after = ?, status = ?, owner = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(
+		query,
+		cert.Fingerprint, arInt, cert.NotBefore, cert.NotAfter, cert.Status, cert.Owner, cert.UpdatedAt, cert.ID,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("certificate not found: %s", cert.ID)
+	}
+	return nil
+}
+
+func (r *sqliteSecretsRepository) DeleteCertificate(id string) error {
+	res, err := r.db.Exec("DELETE FROM vault_certificates WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("certificate not found: %s", id)
+	}
+	return nil
 }
