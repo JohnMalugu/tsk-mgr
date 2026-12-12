@@ -19,6 +19,10 @@ type SecretsService interface {
 	ListSecrets(filter model.ManagedSecretFilter) ([]model.ManagedSecret, int, error)
 	UpdateSecret(id string, req model.UpdateSecretRequest) (*model.ManagedSecret, error)
 	DeleteSecret(id string) error
+
+	RotateSecret(id string, req model.RotateSecretRequest) (*model.ManagedSecret, error)
+	RevokeSecret(id string, actor string) (*model.ManagedSecret, error)
+	ListSecretVersions(secretID string) ([]model.SecretVersion, error)
 }
 
 type secretsService struct {
@@ -172,4 +176,69 @@ func (s *secretsService) UpdateSecret(id string, req model.UpdateSecretRequest) 
 
 func (s *secretsService) DeleteSecret(id string) error {
 	return s.repo.DeleteSecret(id)
+}
+
+func (s *secretsService) RotateSecret(id string, req model.RotateSecretRequest) (*model.ManagedSecret, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	sec, err := s.repo.GetSecretByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if sec.Status == model.SecretStatusRevoked {
+		return nil, fmt.Errorf("cannot rotate a revoked secret: %s", id)
+	}
+
+	now := time.Now().UTC()
+	checksum := sha256Hex(req.NewValue)
+	sec.CurrentVersion++
+	sec.ChecksumSHA256 = checksum
+	sec.LastRotatedAt = &now
+	interval := sec.RotationIntervalDays
+	if interval <= 0 {
+		interval = 90
+	}
+	nextRot := now.AddDate(0, 0, interval)
+	sec.NextRotationAt = &nextRot
+	sec.Status = model.SecretStatusActive
+
+	if err := s.repo.UpdateSecret(sec); err != nil {
+		return nil, err
+	}
+
+	actor := req.RotatedBy
+	if actor == "" {
+		actor = "system"
+	}
+	_ = s.repo.CreateSecretVersion(&model.SecretVersion{
+		ID:             "sver_" + uuid.New().String(),
+		WorkspaceID:    sec.WorkspaceID,
+		SecretID:       sec.ID,
+		VersionNumber:  sec.CurrentVersion,
+		ChecksumSHA256: checksum,
+		RotatedBy:      actor,
+		ChangeNote:     req.ChangeNote,
+		CreatedAt:      now,
+	})
+
+	s.audit(sec.WorkspaceID, sec.ID, model.SecretActionRotate, actor, fmt.Sprintf("rotated %s to v%d", sec.Path, sec.CurrentVersion))
+	return sec, nil
+}
+
+func (s *secretsService) RevokeSecret(id string, actor string) (*model.ManagedSecret, error) {
+	sec, err := s.repo.GetSecretByID(id)
+	if err != nil {
+		return nil, err
+	}
+	sec.Status = model.SecretStatusRevoked
+	if err := s.repo.UpdateSecret(sec); err != nil {
+		return nil, err
+	}
+	s.audit(sec.WorkspaceID, sec.ID, model.SecretActionRevoke, actor, fmt.Sprintf("revoked secret %s", sec.Path))
+	return sec, nil
+}
+
+func (s *secretsService) ListSecretVersions(secretID string) ([]model.SecretVersion, error) {
+	return s.repo.ListSecretVersions(secretID)
 }
