@@ -288,3 +288,128 @@ func (h *SecretsHandler) HandleDeleteCertificate(w http.ResponseWriter, r *http.
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleListAccessLogs handles GET /v2/secrets/audit
+func (h *SecretsHandler) HandleListAccessLogs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSecPagination(r)
+	filter := model.SecretAccessLogFilter{
+		WorkspaceID: getSecWorkspaceID(r),
+		ResourceID:  r.URL.Query().Get("resource_id"),
+		Action:      r.URL.Query().Get("action"),
+		Actor:       r.URL.Query().Get("actor"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	logs, total, err := h.svc.ListAccessLogs(filter)
+	if err != nil {
+		writeSecError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, map[string]any{
+		"logs":   logs,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetAnalytics handles GET /v2/secrets/analytics
+func (h *SecretsHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getSecWorkspaceID(r))
+	if err != nil {
+		writeSecError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/secrets/* routes
+func (h *SecretsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/secrets")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/audit" && r.Method == http.MethodGet:
+		h.HandleListAccessLogs(w, r)
+		return
+
+	case path == "/items":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListSecrets(w, r)
+		case http.MethodPost:
+			h.HandleCreateSecret(w, r)
+		default:
+			writeSecError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/items/"):
+		rest := strings.TrimPrefix(path, "/items/")
+		if strings.HasSuffix(rest, "/rotate") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/rotate")
+			h.HandleRotateSecret(w, r, id)
+			return
+		}
+		if strings.HasSuffix(rest, "/revoke") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/revoke")
+			h.HandleRevokeSecret(w, r, id)
+			return
+		}
+		if strings.HasSuffix(rest, "/versions") && r.Method == http.MethodGet {
+			id := strings.TrimSuffix(rest, "/versions")
+			h.HandleListSecretVersions(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSecret(w, r, rest)
+		case http.MethodPut:
+			h.HandleUpdateSecret(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteSecret(w, r, rest)
+		default:
+			writeSecError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/certificates":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListCertificates(w, r)
+		case http.MethodPost:
+			h.HandleCreateCertificate(w, r)
+		default:
+			writeSecError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/certificates/"):
+		rest := strings.TrimPrefix(path, "/certificates/")
+		if strings.HasSuffix(rest, "/renew") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/renew")
+			h.HandleRenewCertificate(w, r, id)
+			return
+		}
+		if strings.HasSuffix(rest, "/revoke") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/revoke")
+			h.HandleRevokeCertificate(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetCertificate(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteCertificate(w, r, rest)
+		default:
+			writeSecError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	writeSecError(w, http.StatusNotFound, "secrets vault route not found")
+}
