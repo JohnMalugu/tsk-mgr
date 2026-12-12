@@ -510,6 +510,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Secrets Vault, Key Rotation & Certificate Lifecycle
+	if strings.HasPrefix(r.URL.Path, "/v2/secrets") {
+		if handler.GlobalSecretsHandler == nil {
+			http.Error(w, "Secrets handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalSecretsHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
