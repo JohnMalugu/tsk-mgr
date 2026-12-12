@@ -112,3 +112,129 @@ func (r *RotateSecretRequest) Validate() error {
 	}
 	return nil
 }
+
+// CertificateStatus represents the lifecycle status of a TLS certificate
+type CertificateStatus string
+
+const (
+	CertStatusActive       CertificateStatus = "active"
+	CertStatusExpiringSoon CertificateStatus = "expiring_soon"
+	CertStatusExpired      CertificateStatus = "expired"
+	CertStatusRevoked      CertificateStatus = "revoked"
+)
+
+// SecretAccessAction represents an audited action against a secret or certificate
+type SecretAccessAction string
+
+const (
+	SecretActionCreate SecretAccessAction = "create"
+	SecretActionRead   SecretAccessAction = "read"
+	SecretActionRotate SecretAccessAction = "rotate"
+	SecretActionRevoke SecretAccessAction = "revoke"
+	SecretActionRenew  SecretAccessAction = "renew"
+)
+
+// TLSCertificate represents a managed X.509/TLS certificate tracked for expiry and renewal
+type TLSCertificate struct {
+	ID          string            `json:"id"`
+	WorkspaceID string            `json:"workspace_id"`
+	Domain      string            `json:"domain"`
+	Issuer      string            `json:"issuer"`
+	Fingerprint string            `json:"fingerprint"`
+	KeyAlgo     string            `json:"key_algo"`
+	AutoRenew   bool              `json:"auto_renew"`
+	NotBefore   time.Time         `json:"not_before"`
+	NotAfter    time.Time         `json:"not_after"`
+	Status      CertificateStatus `json:"status"`
+	Owner       string            `json:"owner,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+}
+
+// SecretAccessLog records an immutable audit event for secret or certificate operations
+type SecretAccessLog struct {
+	ID          string             `json:"id"`
+	WorkspaceID string             `json:"workspace_id"`
+	ResourceID  string             `json:"resource_id"`
+	Action      SecretAccessAction `json:"action"`
+	Actor       string             `json:"actor"`
+	Detail      string             `json:"detail,omitempty"`
+	OccurredAt  time.Time          `json:"occurred_at"`
+}
+
+// CreateCertificateRequest is the payload to register a TLS certificate
+type CreateCertificateRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Domain      string `json:"domain"`
+	Issuer      string `json:"issuer"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	KeyAlgo     string `json:"key_algo,omitempty"`
+	AutoRenew   bool   `json:"auto_renew"`
+	ValidDays   int    `json:"valid_days"`
+	Owner       string `json:"owner,omitempty"`
+	Actor       string `json:"actor,omitempty"`
+}
+
+// Validate checks CreateCertificateRequest fields
+func (r *CreateCertificateRequest) Validate() error {
+	if strings.TrimSpace(r.Domain) == "" {
+		return errors.New("certificate domain is required")
+	}
+	if strings.TrimSpace(r.Issuer) == "" {
+		return errors.New("certificate issuer is required")
+	}
+	return nil
+}
+
+// RenewCertificateRequest is the payload to renew an existing TLS certificate
+type RenewCertificateRequest struct {
+	ValidDays   int    `json:"valid_days"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Actor       string `json:"actor,omitempty"`
+}
+
+// ManagedSecretFilter filters managed secret listing queries
+type ManagedSecretFilter struct {
+	WorkspaceID string
+	Environment string
+	SecretType  string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// TLSCertificateFilter filters TLS certificate queries
+type TLSCertificateFilter struct {
+	WorkspaceID string
+	Status      string
+	Domain      string
+	Limit       int
+	Offset      int
+}
+
+// SecretAccessLogFilter filters vault access audit log queries
+type SecretAccessLogFilter struct {
+	WorkspaceID string
+	ResourceID  string
+	Action      string
+	Actor       string
+	Limit       int
+	Offset      int
+}
+
+// SecretsAnalytics summarizes workspace secrets vault and certificate security posture
+type SecretsAnalytics struct {
+	WorkspaceID          string         `json:"workspace_id"`
+	TotalSecrets         int            `json:"total_secrets"`
+	ActiveSecrets        int            `json:"active_secrets"`
+	RevokedSecrets       int            `json:"revoked_secrets"`
+	RotationOverdueCount int            `json:"rotation_overdue_count"`
+	TotalCertificates    int            `json:"total_certificates"`
+	ExpiringSoonCerts    int            `json:"expiring_soon_certs"`
+	ExpiredCerts         int            `json:"expired_certs"`
+	TotalAccessEvents    int            `json:"total_access_events"`
+	TypeBreakdown        map[string]int `json:"type_breakdown"`
+	SecretsHygieneScore  float64        `json:"secrets_hygiene_score"`
+	EvaluatedAt          time.Time      `json:"evaluated_at"`
+}
