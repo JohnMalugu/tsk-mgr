@@ -283,6 +283,10 @@ func main() {
 	apiGwSvc := service.NewAPIGatewayService(apiGwRepo)
 	handler.InitAPIGatewayHandler(apiGwSvc)
 
+	secretsRepo := repository.NewSecretsRepository(sqliteDB)
+	secretsSvc := service.NewSecretsService(secretsRepo)
+	handler.InitSecretsHandler(secretsSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
