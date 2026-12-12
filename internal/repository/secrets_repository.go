@@ -17,6 +17,9 @@ type SecretsRepository interface {
 	ListSecrets(filter model.ManagedSecretFilter) ([]model.ManagedSecret, int, error)
 	UpdateSecret(sec *model.ManagedSecret) error
 	DeleteSecret(id string) error
+
+	CreateSecretVersion(v *model.SecretVersion) error
+	ListSecretVersions(secretID string) ([]model.SecretVersion, error)
 }
 
 type sqliteSecretsRepository struct {
@@ -191,4 +194,48 @@ func (r *sqliteSecretsRepository) DeleteSecret(id string) error {
 		return fmt.Errorf("managed secret not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteSecretsRepository) CreateSecretVersion(v *model.SecretVersion) error {
+	query := `
+		INSERT INTO vault_secret_versions (
+			id, workspace_id, secret_id, version_number, checksum_sha256, rotated_by, change_note, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		v.ID, v.WorkspaceID, v.SecretID, v.VersionNumber, v.ChecksumSHA256,
+		v.RotatedBy, v.ChangeNote, v.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSecretsRepository) ListSecretVersions(secretID string) ([]model.SecretVersion, error) {
+	query := `
+		SELECT id, workspace_id, secret_id, version_number, checksum_sha256, rotated_by, change_note, created_at
+		FROM vault_secret_versions
+		WHERE secret_id = ?
+		ORDER BY version_number DESC
+	`
+	rows, err := r.db.Query(query, secretID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	versions := make([]model.SecretVersion, 0)
+	for rows.Next() {
+		var v model.SecretVersion
+		var rotBy, note sql.NullString
+		if err := rows.Scan(
+			&v.ID, &v.WorkspaceID, &v.SecretID, &v.VersionNumber,
+			&v.ChecksumSHA256, &rotBy, &note, &v.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		v.RotatedBy = rotBy.String
+		v.ChangeNote = note.String
+		versions = append(versions, v)
+	}
+	return versions, rows.Err()
 }
