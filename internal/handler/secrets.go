@@ -197,3 +197,94 @@ func (h *SecretsHandler) HandleListSecretVersions(w http.ResponseWriter, r *http
 		"total":    len(versions),
 	})
 }
+
+// HandleCreateCertificate handles POST /v2/secrets/certificates
+func (h *SecretsHandler) HandleCreateCertificate(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateCertificateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSecError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSecWorkspaceID(r)
+	}
+	if req.Actor == "" {
+		req.Actor = getSecActor(r)
+	}
+	cert, err := h.svc.CreateCertificate(req)
+	if err != nil {
+		writeSecError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusCreated, cert)
+}
+
+// HandleListCertificates handles GET /v2/secrets/certificates
+func (h *SecretsHandler) HandleListCertificates(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSecPagination(r)
+	filter := model.TLSCertificateFilter{
+		WorkspaceID: getSecWorkspaceID(r),
+		Status:      r.URL.Query().Get("status"),
+		Domain:      r.URL.Query().Get("domain"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	certs, total, err := h.svc.ListCertificates(filter)
+	if err != nil {
+		writeSecError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, map[string]any{
+		"certificates": certs,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleGetCertificate handles GET /v2/secrets/certificates/{id}
+func (h *SecretsHandler) HandleGetCertificate(w http.ResponseWriter, r *http.Request, id string) {
+	cert, err := h.svc.GetCertificate(id)
+	if err != nil {
+		writeSecError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, cert)
+}
+
+// HandleRenewCertificate handles POST /v2/secrets/certificates/{id}/renew
+func (h *SecretsHandler) HandleRenewCertificate(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.RenewCertificateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSecError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.Actor == "" {
+		req.Actor = getSecActor(r)
+	}
+	cert, err := h.svc.RenewCertificate(id, req)
+	if err != nil {
+		writeSecError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, cert)
+}
+
+// HandleRevokeCertificate handles POST /v2/secrets/certificates/{id}/revoke
+func (h *SecretsHandler) HandleRevokeCertificate(w http.ResponseWriter, r *http.Request, id string) {
+	cert, err := h.svc.RevokeCertificate(id, getSecActor(r))
+	if err != nil {
+		writeSecError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSecJSON(w, http.StatusOK, cert)
+}
+
+// HandleDeleteCertificate handles DELETE /v2/secrets/certificates/{id}
+func (h *SecretsHandler) HandleDeleteCertificate(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCertificate(id); err != nil {
+		writeSecError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
