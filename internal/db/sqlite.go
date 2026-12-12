@@ -4903,6 +4903,44 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	vaultCertificatesQuery := `
+	CREATE TABLE IF NOT EXISTS vault_certificates (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		domain TEXT NOT NULL,
+		issuer TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		key_algo TEXT NOT NULL DEFAULT 'RSA-2048',
+		auto_renew INTEGER NOT NULL DEFAULT 1,
+		not_before DATETIME NOT NULL,
+		not_after DATETIME NOT NULL,
+		status TEXT NOT NULL DEFAULT 'active',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(vaultCertificatesQuery)
+	if err != nil {
+		return err
+	}
+
+	vaultAccessLogsQuery := `
+	CREATE TABLE IF NOT EXISTS vault_access_logs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		resource_id TEXT NOT NULL,
+		action TEXT NOT NULL,
+		actor TEXT NOT NULL,
+		detail TEXT,
+		occurred_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(vaultAccessLogsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -5389,6 +5427,13 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_apigw_keys_hash ON apigw_api_keys(key_hash);
 	CREATE INDEX IF NOT EXISTS idx_apigw_traffic_route_time ON apigw_traffic_events(route_id, recorded_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_apigw_traffic_ws_time ON apigw_traffic_events(workspace_id, recorded_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_vault_sec_ws_env ON vault_secrets(workspace_id, environment);
+	CREATE INDEX IF NOT EXISTS idx_vault_sec_ws_status ON vault_secrets(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_vault_ver_secret ON vault_secret_versions(secret_id, version_number DESC);
+	CREATE INDEX IF NOT EXISTS idx_vault_cert_ws_status ON vault_certificates(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_vault_cert_not_after ON vault_certificates(not_after);
+	CREATE INDEX IF NOT EXISTS idx_vault_logs_ws_time ON vault_access_logs(workspace_id, occurred_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_vault_logs_res ON vault_access_logs(resource_id);
 	`
 
 	_, err = db.Exec(indexQuery)
