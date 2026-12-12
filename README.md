@@ -627,6 +627,10 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/apigateway/keys`, `GET|DELETE /v2/apigateway/keys/{id}`, and `POST /v2/apigateway/keys/{id}/revoke` to issue SHA-256-hashed consumer API keys (returning raw secrets once on creation), track `last_used_at`, and revoke credentials
 - `GET|POST /v2/apigateway/traffic` to ingest and query gateway request telemetry (`status_code`, `latency_ms`, `throttled`, `client_ip`)
 - `GET /v2/apigateway/analytics?workspace_id={id}` for executive API Gateway posture reporting, active routes/keys, throttled and 5xx error rates, average latency, auth mode breakdown, and composite Gateway Reliability Score (0–100)
+- `GET|POST /v2/secrets/items`, `GET|PUT|DELETE /v2/secrets/items/{id}`, `POST /v2/secrets/items/{id}/rotate`, `POST /v2/secrets/items/{id}/revoke`, and `GET /v2/secrets/items/{id}/versions` to manage versioned vault secrets (`api_credential`, `db_password`, `signing_key`, `oauth_client`, `ssh_key`, `generic`) with SHA-256 checksums, scheduled rotation intervals, and immutable version history
+- `GET|POST /v2/secrets/certificates`, `GET|DELETE /v2/secrets/certificates/{id}`, `POST /v2/secrets/certificates/{id}/renew`, and `POST /v2/secrets/certificates/{id}/revoke` to track X.509/TLS certificate lifecycles, auto-renewal, and expiration status (`active`, `expiring_soon`, `expired`, `revoked`)
+- `GET /v2/secrets/audit?workspace_id={id}` to query immutable vault access, rotation, renewal, and revocation audit logs
+- `GET /v2/secrets/analytics?workspace_id={id}` for executive Secrets Vault & Certificate posture reporting, overdue rotations, expiring/expired certificates, secret type breakdown, and composite Secrets Hygiene Score (0–100)
 
 ## Current limitations
 
