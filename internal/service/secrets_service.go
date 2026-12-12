@@ -23,6 +23,16 @@ type SecretsService interface {
 	RotateSecret(id string, req model.RotateSecretRequest) (*model.ManagedSecret, error)
 	RevokeSecret(id string, actor string) (*model.ManagedSecret, error)
 	ListSecretVersions(secretID string) ([]model.SecretVersion, error)
+
+	CreateCertificate(req model.CreateCertificateRequest) (*model.TLSCertificate, error)
+	GetCertificate(id string) (*model.TLSCertificate, error)
+	ListCertificates(filter model.TLSCertificateFilter) ([]model.TLSCertificate, int, error)
+	RenewCertificate(id string, req model.RenewCertificateRequest) (*model.TLSCertificate, error)
+	RevokeCertificate(id string, actor string) (*model.TLSCertificate, error)
+	DeleteCertificate(id string) error
+
+	ListAccessLogs(filter model.SecretAccessLogFilter) ([]model.SecretAccessLog, int, error)
+	GetAnalytics(workspaceID string) (*model.SecretsAnalytics, error)
 }
 
 type secretsService struct {
@@ -241,4 +251,126 @@ func (s *secretsService) RevokeSecret(id string, actor string) (*model.ManagedSe
 
 func (s *secretsService) ListSecretVersions(secretID string) ([]model.SecretVersion, error) {
 	return s.repo.ListSecretVersions(secretID)
+}
+
+func computeCertStatus(now, notAfter time.Time) model.CertificateStatus {
+	if notAfter.Before(now) {
+		return model.CertStatusExpired
+	}
+	if notAfter.Before(now.AddDate(0, 0, 30)) {
+		return model.CertStatusExpiringSoon
+	}
+	return model.CertStatusActive
+}
+
+func (s *secretsService) CreateCertificate(req model.CreateCertificateRequest) (*model.TLSCertificate, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	validDays := req.ValidDays
+	if validDays == 0 {
+		validDays = 90
+	}
+	keyAlgo := strings.TrimSpace(req.KeyAlgo)
+	if keyAlgo == "" {
+		keyAlgo = "RSA-2048"
+	}
+	fp := strings.TrimSpace(req.Fingerprint)
+	if fp == "" {
+		fp = sha256Hex(req.Domain + ":" + uuid.New().String())
+	}
+
+	notAfter := now.AddDate(0, 0, validDays)
+	cert := &model.TLSCertificate{
+		ID:          "cert_" + uuid.New().String(),
+		WorkspaceID: ws,
+		Domain:      strings.TrimSpace(req.Domain),
+		Issuer:      strings.TrimSpace(req.Issuer),
+		Fingerprint: fp,
+		KeyAlgo:     keyAlgo,
+		AutoRenew:   req.AutoRenew,
+		NotBefore:   now,
+		NotAfter:    notAfter,
+		Status:      computeCertStatus(now, notAfter),
+		Owner:       req.Owner,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateCertificate(cert); err != nil {
+		return nil, err
+	}
+	actor := req.Actor
+	if actor == "" {
+		actor = req.Owner
+	}
+	s.audit(ws, cert.ID, model.SecretActionCreate, actor, fmt.Sprintf("registered TLS cert for %s", cert.Domain))
+	return cert, nil
+}
+
+func (s *secretsService) GetCertificate(id string) (*model.TLSCertificate, error) {
+	return s.repo.GetCertificateByID(id)
+}
+
+func (s *secretsService) ListCertificates(filter model.TLSCertificateFilter) ([]model.TLSCertificate, int, error) {
+	return s.repo.ListCertificates(filter)
+}
+
+func (s *secretsService) RenewCertificate(id string, req model.RenewCertificateRequest) (*model.TLSCertificate, error) {
+	cert, err := s.repo.GetCertificateByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	validDays := req.ValidDays
+	if validDays <= 0 {
+		validDays = 90
+	}
+	cert.NotBefore = now
+	cert.NotAfter = now.AddDate(0, 0, validDays)
+	if strings.TrimSpace(req.Fingerprint) != "" {
+		cert.Fingerprint = strings.TrimSpace(req.Fingerprint)
+	} else {
+		cert.Fingerprint = sha256Hex(cert.Domain + ":renew:" + uuid.New().String())
+	}
+	cert.Status = computeCertStatus(now, cert.NotAfter)
+
+	if err := s.repo.UpdateCertificate(cert); err != nil {
+		return nil, err
+	}
+	s.audit(cert.WorkspaceID, cert.ID, model.SecretActionRenew, req.Actor, fmt.Sprintf("renewed TLS cert for %s (+%dd)", cert.Domain, validDays))
+	return cert, nil
+}
+
+func (s *secretsService) RevokeCertificate(id string, actor string) (*model.TLSCertificate, error) {
+	cert, err := s.repo.GetCertificateByID(id)
+	if err != nil {
+		return nil, err
+	}
+	cert.Status = model.CertStatusRevoked
+	if err := s.repo.UpdateCertificate(cert); err != nil {
+		return nil, err
+	}
+	s.audit(cert.WorkspaceID, cert.ID, model.SecretActionRevoke, actor, fmt.Sprintf("revoked TLS cert for %s", cert.Domain))
+	return cert, nil
+}
+
+func (s *secretsService) DeleteCertificate(id string) error {
+	return s.repo.DeleteCertificate(id)
+}
+
+func (s *secretsService) ListAccessLogs(filter model.SecretAccessLogFilter) ([]model.SecretAccessLog, int, error) {
+	return s.repo.ListAccessLogs(filter)
+}
+
+func (s *secretsService) GetAnalytics(workspaceID string) (*model.SecretsAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetSecretsAnalytics(workspaceID)
 }
