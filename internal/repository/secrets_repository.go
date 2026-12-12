@@ -26,6 +26,11 @@ type SecretsRepository interface {
 	ListCertificates(filter model.TLSCertificateFilter) ([]model.TLSCertificate, int, error)
 	UpdateCertificate(cert *model.TLSCertificate) error
 	DeleteCertificate(id string) error
+
+	RecordAccessLog(log *model.SecretAccessLog) error
+	ListAccessLogs(filter model.SecretAccessLogFilter) ([]model.SecretAccessLog, int, error)
+
+	GetSecretsAnalytics(workspaceID string) (*model.SecretsAnalytics, error)
 }
 
 type sqliteSecretsRepository struct {
@@ -392,4 +397,133 @@ func (r *sqliteSecretsRepository) DeleteCertificate(id string) error {
 		return fmt.Errorf("certificate not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteSecretsRepository) RecordAccessLog(log *model.SecretAccessLog) error {
+	query := `
+		INSERT INTO vault_access_logs (
+			id, workspace_id, resource_id, action, actor, detail, occurred_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		log.ID, log.WorkspaceID, log.ResourceID, log.Action, log.Actor, log.Detail, log.OccurredAt,
+	)
+	return err
+}
+
+func (r *sqliteSecretsRepository) ListAccessLogs(filter model.SecretAccessLogFilter) ([]model.SecretAccessLog, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ResourceID != "" {
+		conds = append(conds, "resource_id = ?")
+		args = append(args, filter.ResourceID)
+	}
+	if filter.Action != "" {
+		conds = append(conds, "action = ?")
+		args = append(args, filter.Action)
+	}
+	if filter.Actor != "" {
+		conds = append(conds, "actor = ?")
+		args = append(args, filter.Actor)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM vault_access_logs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, resource_id, action, actor, detail, occurred_at
+		FROM vault_access_logs %s
+		ORDER BY occurred_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	logs := make([]model.SecretAccessLog, 0)
+	for rows.Next() {
+		var l model.SecretAccessLog
+		var detail sql.NullString
+		if err := rows.Scan(
+			&l.ID, &l.WorkspaceID, &l.ResourceID, &l.Action, &l.Actor, &detail, &l.OccurredAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		l.Detail = detail.String
+		logs = append(logs, l)
+	}
+	return logs, total, rows.Err()
+}
+
+func (r *sqliteSecretsRepository) GetSecretsAnalytics(workspaceID string) (*model.SecretsAnalytics, error) {
+	now := time.Now().UTC()
+	soon := now.AddDate(0, 0, 30)
+
+	a := &model.SecretsAnalytics{
+		WorkspaceID:   workspaceID,
+		TypeBreakdown: make(map[string]int),
+		EvaluatedAt:   now,
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_secrets WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSecrets)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_secrets WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActiveSecrets)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_secrets WHERE workspace_id = ? AND status = 'revoked'`, workspaceID).Scan(&a.RevokedSecrets)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_secrets WHERE workspace_id = ? AND status = 'active' AND next_rotation_at IS NOT NULL AND next_rotation_at < ?`, workspaceID, now).Scan(&a.RotationOverdueCount)
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_certificates WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalCertificates)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_certificates WHERE workspace_id = ? AND status != 'revoked' AND not_after >= ? AND not_after <= ?`, workspaceID, now, soon).Scan(&a.ExpiringSoonCerts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_certificates WHERE workspace_id = ? AND status != 'revoked' AND not_after < ?`, workspaceID, now).Scan(&a.ExpiredCerts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM vault_access_logs WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalAccessEvents)
+
+	rows, err := r.db.Query(`SELECT secret_type, COUNT(*) FROM vault_secrets WHERE workspace_id = ? GROUP BY secret_type`, workspaceID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var st string
+			var cnt int
+			if scanErr := rows.Scan(&st, &cnt); scanErr == nil {
+				a.TypeBreakdown[st] = cnt
+			}
+		}
+	}
+
+	// SecretsHygieneScore (0-100): penalize overdue rotations, expired certs, and expiring-soon certs
+	score := 100.0
+	score -= float64(a.RotationOverdueCount) * 10.0
+	score -= float64(a.ExpiredCerts) * 20.0
+	score -= float64(a.ExpiringSoonCerts) * 5.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.SecretsHygieneScore = score
+
+	return a, nil
 }
