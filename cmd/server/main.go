@@ -287,6 +287,10 @@ func main() {
 	secretsSvc := service.NewSecretsService(secretsRepo)
 	handler.InitSecretsHandler(secretsSvc)
 
+	chaosRepo := repository.NewChaosRepository(sqliteDB)
+	chaosSvc := service.NewChaosService(chaosRepo)
+	handler.InitChaosHandler(chaosSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
