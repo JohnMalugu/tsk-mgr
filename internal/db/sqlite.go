@@ -4941,6 +4941,54 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	chaosExperimentsQuery := `
+	CREATE TABLE IF NOT EXISTS chaos_experiments (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		target_service TEXT NOT NULL,
+		environment TEXT NOT NULL DEFAULT 'staging',
+		fault_type TEXT NOT NULL DEFAULT 'latency_injection',
+		blast_radius_pct REAL NOT NULL DEFAULT 10,
+		steady_state_hypothesis TEXT,
+		abort_condition TEXT,
+		duration_seconds INTEGER NOT NULL DEFAULT 300,
+		status TEXT NOT NULL DEFAULT 'draft',
+		resilience_score REAL NOT NULL DEFAULT 0,
+		findings TEXT,
+		owner TEXT,
+		started_at DATETIME,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(chaosExperimentsQuery)
+	if err != nil {
+		return err
+	}
+
+	chaosGameDaysQuery := `
+	CREATE TABLE IF NOT EXISTS chaos_gamedays (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		scenario TEXT NOT NULL,
+		lead TEXT,
+		scheduled_for DATETIME NOT NULL,
+		status TEXT NOT NULL DEFAULT 'planned',
+		mttr_minutes REAL NOT NULL DEFAULT 0,
+		findings_summary TEXT,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(chaosGameDaysQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -5434,6 +5482,9 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_vault_cert_not_after ON vault_certificates(not_after);
 	CREATE INDEX IF NOT EXISTS idx_vault_logs_ws_time ON vault_access_logs(workspace_id, occurred_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_vault_logs_res ON vault_access_logs(resource_id);
+	CREATE INDEX IF NOT EXISTS idx_chaos_exp_ws_status ON chaos_experiments(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_chaos_exp_svc ON chaos_experiments(target_service);
+	CREATE INDEX IF NOT EXISTS idx_chaos_gd_ws_status ON chaos_gamedays(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
