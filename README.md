@@ -631,6 +631,9 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/secrets/certificates`, `GET|DELETE /v2/secrets/certificates/{id}`, `POST /v2/secrets/certificates/{id}/renew`, and `POST /v2/secrets/certificates/{id}/revoke` to track X.509/TLS certificate lifecycles, auto-renewal, and expiration status (`active`, `expiring_soon`, `expired`, `revoked`)
 - `GET /v2/secrets/audit?workspace_id={id}` to query immutable vault access, rotation, renewal, and revocation audit logs
 - `GET /v2/secrets/analytics?workspace_id={id}` for executive Secrets Vault & Certificate posture reporting, overdue rotations, expiring/expired certificates, secret type breakdown, and composite Secrets Hygiene Score (0–100)
+- `GET|POST /v2/chaos/experiments`, `GET|DELETE /v2/chaos/experiments/{id}`, `POST /v2/chaos/experiments/{id}/start`, and `POST /v2/chaos/experiments/{id}/complete` to author and run fault-injection chaos experiments (`latency_injection`, `packet_loss`, `pod_kill`, `cpu_stress`, `memory_pressure`, `region_failover`, `dependency_blackhole`) with blast radius and steady-state hypotheses
+- `GET|POST /v2/chaos/gamedays`, `GET|DELETE /v2/chaos/gamedays/{id}`, and `POST /v2/chaos/gamedays/{id}/complete` to schedule and conclude multi-team resilience GameDays with MTTR tracking and findings summaries
+- `GET /v2/chaos/analytics?workspace_id={id}` for executive Chaos Engineering & Resilience posture reporting, experiment pass rate (%), average GameDay MTTR, fault type breakdown, and composite Resilience Maturity Index (0–100)
 
 ## Current limitations
 
