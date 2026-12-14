@@ -200,3 +200,71 @@ func (r *CreateObsAlertRuleRequest) Validate() error {
 	}
 	return nil
 }
+
+// SyntheticProbeType represents the protocol/type of a synthetic availability probe
+type SyntheticProbeType string
+
+const (
+	ProbeTypeHTTP           SyntheticProbeType = "http"
+	ProbeTypeDNS            SyntheticProbeType = "dns"
+	ProbeTypeTCP            SyntheticProbeType = "tcp"
+	ProbeTypeTLS            SyntheticProbeType = "tls"
+	ProbeTypeBrowserJourney SyntheticProbeType = "browser_journey"
+)
+
+// SyntheticProbeStatus represents the current check status of a synthetic probe
+type SyntheticProbeStatus string
+
+const (
+	ProbeStatusPassing  SyntheticProbeStatus = "passing"
+	ProbeStatusDegraded SyntheticProbeStatus = "degraded"
+	ProbeStatusFailing  SyntheticProbeStatus = "failing"
+	ProbeStatusPaused   SyntheticProbeStatus = "paused"
+)
+
+// SyntheticProbe represents an active global endpoint monitoring probe
+type SyntheticProbe struct {
+	ID              string               `json:"id"`
+	WorkspaceID     string               `json:"workspace_id"`
+	Name            string               `json:"name"`
+	ProbeType       SyntheticProbeType   `json:"probe_type"`
+	TargetURL       string               `json:"target_url"`
+	Regions         string               `json:"regions"`
+	IntervalSeconds int                  `json:"interval_seconds"`
+	TimeoutMS       int                  `json:"timeout_ms"`
+	UptimePct       float64              `json:"uptime_pct"`
+	LastLatencyMS   float64              `json:"last_latency_ms"`
+	Status          SyntheticProbeStatus `json:"status"`
+	LastCheckedAt   *time.Time           `json:"last_checked_at,omitempty"`
+	CreatedAt       time.Time            `json:"created_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
+}
+
+// CreateSyntheticProbeRequest is the payload to create a synthetic probe
+type CreateSyntheticProbeRequest struct {
+	WorkspaceID     string             `json:"workspace_id"`
+	Name            string             `json:"name"`
+	ProbeType       SyntheticProbeType `json:"probe_type"`
+	TargetURL       string             `json:"target_url"`
+	Regions         string             `json:"regions,omitempty"`
+	IntervalSeconds int                `json:"interval_seconds"`
+	TimeoutMS       int                `json:"timeout_ms"`
+}
+
+// Validate checks CreateSyntheticProbeRequest fields
+func (r *CreateSyntheticProbeRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("probe name is required")
+	}
+	if strings.TrimSpace(r.TargetURL) == "" {
+		return errors.New("target_url is required")
+	}
+	return nil
+}
+
+// RecordProbeCheckRequest records the result of a synthetic probe execution
+type RecordProbeCheckRequest struct {
+	LatencyMS float64              `json:"latency_ms"`
+	UptimePct float64              `json:"uptime_pct"`
+	Status    SyntheticProbeStatus `json:"status"`
+}
