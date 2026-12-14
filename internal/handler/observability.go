@@ -453,3 +453,154 @@ func (h *ObservabilityHandler) HandleGetAnalytics(w http.ResponseWriter, r *http
 	}
 	writeObsJSON(w, http.StatusOK, analytics)
 }
+
+// ServeHTTP dispatches /v2/observability/* routes
+func (h *ObservabilityHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/observability")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/slos":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListSLOs(w, r)
+		case http.MethodPost:
+			h.HandleCreateSLO(w, r)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/slos/"):
+		rest := strings.TrimPrefix(path, "/slos/")
+		if strings.HasSuffix(rest, "/burn") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/burn")
+			h.HandleRecordSLOBurn(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSLO(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteSLO(w, r, rest)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/pipelines":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListPipelines(w, r)
+		case http.MethodPost:
+			h.HandleCreatePipeline(w, r)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/pipelines/"):
+		id := strings.TrimPrefix(path, "/pipelines/")
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetPipeline(w, r, id)
+		case http.MethodPut:
+			h.HandleUpdatePipeline(w, r, id)
+		case http.MethodDelete:
+			h.HandleDeletePipeline(w, r, id)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/alerts":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListAlertRules(w, r)
+		case http.MethodPost:
+			h.HandleCreateAlertRule(w, r)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/alerts/"):
+		rest := strings.TrimPrefix(path, "/alerts/")
+		if strings.HasSuffix(rest, "/trigger") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/trigger")
+			h.HandleTriggerAlertRule(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetAlertRule(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteAlertRule(w, r, rest)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/probes":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListProbes(w, r)
+		case http.MethodPost:
+			h.HandleCreateProbe(w, r)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/probes/"):
+		rest := strings.TrimPrefix(path, "/probes/")
+		if strings.HasSuffix(rest, "/check") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/check")
+			h.HandleRecordProbeCheck(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetProbe(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteProbe(w, r, rest)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/anomalies":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListAnomalies(w, r)
+		case http.MethodPost:
+			h.HandleCreateAnomaly(w, r)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/anomalies/"):
+		rest := strings.TrimPrefix(path, "/anomalies/")
+		if strings.HasSuffix(rest, "/resolve") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/resolve")
+			h.HandleResolveAnomaly(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetAnomaly(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteAnomaly(w, r, rest)
+		default:
+			writeObsError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	writeObsError(w, http.StatusNotFound, "observability route not found")
+}
