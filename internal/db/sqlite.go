@@ -5013,6 +5013,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	obsPipelinesQuery := `
+	CREATE TABLE IF NOT EXISTS obs_pipelines (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		signal_type TEXT NOT NULL DEFAULT 'metrics',
+		source TEXT NOT NULL,
+		destination TEXT NOT NULL,
+		sampling_rate_pct REAL NOT NULL DEFAULT 100,
+		retention_days INTEGER NOT NULL DEFAULT 30,
+		ingest_gb_per_day REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'active',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(obsPipelinesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
