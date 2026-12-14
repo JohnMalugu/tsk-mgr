@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ type ObservabilityService interface {
 	CreateSLO(req model.CreateSLORequest) (*model.SLO, error)
 	GetSLO(id string) (*model.SLO, error)
 	ListSLOs(filter model.SLOFilter) ([]model.SLO, int, error)
+	RecordSLOBurn(id string, req model.RecordSLOBurnRequest) (*model.SLO, error)
 	DeleteSLO(id string) error
 }
 
@@ -85,4 +87,37 @@ func (s *observabilityService) ListSLOs(filter model.SLOFilter) ([]model.SLO, in
 
 func (s *observabilityService) DeleteSLO(id string) error {
 	return s.repo.DeleteSLO(id)
+}
+
+func (s *observabilityService) RecordSLOBurn(id string, req model.RecordSLOBurnRequest) (*model.SLO, error) {
+	if req.BurnedMinutes < 0 {
+		return nil, fmt.Errorf("burned_minutes cannot be negative")
+	}
+	slo, err := s.repo.GetSLOByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if slo.ErrorBudgetTotalMinutes > 0 {
+		consumedPct := (req.BurnedMinutes / slo.ErrorBudgetTotalMinutes) * 100.0
+		slo.ErrorBudgetRemainingPct -= consumedPct
+		if slo.ErrorBudgetRemainingPct < 0 {
+			slo.ErrorBudgetRemainingPct = 0
+		}
+		slo.ErrorBudgetRemainingPct = math.Round(slo.ErrorBudgetRemainingPct*100) / 100
+	}
+	slo.BurnRate = req.BurnRate
+
+	switch {
+	case slo.ErrorBudgetRemainingPct <= 0:
+		slo.Status = model.SLOStatusBreached
+	case slo.ErrorBudgetRemainingPct <= 25 || slo.BurnRate >= 2.0:
+		slo.Status = model.SLOStatusWarning
+	default:
+		slo.Status = model.SLOStatusHealthy
+	}
+
+	if err := s.repo.UpdateSLO(slo); err != nil {
+		return nil, err
+	}
+	return slo, nil
 }
