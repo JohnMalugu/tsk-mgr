@@ -138,3 +138,82 @@ func (h *ObservabilityHandler) HandleDeleteSLO(w http.ResponseWriter, r *http.Re
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreatePipeline handles POST /v2/observability/pipelines
+func (h *ObservabilityHandler) HandleCreatePipeline(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateTelemetryPipelineRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getObsWorkspaceID(r)
+	}
+	p, err := h.svc.CreatePipeline(req)
+	if err != nil {
+		writeObsError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusCreated, p)
+}
+
+// HandleListPipelines handles GET /v2/observability/pipelines
+func (h *ObservabilityHandler) HandleListPipelines(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseObsPagination(r)
+	filter := model.TelemetryPipelineFilter{
+		WorkspaceID: getObsWorkspaceID(r),
+		SignalType:  r.URL.Query().Get("signal_type"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListPipelines(filter)
+	if err != nil {
+		writeObsError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, map[string]any{
+		"pipelines": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetPipeline handles GET /v2/observability/pipelines/{id}
+func (h *ObservabilityHandler) HandleGetPipeline(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.svc.GetPipeline(id)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, p)
+}
+
+// HandleUpdatePipeline handles PUT /v2/observability/pipelines/{id}
+func (h *ObservabilityHandler) HandleUpdatePipeline(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateTelemetryPipelineRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	p, err := h.svc.UpdatePipeline(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeObsError(w, status, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, p)
+}
+
+// HandleDeletePipeline handles DELETE /v2/observability/pipelines/{id}
+func (h *ObservabilityHandler) HandleDeletePipeline(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePipeline(id); err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
