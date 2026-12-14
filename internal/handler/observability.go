@@ -443,3 +443,13 @@ func (h *ObservabilityHandler) HandleDeleteAnomaly(w http.ResponseWriter, r *htt
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleGetAnalytics handles GET /v2/observability/analytics
+func (h *ObservabilityHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getObsWorkspaceID(r))
+	if err != nil {
+		writeObsError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, analytics)
+}
