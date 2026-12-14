@@ -17,6 +17,12 @@ type ObservabilityRepository interface {
 	ListSLOs(filter model.SLOFilter) ([]model.SLO, int, error)
 	UpdateSLO(slo *model.SLO) error
 	DeleteSLO(id string) error
+
+	CreatePipeline(p *model.TelemetryPipeline) error
+	GetPipelineByID(id string) (*model.TelemetryPipeline, error)
+	ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error)
+	UpdatePipeline(p *model.TelemetryPipeline) error
+	DeletePipeline(id string) error
 }
 
 type sqliteObservabilityRepository struct {
@@ -166,6 +172,140 @@ func (r *sqliteObservabilityRepository) DeleteSLO(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("SLO not found: %s", id)
+	}
+	return nil
+}
+
+func scanTelemetryPipeline(row interface{ Scan(...any) error }) (*model.TelemetryPipeline, error) {
+	var p model.TelemetryPipeline
+	var owner sql.NullString
+	err := row.Scan(
+		&p.ID, &p.WorkspaceID, &p.Code, &p.Name, &p.SignalType, &p.Source, &p.Destination,
+		&p.SamplingRatePct, &p.RetentionDays, &p.IngestGBPerDay, &p.Status, &owner,
+		&p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	p.Owner = owner.String
+	return &p, nil
+}
+
+func (r *sqliteObservabilityRepository) CreatePipeline(p *model.TelemetryPipeline) error {
+	query := `
+		INSERT INTO obs_pipelines (
+			id, workspace_id, code, name, signal_type, source, destination,
+			sampling_rate_pct, retention_days, ingest_gb_per_day, status, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		p.ID, p.WorkspaceID, p.Code, p.Name, p.SignalType, p.Source, p.Destination,
+		p.SamplingRatePct, p.RetentionDays, p.IngestGBPerDay, p.Status, p.Owner, p.CreatedAt, p.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteObservabilityRepository) GetPipelineByID(id string) (*model.TelemetryPipeline, error) {
+	query := `
+		SELECT id, workspace_id, code, name, signal_type, source, destination,
+		       sampling_rate_pct, retention_days, ingest_gb_per_day, status, owner, created_at, updated_at
+		FROM obs_pipelines WHERE id = ?
+	`
+	p, err := scanTelemetryPipeline(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("telemetry pipeline not found: %s", id)
+	}
+	return p, err
+}
+
+func (r *sqliteObservabilityRepository) ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SignalType != "" {
+		conds = append(conds, "signal_type = ?")
+		args = append(args, filter.SignalType)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM obs_pipelines "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, signal_type, source, destination,
+		       sampling_rate_pct, retention_days, ingest_gb_per_day, status, owner, created_at, updated_at
+		FROM obs_pipelines %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.TelemetryPipeline, 0)
+	for rows.Next() {
+		p, err := scanTelemetryPipeline(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *p)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteObservabilityRepository) UpdatePipeline(p *model.TelemetryPipeline) error {
+	p.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE obs_pipelines
+		SET sampling_rate_pct = ?, retention_days = ?, ingest_gb_per_day = ?, status = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, p.SamplingRatePct, p.RetentionDays, p.IngestGBPerDay, p.Status, p.UpdatedAt, p.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("telemetry pipeline not found: %s", p.ID)
+	}
+	return nil
+}
+
+func (r *sqliteObservabilityRepository) DeletePipeline(id string) error {
+	res, err := r.db.Exec("DELETE FROM obs_pipelines WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("telemetry pipeline not found: %s", id)
 	}
 	return nil
 }
