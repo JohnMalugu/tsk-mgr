@@ -23,6 +23,12 @@ type ObservabilityRepository interface {
 	ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error)
 	UpdatePipeline(p *model.TelemetryPipeline) error
 	DeletePipeline(id string) error
+
+	CreateAlertRule(rule *model.ObservabilityAlertRule) error
+	GetAlertRuleByID(id string) (*model.ObservabilityAlertRule, error)
+	ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error)
+	RecordAlertFired(id string, at time.Time) error
+	DeleteAlertRule(id string) error
 }
 
 type sqliteObservabilityRepository struct {
@@ -306,6 +312,157 @@ func (r *sqliteObservabilityRepository) DeletePipeline(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("telemetry pipeline not found: %s", id)
+	}
+	return nil
+}
+
+func scanObsAlertRule(row interface{ Scan(...any) error }) (*model.ObservabilityAlertRule, error) {
+	var ar model.ObservabilityAlertRule
+	var sloID, channel sql.NullString
+	var enabledInt int
+	var lastFired sql.NullTime
+	err := row.Scan(
+		&ar.ID, &ar.WorkspaceID, &sloID, &ar.Name, &ar.Severity, &ar.ConditionExpr,
+		&ar.ForDurationSeconds, &ar.BurnRateThreshold, &channel, &enabledInt,
+		&ar.FiringCount, &lastFired, &ar.CreatedAt, &ar.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ar.SLOID = sloID.String
+	ar.RoutingChannel = channel.String
+	ar.Enabled = enabledInt != 0
+	if lastFired.Valid {
+		t := lastFired.Time
+		ar.LastFiredAt = &t
+	}
+	return &ar, nil
+}
+
+func (r *sqliteObservabilityRepository) CreateAlertRule(rule *model.ObservabilityAlertRule) error {
+	enInt := 0
+	if rule.Enabled {
+		enInt = 1
+	}
+	query := `
+		INSERT INTO obs_alert_rules (
+			id, workspace_id, slo_id, name, severity, condition_expr, for_duration_seconds,
+			burn_rate_threshold, routing_channel, enabled, firing_count, last_fired_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		rule.ID, rule.WorkspaceID, rule.SLOID, rule.Name, rule.Severity, rule.ConditionExpr,
+		rule.ForDurationSeconds, rule.BurnRateThreshold, rule.RoutingChannel, enInt,
+		rule.FiringCount, rule.LastFiredAt, rule.CreatedAt, rule.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteObservabilityRepository) GetAlertRuleByID(id string) (*model.ObservabilityAlertRule, error) {
+	query := `
+		SELECT id, workspace_id, slo_id, name, severity, condition_expr, for_duration_seconds,
+		       burn_rate_threshold, routing_channel, enabled, firing_count, last_fired_at, created_at, updated_at
+		FROM obs_alert_rules WHERE id = ?
+	`
+	ar, err := scanObsAlertRule(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("alert rule not found: %s", id)
+	}
+	return ar, err
+}
+
+func (r *sqliteObservabilityRepository) ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SLOID != "" {
+		conds = append(conds, "slo_id = ?")
+		args = append(args, filter.SLOID)
+	}
+	if filter.Severity != "" {
+		conds = append(conds, "severity = ?")
+		args = append(args, filter.Severity)
+	}
+	if filter.Enabled != nil {
+		if *filter.Enabled {
+			conds = append(conds, "enabled = 1")
+		} else {
+			conds = append(conds, "enabled = 0")
+		}
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM obs_alert_rules "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, slo_id, name, severity, condition_expr, for_duration_seconds,
+		       burn_rate_threshold, routing_channel, enabled, firing_count, last_fired_at, created_at, updated_at
+		FROM obs_alert_rules %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	rules := make([]model.ObservabilityAlertRule, 0)
+	for rows.Next() {
+		ar, err := scanObsAlertRule(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		rules = append(rules, *ar)
+	}
+	return rules, total, rows.Err()
+}
+
+func (r *sqliteObservabilityRepository) RecordAlertFired(id string, at time.Time) error {
+	res, err := r.db.Exec(
+		`UPDATE obs_alert_rules SET firing_count = firing_count + 1, last_fired_at = ?, updated_at = ? WHERE id = ?`,
+		at, at, id,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("alert rule not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteObservabilityRepository) DeleteAlertRule(id string) error {
+	res, err := r.db.Exec("DELETE FROM obs_alert_rules WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("alert rule not found: %s", id)
 	}
 	return nil
 }
