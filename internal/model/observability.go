@@ -332,3 +332,51 @@ func (r *CreateTraceAnomalyRequest) Validate() error {
 type ResolveTraceAnomalyRequest struct {
 	Resolution string `json:"resolution"`
 }
+
+// SLOFilter filters SLO listing queries
+type SLOFilter struct {
+	WorkspaceID string
+	ServiceName string
+	SLIType     string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// TelemetryPipelineFilter filters telemetry pipeline listing queries
+type TelemetryPipelineFilter struct {
+	WorkspaceID string
+	SignalType  string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// ObsAlertRuleFilter filters observability alert rule queries
+type ObsAlertRuleFilter struct {
+	WorkspaceID string
+	SLOID       string
+	Severity    string
+	Enabled     *bool
+	Limit       int
+	Offset      int
+}
+
+// SyntheticProbeFilter filters synthetic probe queries
+type SyntheticProbeFilter struct {
+	WorkspaceID string
+	ProbeType   string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// TraceAnomalyFilter filters distributed trace anomaly queries
+type TraceAnomalyFilter struct {
+	WorkspaceID string
+	ServiceName string
+	AnomalyType string
+	Status      string
+	Limit       int
+	Offset      int
+}
