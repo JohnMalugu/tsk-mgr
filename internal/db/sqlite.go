@@ -5059,6 +5059,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	obsSyntheticProbesQuery := `
+	CREATE TABLE IF NOT EXISTS obs_synthetic_probes (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		probe_type TEXT NOT NULL DEFAULT 'http',
+		target_url TEXT NOT NULL,
+		regions TEXT NOT NULL DEFAULT 'us-east-1,eu-west-1',
+		interval_seconds INTEGER NOT NULL DEFAULT 60,
+		timeout_ms INTEGER NOT NULL DEFAULT 5000,
+		uptime_pct REAL NOT NULL DEFAULT 100,
+		last_latency_ms REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'passing',
+		last_checked_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(obsSyntheticProbesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
