@@ -29,6 +29,12 @@ type ObservabilityRepository interface {
 	ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error)
 	RecordAlertFired(id string, at time.Time) error
 	DeleteAlertRule(id string) error
+
+	CreateProbe(probe *model.SyntheticProbe) error
+	GetProbeByID(id string) (*model.SyntheticProbe, error)
+	ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error)
+	UpdateProbe(probe *model.SyntheticProbe) error
+	DeleteProbe(id string) error
 }
 
 type sqliteObservabilityRepository struct {
@@ -455,6 +461,7 @@ func (r *sqliteObservabilityRepository) RecordAlertFired(id string, at time.Time
 	return nil
 }
 
+
 func (r *sqliteObservabilityRepository) DeleteAlertRule(id string) error {
 	res, err := r.db.Exec("DELETE FROM obs_alert_rules WHERE id = ?", id)
 	if err != nil {
@@ -463,6 +470,144 @@ func (r *sqliteObservabilityRepository) DeleteAlertRule(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("alert rule not found: %s", id)
+	}
+	return nil
+}
+
+func scanSyntheticProbe(row interface{ Scan(...any) error }) (*model.SyntheticProbe, error) {
+	var sp model.SyntheticProbe
+	var lastChecked sql.NullTime
+	err := row.Scan(
+		&sp.ID, &sp.WorkspaceID, &sp.Name, &sp.ProbeType, &sp.TargetURL, &sp.Regions,
+		&sp.IntervalSeconds, &sp.TimeoutMS, &sp.UptimePct, &sp.LastLatencyMS,
+		&sp.Status, &lastChecked, &sp.CreatedAt, &sp.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if lastChecked.Valid {
+		t := lastChecked.Time
+		sp.LastCheckedAt = &t
+	}
+	return &sp, nil
+}
+
+func (r *sqliteObservabilityRepository) CreateProbe(probe *model.SyntheticProbe) error {
+	query := `
+		INSERT INTO obs_synthetic_probes (
+			id, workspace_id, name, probe_type, target_url, regions, interval_seconds,
+			timeout_ms, uptime_pct, last_latency_ms, status, last_checked_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		probe.ID, probe.WorkspaceID, probe.Name, probe.ProbeType, probe.TargetURL, probe.Regions,
+		probe.IntervalSeconds, probe.TimeoutMS, probe.UptimePct, probe.LastLatencyMS,
+		probe.Status, probe.LastCheckedAt, probe.CreatedAt, probe.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteObservabilityRepository) GetProbeByID(id string) (*model.SyntheticProbe, error) {
+	query := `
+		SELECT id, workspace_id, name, probe_type, target_url, regions, interval_seconds,
+		       timeout_ms, uptime_pct, last_latency_ms, status, last_checked_at, created_at, updated_at
+		FROM obs_synthetic_probes WHERE id = ?
+	`
+	sp, err := scanSyntheticProbe(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("synthetic probe not found: %s", id)
+	}
+	return sp, err
+}
+
+func (r *sqliteObservabilityRepository) ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ProbeType != "" {
+		conds = append(conds, "probe_type = ?")
+		args = append(args, filter.ProbeType)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM obs_synthetic_probes "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, name, probe_type, target_url, regions, interval_seconds,
+		       timeout_ms, uptime_pct, last_latency_ms, status, last_checked_at, created_at, updated_at
+		FROM obs_synthetic_probes %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	probes := make([]model.SyntheticProbe, 0)
+	for rows.Next() {
+		sp, err := scanSyntheticProbe(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		probes = append(probes, *sp)
+	}
+	return probes, total, rows.Err()
+}
+
+func (r *sqliteObservabilityRepository) UpdateProbe(probe *model.SyntheticProbe) error {
+	probe.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE obs_synthetic_probes
+		SET uptime_pct = ?, last_latency_ms = ?, status = ?, last_checked_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, probe.UptimePct, probe.LastLatencyMS, probe.Status, probe.LastCheckedAt, probe.UpdatedAt, probe.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("synthetic probe not found: %s", probe.ID)
+	}
+	return nil
+}
+
+func (r *sqliteObservabilityRepository) DeleteProbe(id string) error {
+	res, err := r.db.Exec("DELETE FROM obs_synthetic_probes WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("synthetic probe not found: %s", id)
 	}
 	return nil
 }
