@@ -24,6 +24,12 @@ type ObservabilityService interface {
 	ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error)
 	UpdatePipeline(id string, req model.UpdateTelemetryPipelineRequest) (*model.TelemetryPipeline, error)
 	DeletePipeline(id string) error
+
+	CreateAlertRule(req model.CreateObsAlertRuleRequest) (*model.ObservabilityAlertRule, error)
+	GetAlertRule(id string) (*model.ObservabilityAlertRule, error)
+	ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error)
+	TriggerAlertRule(id string) (*model.ObservabilityAlertRule, error)
+	DeleteAlertRule(id string) error
 }
 
 type observabilityService struct {
@@ -209,4 +215,70 @@ func (s *observabilityService) UpdatePipeline(id string, req model.UpdateTelemet
 
 func (s *observabilityService) DeletePipeline(id string) error {
 	return s.repo.DeletePipeline(id)
+}
+
+func (s *observabilityService) CreateAlertRule(req model.CreateObsAlertRuleRequest) (*model.ObservabilityAlertRule, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	sev := req.Severity
+	if sev == "" {
+		sev = model.ObsSeverityWarning
+	}
+	dur := req.ForDurationSeconds
+	if dur <= 0 {
+		dur = 300
+	}
+	br := req.BurnRateThreshold
+	if br <= 0 {
+		br = 2.0
+	}
+	en := true
+	if req.Enabled != nil {
+		en = *req.Enabled
+	}
+
+	rule := &model.ObservabilityAlertRule{
+		ID:                 "oar_" + uuid.New().String(),
+		WorkspaceID:        ws,
+		SLOID:              req.SLOID,
+		Name:               strings.TrimSpace(req.Name),
+		Severity:           sev,
+		ConditionExpr:      strings.TrimSpace(req.ConditionExpr),
+		ForDurationSeconds: dur,
+		BurnRateThreshold:  br,
+		RoutingChannel:     req.RoutingChannel,
+		Enabled:            en,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+
+	if err := s.repo.CreateAlertRule(rule); err != nil {
+		return nil, err
+	}
+	return rule, nil
+}
+
+func (s *observabilityService) GetAlertRule(id string) (*model.ObservabilityAlertRule, error) {
+	return s.repo.GetAlertRuleByID(id)
+}
+
+func (s *observabilityService) ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error) {
+	return s.repo.ListAlertRules(filter)
+}
+
+func (s *observabilityService) TriggerAlertRule(id string) (*model.ObservabilityAlertRule, error) {
+	if err := s.repo.RecordAlertFired(id, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetAlertRuleByID(id)
+}
+
+func (s *observabilityService) DeleteAlertRule(id string) error {
+	return s.repo.DeleteAlertRule(id)
 }
