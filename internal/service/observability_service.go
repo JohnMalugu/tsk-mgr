@@ -36,6 +36,12 @@ type ObservabilityService interface {
 	ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error)
 	RecordProbeCheck(id string, req model.RecordProbeCheckRequest) (*model.SyntheticProbe, error)
 	DeleteProbe(id string) error
+
+	CreateAnomaly(req model.CreateTraceAnomalyRequest) (*model.TraceAnomaly, error)
+	GetAnomaly(id string) (*model.TraceAnomaly, error)
+	ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error)
+	ResolveAnomaly(id string, req model.ResolveTraceAnomalyRequest) (*model.TraceAnomaly, error)
+	DeleteAnomaly(id string) error
 }
 
 type observabilityService struct {
@@ -366,4 +372,65 @@ func (s *observabilityService) RecordProbeCheck(id string, req model.RecordProbe
 
 func (s *observabilityService) DeleteProbe(id string) error {
 	return s.repo.DeleteProbe(id)
+}
+
+func (s *observabilityService) CreateAnomaly(req model.CreateTraceAnomalyRequest) (*model.TraceAnomaly, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	at := req.AnomalyType
+	if at == "" {
+		at = model.AnomalyLatencySpike
+	}
+
+	anom := &model.TraceAnomaly{
+		ID:            "tanm_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		ServiceName:   strings.TrimSpace(req.ServiceName),
+		OperationName: strings.TrimSpace(req.OperationName),
+		AnomalyType:   at,
+		P99MS:         req.P99MS,
+		BaselineP99MS: req.BaselineP99MS,
+		TraceID:       req.TraceID,
+		Status:        model.TraceAnomalyOpen,
+		DetectedAt:    now,
+		UpdatedAt:     now,
+	}
+
+	if err := s.repo.CreateAnomaly(anom); err != nil {
+		return nil, err
+	}
+	return anom, nil
+}
+
+func (s *observabilityService) GetAnomaly(id string) (*model.TraceAnomaly, error) {
+	return s.repo.GetAnomalyByID(id)
+}
+
+func (s *observabilityService) ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error) {
+	return s.repo.ListAnomalies(filter)
+}
+
+func (s *observabilityService) ResolveAnomaly(id string, req model.ResolveTraceAnomalyRequest) (*model.TraceAnomaly, error) {
+	anom, err := s.repo.GetAnomalyByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	anom.Status = model.TraceAnomalyResolved
+	anom.Resolution = strings.TrimSpace(req.Resolution)
+	anom.ResolvedAt = &now
+	if err := s.repo.UpdateAnomaly(anom); err != nil {
+		return nil, err
+	}
+	return anom, nil
+}
+
+func (s *observabilityService) DeleteAnomaly(id string) error {
+	return s.repo.DeleteAnomaly(id)
 }
