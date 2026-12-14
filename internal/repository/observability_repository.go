@@ -35,6 +35,12 @@ type ObservabilityRepository interface {
 	ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error)
 	UpdateProbe(probe *model.SyntheticProbe) error
 	DeleteProbe(id string) error
+
+	CreateAnomaly(anom *model.TraceAnomaly) error
+	GetAnomalyByID(id string) (*model.TraceAnomaly, error)
+	ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error)
+	UpdateAnomaly(anom *model.TraceAnomaly) error
+	DeleteAnomaly(id string) error
 }
 
 type sqliteObservabilityRepository struct {
@@ -608,6 +614,151 @@ func (r *sqliteObservabilityRepository) DeleteProbe(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("synthetic probe not found: %s", id)
+	}
+	return nil
+}
+
+func scanTraceAnomaly(row interface{ Scan(...any) error }) (*model.TraceAnomaly, error) {
+	var ta model.TraceAnomaly
+	var traceID, resolution sql.NullString
+	var resolved sql.NullTime
+	err := row.Scan(
+		&ta.ID, &ta.WorkspaceID, &ta.ServiceName, &ta.OperationName, &ta.AnomalyType,
+		&ta.P99MS, &ta.BaselineP99MS, &traceID, &ta.Status, &resolution,
+		&ta.DetectedAt, &resolved, &ta.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ta.TraceID = traceID.String
+	ta.Resolution = resolution.String
+	if resolved.Valid {
+		t := resolved.Time
+		ta.ResolvedAt = &t
+	}
+	return &ta, nil
+}
+
+func (r *sqliteObservabilityRepository) CreateAnomaly(anom *model.TraceAnomaly) error {
+	query := `
+		INSERT INTO obs_trace_anomalies (
+			id, workspace_id, service_name, operation_name, anomaly_type,
+			p99_ms, baseline_p99_ms, trace_id, status, resolution, detected_at, resolved_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		anom.ID, anom.WorkspaceID, anom.ServiceName, anom.OperationName, anom.AnomalyType,
+		anom.P99MS, anom.BaselineP99MS, anom.TraceID, anom.Status, anom.Resolution,
+		anom.DetectedAt, anom.ResolvedAt, anom.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteObservabilityRepository) GetAnomalyByID(id string) (*model.TraceAnomaly, error) {
+	query := `
+		SELECT id, workspace_id, service_name, operation_name, anomaly_type,
+		       p99_ms, baseline_p99_ms, trace_id, status, resolution, detected_at, resolved_at, updated_at
+		FROM obs_trace_anomalies WHERE id = ?
+	`
+	ta, err := scanTraceAnomaly(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("trace anomaly not found: %s", id)
+	}
+	return ta, err
+}
+
+func (r *sqliteObservabilityRepository) ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ServiceName != "" {
+		conds = append(conds, "service_name = ?")
+		args = append(args, filter.ServiceName)
+	}
+	if filter.AnomalyType != "" {
+		conds = append(conds, "anomaly_type = ?")
+		args = append(args, filter.AnomalyType)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM obs_trace_anomalies "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, service_name, operation_name, anomaly_type,
+		       p99_ms, baseline_p99_ms, trace_id, status, resolution, detected_at, resolved_at, updated_at
+		FROM obs_trace_anomalies %s
+		ORDER BY detected_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	anomalies := make([]model.TraceAnomaly, 0)
+	for rows.Next() {
+		ta, err := scanTraceAnomaly(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		anomalies = append(anomalies, *ta)
+	}
+	return anomalies, total, rows.Err()
+}
+
+func (r *sqliteObservabilityRepository) UpdateAnomaly(anom *model.TraceAnomaly) error {
+	anom.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE obs_trace_anomalies
+		SET status = ?, resolution = ?, resolved_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, anom.Status, anom.Resolution, anom.ResolvedAt, anom.UpdatedAt, anom.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("trace anomaly not found: %s", anom.ID)
+	}
+	return nil
+}
+
+func (r *sqliteObservabilityRepository) DeleteAnomaly(id string) error {
+	res, err := r.db.Exec("DELETE FROM obs_trace_anomalies WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("trace anomaly not found: %s", id)
 	}
 	return nil
 }
