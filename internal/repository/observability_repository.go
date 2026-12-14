@@ -762,3 +762,37 @@ func (r *sqliteObservabilityRepository) DeleteAnomaly(id string) error {
 	}
 	return nil
 }
+
+func (r *sqliteObservabilityRepository) getSignalBreakdown(workspaceID string) map[string]int {
+	breakdown := make(map[string]int)
+	rows, err := r.db.Query(`SELECT signal_type, COUNT(*) FROM obs_pipelines WHERE workspace_id = ? GROUP BY signal_type`, workspaceID)
+	if err != nil {
+		return breakdown
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sig string
+		var cnt int
+		if scanErr := rows.Scan(&sig, &cnt); scanErr == nil {
+			breakdown[sig] = cnt
+		}
+	}
+	return breakdown
+}
+
+func (r *sqliteObservabilityRepository) getAnomalyTypeBreakdown(workspaceID string) map[string]int {
+	breakdown := make(map[string]int)
+	rows, err := r.db.Query(`SELECT anomaly_type, COUNT(*) FROM obs_trace_anomalies WHERE workspace_id = ? GROUP BY anomaly_type`, workspaceID)
+	if err != nil {
+		return breakdown
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var at string
+		var cnt int
+		if scanErr := rows.Scan(&at, &cnt); scanErr == nil {
+			breakdown[at] = cnt
+		}
+	}
+	return breakdown
+}
