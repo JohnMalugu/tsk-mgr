@@ -30,6 +30,12 @@ type ObservabilityService interface {
 	ListAlertRules(filter model.ObsAlertRuleFilter) ([]model.ObservabilityAlertRule, int, error)
 	TriggerAlertRule(id string) (*model.ObservabilityAlertRule, error)
 	DeleteAlertRule(id string) error
+
+	CreateProbe(req model.CreateSyntheticProbeRequest) (*model.SyntheticProbe, error)
+	GetProbe(id string) (*model.SyntheticProbe, error)
+	ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error)
+	RecordProbeCheck(id string, req model.RecordProbeCheckRequest) (*model.SyntheticProbe, error)
+	DeleteProbe(id string) error
 }
 
 type observabilityService struct {
@@ -281,4 +287,83 @@ func (s *observabilityService) TriggerAlertRule(id string) (*model.Observability
 
 func (s *observabilityService) DeleteAlertRule(id string) error {
 	return s.repo.DeleteAlertRule(id)
+}
+
+func (s *observabilityService) CreateProbe(req model.CreateSyntheticProbeRequest) (*model.SyntheticProbe, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	pt := req.ProbeType
+	if pt == "" {
+		pt = model.ProbeTypeHTTP
+	}
+	regions := strings.TrimSpace(req.Regions)
+	if regions == "" {
+		regions = "us-east-1,eu-west-1"
+	}
+	interval := req.IntervalSeconds
+	if interval <= 0 {
+		interval = 60
+	}
+	timeout := req.TimeoutMS
+	if timeout <= 0 {
+		timeout = 5000
+	}
+
+	probe := &model.SyntheticProbe{
+		ID:              "prb_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		Name:            strings.TrimSpace(req.Name),
+		ProbeType:       pt,
+		TargetURL:       strings.TrimSpace(req.TargetURL),
+		Regions:         regions,
+		IntervalSeconds: interval,
+		TimeoutMS:       timeout,
+		UptimePct:       100.0,
+		Status:          model.ProbeStatusPassing,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := s.repo.CreateProbe(probe); err != nil {
+		return nil, err
+	}
+	return probe, nil
+}
+
+func (s *observabilityService) GetProbe(id string) (*model.SyntheticProbe, error) {
+	return s.repo.GetProbeByID(id)
+}
+
+func (s *observabilityService) ListProbes(filter model.SyntheticProbeFilter) ([]model.SyntheticProbe, int, error) {
+	return s.repo.ListProbes(filter)
+}
+
+func (s *observabilityService) RecordProbeCheck(id string, req model.RecordProbeCheckRequest) (*model.SyntheticProbe, error) {
+	probe, err := s.repo.GetProbeByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	probe.LastLatencyMS = req.LatencyMS
+	if req.UptimePct >= 0 && req.UptimePct <= 100 {
+		probe.UptimePct = req.UptimePct
+	}
+	if req.Status != "" {
+		probe.Status = req.Status
+	}
+	probe.LastCheckedAt = &now
+	if err := s.repo.UpdateProbe(probe); err != nil {
+		return nil, err
+	}
+	return probe, nil
+}
+
+func (s *observabilityService) DeleteProbe(id string) error {
+	return s.repo.DeleteProbe(id)
 }
