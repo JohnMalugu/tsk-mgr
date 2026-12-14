@@ -268,3 +268,67 @@ type RecordProbeCheckRequest struct {
 	UptimePct float64              `json:"uptime_pct"`
 	Status    SyntheticProbeStatus `json:"status"`
 }
+
+// TraceAnomalyType categorizes an anomalous distributed trace pattern
+type TraceAnomalyType string
+
+const (
+	AnomalyLatencySpike    TraceAnomalyType = "latency_spike"
+	AnomalyErrorBurst      TraceAnomalyType = "error_burst"
+	AnomalyNPlusOneQuery   TraceAnomalyType = "n_plus_one_query"
+	AnomalyTimeoutCascade  TraceAnomalyType = "timeout_cascade"
+	AnomalyRetryStorm      TraceAnomalyType = "retry_storm"
+)
+
+// TraceAnomalyStatus represents the triage state of a trace anomaly
+type TraceAnomalyStatus string
+
+const (
+	TraceAnomalyOpen          TraceAnomalyStatus = "open"
+	TraceAnomalyInvestigating TraceAnomalyStatus = "investigating"
+	TraceAnomalyResolved      TraceAnomalyStatus = "resolved"
+)
+
+// TraceAnomaly represents an automatically detected distributed tracing anomaly
+type TraceAnomaly struct {
+	ID            string             `json:"id"`
+	WorkspaceID   string             `json:"workspace_id"`
+	ServiceName   string             `json:"service_name"`
+	OperationName string             `json:"operation_name"`
+	AnomalyType   TraceAnomalyType   `json:"anomaly_type"`
+	P99MS         float64            `json:"p99_ms"`
+	BaselineP99MS float64            `json:"baseline_p99_ms"`
+	TraceID       string             `json:"trace_id,omitempty"`
+	Status        TraceAnomalyStatus `json:"status"`
+	Resolution    string             `json:"resolution,omitempty"`
+	DetectedAt    time.Time          `json:"detected_at"`
+	ResolvedAt    *time.Time         `json:"resolved_at,omitempty"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+// CreateTraceAnomalyRequest is the payload to record a trace anomaly
+type CreateTraceAnomalyRequest struct {
+	WorkspaceID   string           `json:"workspace_id"`
+	ServiceName   string           `json:"service_name"`
+	OperationName string           `json:"operation_name"`
+	AnomalyType   TraceAnomalyType `json:"anomaly_type"`
+	P99MS         float64          `json:"p99_ms"`
+	BaselineP99MS float64          `json:"baseline_p99_ms"`
+	TraceID       string           `json:"trace_id,omitempty"`
+}
+
+// Validate checks CreateTraceAnomalyRequest fields
+func (r *CreateTraceAnomalyRequest) Validate() error {
+	if strings.TrimSpace(r.ServiceName) == "" {
+		return errors.New("service_name is required")
+	}
+	if strings.TrimSpace(r.OperationName) == "" {
+		return errors.New("operation_name is required")
+	}
+	return nil
+}
+
+// ResolveTraceAnomalyRequest resolves a trace anomaly with a root-cause note
+type ResolveTraceAnomalyRequest struct {
+	Resolution string `json:"resolution"`
+}
