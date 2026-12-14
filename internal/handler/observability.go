@@ -367,3 +367,79 @@ func (h *ObservabilityHandler) HandleDeleteProbe(w http.ResponseWriter, r *http.
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateAnomaly handles POST /v2/observability/anomalies
+func (h *ObservabilityHandler) HandleCreateAnomaly(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateTraceAnomalyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getObsWorkspaceID(r)
+	}
+	anom, err := h.svc.CreateAnomaly(req)
+	if err != nil {
+		writeObsError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusCreated, anom)
+}
+
+// HandleListAnomalies handles GET /v2/observability/anomalies
+func (h *ObservabilityHandler) HandleListAnomalies(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseObsPagination(r)
+	filter := model.TraceAnomalyFilter{
+		WorkspaceID: getObsWorkspaceID(r),
+		ServiceName: r.URL.Query().Get("service_name"),
+		AnomalyType: r.URL.Query().Get("anomaly_type"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	anomalies, total, err := h.svc.ListAnomalies(filter)
+	if err != nil {
+		writeObsError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, map[string]any{
+		"anomalies": anomalies,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetAnomaly handles GET /v2/observability/anomalies/{id}
+func (h *ObservabilityHandler) HandleGetAnomaly(w http.ResponseWriter, r *http.Request, id string) {
+	anom, err := h.svc.GetAnomaly(id)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, anom)
+}
+
+// HandleResolveAnomaly handles POST /v2/observability/anomalies/{id}/resolve
+func (h *ObservabilityHandler) HandleResolveAnomaly(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.ResolveTraceAnomalyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	anom, err := h.svc.ResolveAnomaly(id, req)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, anom)
+}
+
+// HandleDeleteAnomaly handles DELETE /v2/observability/anomalies/{id}
+func (h *ObservabilityHandler) HandleDeleteAnomaly(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAnomaly(id); err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
