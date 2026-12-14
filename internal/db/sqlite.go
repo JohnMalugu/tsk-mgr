@@ -4989,6 +4989,30 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	obsSLOsQuery := `
+	CREATE TABLE IF NOT EXISTS obs_slos (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		service_name TEXT NOT NULL,
+		sli_type TEXT NOT NULL DEFAULT 'availability',
+		target_pct REAL NOT NULL DEFAULT 99.9,
+		window_days INTEGER NOT NULL DEFAULT 30,
+		error_budget_total_minutes REAL NOT NULL DEFAULT 43.2,
+		error_budget_remaining_pct REAL NOT NULL DEFAULT 100,
+		burn_rate REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'healthy',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(obsSLOsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
