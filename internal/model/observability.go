@@ -76,3 +76,75 @@ type RecordSLOBurnRequest struct {
 	BurnedMinutes float64 `json:"burned_minutes"`
 	BurnRate      float64 `json:"burn_rate"`
 }
+
+// TelemetrySignalType represents the OpenTelemetry signal processed by a pipeline
+type TelemetrySignalType string
+
+const (
+	SignalMetrics  TelemetrySignalType = "metrics"
+	SignalLogs     TelemetrySignalType = "logs"
+	SignalTraces   TelemetrySignalType = "traces"
+	SignalProfiles TelemetrySignalType = "profiles"
+)
+
+// TelemetryPipelineStatus represents the operational status of a telemetry pipeline
+type TelemetryPipelineStatus string
+
+const (
+	TelemetryPipelineActive   TelemetryPipelineStatus = "active"
+	TelemetryPipelineDegraded TelemetryPipelineStatus = "degraded"
+	TelemetryPipelinePaused   TelemetryPipelineStatus = "paused"
+)
+
+// TelemetryPipeline represents an observability data ingestion & routing pipeline
+type TelemetryPipeline struct {
+	ID              string                  `json:"id"`
+	WorkspaceID     string                  `json:"workspace_id"`
+	Code            string                  `json:"code"`
+	Name            string                  `json:"name"`
+	SignalType      TelemetrySignalType     `json:"signal_type"`
+	Source          string                  `json:"source"`
+	Destination     string                  `json:"destination"`
+	SamplingRatePct float64                 `json:"sampling_rate_pct"`
+	RetentionDays   int                     `json:"retention_days"`
+	IngestGBPerDay  float64                 `json:"ingest_gb_per_day"`
+	Status          TelemetryPipelineStatus `json:"status"`
+	Owner           string                  `json:"owner,omitempty"`
+	CreatedAt       time.Time               `json:"created_at"`
+	UpdatedAt       time.Time               `json:"updated_at"`
+}
+
+// CreateTelemetryPipelineRequest is the payload to register a telemetry pipeline
+type CreateTelemetryPipelineRequest struct {
+	WorkspaceID     string              `json:"workspace_id"`
+	Name            string              `json:"name"`
+	SignalType      TelemetrySignalType `json:"signal_type"`
+	Source          string              `json:"source"`
+	Destination     string              `json:"destination"`
+	SamplingRatePct float64             `json:"sampling_rate_pct"`
+	RetentionDays   int                 `json:"retention_days"`
+	IngestGBPerDay  float64             `json:"ingest_gb_per_day"`
+	Owner           string              `json:"owner,omitempty"`
+}
+
+// Validate checks CreateTelemetryPipelineRequest fields
+func (r *CreateTelemetryPipelineRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("pipeline name is required")
+	}
+	if strings.TrimSpace(r.Source) == "" || strings.TrimSpace(r.Destination) == "" {
+		return errors.New("source and destination are required")
+	}
+	if r.SamplingRatePct < 0 || r.SamplingRatePct > 100 {
+		return errors.New("sampling_rate_pct must be between 0 and 100")
+	}
+	return nil
+}
+
+// UpdateTelemetryPipelineRequest updates pipeline sampling, retention, ingest, or status
+type UpdateTelemetryPipelineRequest struct {
+	SamplingRatePct *float64                 `json:"sampling_rate_pct,omitempty"`
+	RetentionDays   *int                     `json:"retention_days,omitempty"`
+	IngestGBPerDay  *float64                 `json:"ingest_gb_per_day,omitempty"`
+	Status          *TelemetryPipelineStatus `json:"status,omitempty"`
+}
