@@ -5036,6 +5036,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	obsAlertRulesQuery := `
+	CREATE TABLE IF NOT EXISTS obs_alert_rules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		slo_id TEXT,
+		name TEXT NOT NULL,
+		severity TEXT NOT NULL DEFAULT 'warning',
+		condition_expr TEXT NOT NULL,
+		for_duration_seconds INTEGER NOT NULL DEFAULT 300,
+		burn_rate_threshold REAL NOT NULL DEFAULT 2.0,
+		routing_channel TEXT,
+		enabled INTEGER NOT NULL DEFAULT 1,
+		firing_count INTEGER NOT NULL DEFAULT 0,
+		last_fired_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(obsAlertRulesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
