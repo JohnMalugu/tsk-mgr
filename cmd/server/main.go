@@ -291,6 +291,10 @@ func main() {
 	chaosSvc := service.NewChaosService(chaosRepo)
 	handler.InitChaosHandler(chaosSvc)
 
+	obsRepo := repository.NewObservabilityRepository(sqliteDB)
+	obsSvc := service.NewObservabilityService(obsRepo)
+	handler.InitObservabilityHandler(obsSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
