@@ -18,6 +18,12 @@ type ObservabilityService interface {
 	ListSLOs(filter model.SLOFilter) ([]model.SLO, int, error)
 	RecordSLOBurn(id string, req model.RecordSLOBurnRequest) (*model.SLO, error)
 	DeleteSLO(id string) error
+
+	CreatePipeline(req model.CreateTelemetryPipelineRequest) (*model.TelemetryPipeline, error)
+	GetPipeline(id string) (*model.TelemetryPipeline, error)
+	ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error)
+	UpdatePipeline(id string, req model.UpdateTelemetryPipelineRequest) (*model.TelemetryPipeline, error)
+	DeletePipeline(id string) error
 }
 
 type observabilityService struct {
@@ -120,4 +126,87 @@ func (s *observabilityService) RecordSLOBurn(id string, req model.RecordSLOBurnR
 		return nil, err
 	}
 	return slo, nil
+}
+
+func (s *observabilityService) CreatePipeline(req model.CreateTelemetryPipelineRequest) (*model.TelemetryPipeline, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	sig := req.SignalType
+	if sig == "" {
+		sig = model.SignalMetrics
+	}
+	sampling := req.SamplingRatePct
+	if sampling == 0 {
+		sampling = 100
+	}
+	ret := req.RetentionDays
+	if ret <= 0 {
+		ret = 30
+	}
+
+	p := &model.TelemetryPipeline{
+		ID:              "pipe_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		Code:            "PIP-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:            strings.TrimSpace(req.Name),
+		SignalType:      sig,
+		Source:          strings.TrimSpace(req.Source),
+		Destination:     strings.TrimSpace(req.Destination),
+		SamplingRatePct: sampling,
+		RetentionDays:   ret,
+		IngestGBPerDay:  req.IngestGBPerDay,
+		Status:          model.TelemetryPipelineActive,
+		Owner:           req.Owner,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := s.repo.CreatePipeline(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *observabilityService) GetPipeline(id string) (*model.TelemetryPipeline, error) {
+	return s.repo.GetPipelineByID(id)
+}
+
+func (s *observabilityService) ListPipelines(filter model.TelemetryPipelineFilter) ([]model.TelemetryPipeline, int, error) {
+	return s.repo.ListPipelines(filter)
+}
+
+func (s *observabilityService) UpdatePipeline(id string, req model.UpdateTelemetryPipelineRequest) (*model.TelemetryPipeline, error) {
+	p, err := s.repo.GetPipelineByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.SamplingRatePct != nil {
+		if *req.SamplingRatePct < 0 || *req.SamplingRatePct > 100 {
+			return nil, fmt.Errorf("sampling_rate_pct must be between 0 and 100")
+		}
+		p.SamplingRatePct = *req.SamplingRatePct
+	}
+	if req.RetentionDays != nil && *req.RetentionDays > 0 {
+		p.RetentionDays = *req.RetentionDays
+	}
+	if req.IngestGBPerDay != nil && *req.IngestGBPerDay >= 0 {
+		p.IngestGBPerDay = *req.IngestGBPerDay
+	}
+	if req.Status != nil {
+		p.Status = *req.Status
+	}
+	if err := s.repo.UpdatePipeline(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *observabilityService) DeletePipeline(id string) error {
+	return s.repo.DeletePipeline(id)
 }
