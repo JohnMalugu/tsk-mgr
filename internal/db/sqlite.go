@@ -5600,6 +5600,13 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_chaos_exp_ws_status ON chaos_experiments(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_chaos_exp_svc ON chaos_experiments(target_service);
 	CREATE INDEX IF NOT EXISTS idx_chaos_gd_ws_status ON chaos_gamedays(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_obs_slos_ws_status ON obs_slos(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_obs_slos_ws_svc ON obs_slos(workspace_id, service_name);
+	CREATE INDEX IF NOT EXISTS idx_obs_pipe_ws_sig ON obs_pipelines(workspace_id, signal_type);
+	CREATE INDEX IF NOT EXISTS idx_obs_alerts_ws_slo ON obs_alert_rules(workspace_id, slo_id);
+	CREATE INDEX IF NOT EXISTS idx_obs_probes_ws_status ON obs_synthetic_probes(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_obs_anom_ws_status ON obs_trace_anomalies(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_obs_anom_ws_svc ON obs_trace_anomalies(workspace_id, service_name);
 	`
 
 	_, err = db.Exec(indexQuery)
