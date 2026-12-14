@@ -41,6 +41,8 @@ type ObservabilityRepository interface {
 	ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error)
 	UpdateAnomaly(anom *model.TraceAnomaly) error
 	DeleteAnomaly(id string) error
+
+	GetObservabilityAnalytics(workspaceID string) (*model.ObservabilityAnalytics, error)
 }
 
 type sqliteObservabilityRepository struct {
@@ -795,4 +797,63 @@ func (r *sqliteObservabilityRepository) getAnomalyTypeBreakdown(workspaceID stri
 		}
 	}
 	return breakdown
+}
+
+func (r *sqliteObservabilityRepository) GetObservabilityAnalytics(workspaceID string) (*model.ObservabilityAnalytics, error) {
+	a := &model.ObservabilityAnalytics{
+		WorkspaceID:          workspaceID,
+		SignalBreakdown:      r.getSignalBreakdown(workspaceID),
+		AnomalyTypeBreakdown: r.getAnomalyTypeBreakdown(workspaceID),
+		EvaluatedAt:          time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_slos WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSLOs)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_slos WHERE workspace_id = ? AND status = 'healthy'`, workspaceID).Scan(&a.HealthySLOs)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_slos WHERE workspace_id = ? AND status = 'breached'`, workspaceID).Scan(&a.BreachedSLOs)
+
+	var avgBudget sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(error_budget_remaining_pct) FROM obs_slos WHERE workspace_id = ?`, workspaceID).Scan(&avgBudget)
+	if avgBudget.Valid {
+		a.AvgErrorBudgetRemainPct = avgBudget.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_pipelines WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActivePipelines)
+	var sumIngest sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT SUM(ingest_gb_per_day) FROM obs_pipelines WHERE workspace_id = ?`, workspaceID).Scan(&sumIngest)
+	if sumIngest.Valid {
+		a.TotalIngestGBPerDay = sumIngest.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_alert_rules WHERE workspace_id = ? AND enabled = 1`, workspaceID).Scan(&a.EnabledAlertRules)
+	var sumFirings sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(firing_count) FROM obs_alert_rules WHERE workspace_id = ?`, workspaceID).Scan(&sumFirings)
+	if sumFirings.Valid {
+		a.TotalAlertFirings = int(sumFirings.Int64)
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_synthetic_probes WHERE workspace_id = ? AND status = 'passing'`, workspaceID).Scan(&a.PassingSyntheticProbes)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_synthetic_probes WHERE workspace_id = ? AND status = 'failing'`, workspaceID).Scan(&a.FailingSyntheticProbes)
+	var avgUptime sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(uptime_pct) FROM obs_synthetic_probes WHERE workspace_id = ?`, workspaceID).Scan(&avgUptime)
+	if avgUptime.Valid {
+		a.AvgSyntheticUptimePct = avgUptime.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_trace_anomalies WHERE workspace_id = ? AND status != 'resolved'`, workspaceID).Scan(&a.OpenTraceAnomalies)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM obs_trace_anomalies WHERE workspace_id = ? AND status = 'resolved'`, workspaceID).Scan(&a.ResolvedTraceAnomalies)
+
+	// Composite ObservabilityHealthIndex (0-100)
+	score := 100.0
+	score -= float64(a.BreachedSLOs) * 15.0
+	score -= float64(a.FailingSyntheticProbes) * 10.0
+	score -= float64(a.OpenTraceAnomalies) * 5.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.ObservabilityHealthIndex = score
+
+	return a, nil
 }
