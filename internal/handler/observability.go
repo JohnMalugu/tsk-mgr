@@ -292,3 +292,78 @@ func (h *ObservabilityHandler) HandleDeleteAlertRule(w http.ResponseWriter, r *h
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateProbe handles POST /v2/observability/probes
+func (h *ObservabilityHandler) HandleCreateProbe(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSyntheticProbeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getObsWorkspaceID(r)
+	}
+	probe, err := h.svc.CreateProbe(req)
+	if err != nil {
+		writeObsError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusCreated, probe)
+}
+
+// HandleListProbes handles GET /v2/observability/probes
+func (h *ObservabilityHandler) HandleListProbes(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseObsPagination(r)
+	filter := model.SyntheticProbeFilter{
+		WorkspaceID: getObsWorkspaceID(r),
+		ProbeType:   r.URL.Query().Get("probe_type"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	probes, total, err := h.svc.ListProbes(filter)
+	if err != nil {
+		writeObsError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, map[string]any{
+		"probes": probes,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetProbe handles GET /v2/observability/probes/{id}
+func (h *ObservabilityHandler) HandleGetProbe(w http.ResponseWriter, r *http.Request, id string) {
+	probe, err := h.svc.GetProbe(id)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, probe)
+}
+
+// HandleRecordProbeCheck handles POST /v2/observability/probes/{id}/check
+func (h *ObservabilityHandler) HandleRecordProbeCheck(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.RecordProbeCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	probe, err := h.svc.RecordProbeCheck(id, req)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, probe)
+}
+
+// HandleDeleteProbe handles DELETE /v2/observability/probes/{id}
+func (h *ObservabilityHandler) HandleDeleteProbe(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteProbe(id); err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
