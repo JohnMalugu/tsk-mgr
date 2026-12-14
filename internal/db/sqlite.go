@@ -5082,6 +5082,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	obsTraceAnomaliesQuery := `
+	CREATE TABLE IF NOT EXISTS obs_trace_anomalies (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		service_name TEXT NOT NULL,
+		operation_name TEXT NOT NULL,
+		anomaly_type TEXT NOT NULL DEFAULT 'latency_spike',
+		p99_ms REAL NOT NULL DEFAULT 0,
+		baseline_p99_ms REAL NOT NULL DEFAULT 0,
+		trace_id TEXT,
+		status TEXT NOT NULL DEFAULT 'open',
+		resolution TEXT,
+		detected_at DATETIME NOT NULL,
+		resolved_at DATETIME,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(obsTraceAnomaliesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
