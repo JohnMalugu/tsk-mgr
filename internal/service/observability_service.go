@@ -42,6 +42,8 @@ type ObservabilityService interface {
 	ListAnomalies(filter model.TraceAnomalyFilter) ([]model.TraceAnomaly, int, error)
 	ResolveAnomaly(id string, req model.ResolveTraceAnomalyRequest) (*model.TraceAnomaly, error)
 	DeleteAnomaly(id string) error
+
+	GetAnalytics(workspaceID string) (*model.ObservabilityAnalytics, error)
 }
 
 type observabilityService struct {
@@ -433,4 +435,11 @@ func (s *observabilityService) ResolveAnomaly(id string, req model.ResolveTraceA
 
 func (s *observabilityService) DeleteAnomaly(id string) error {
 	return s.repo.DeleteAnomaly(id)
+}
+
+func (s *observabilityService) GetAnalytics(workspaceID string) (*model.ObservabilityAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetObservabilityAnalytics(workspaceID)
 }
