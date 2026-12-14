@@ -380,3 +380,25 @@ type TraceAnomalyFilter struct {
 	Limit       int
 	Offset      int
 }
+
+// ObservabilityAnalytics summarizes workspace SLOs, telemetry pipelines, synthetics, and trace anomalies
+type ObservabilityAnalytics struct {
+	WorkspaceID              string         `json:"workspace_id"`
+	TotalSLOs                int            `json:"total_slos"`
+	HealthySLOs              int            `json:"healthy_slos"`
+	BreachedSLOs             int            `json:"breached_slos"`
+	AvgErrorBudgetRemainPct  float64        `json:"avg_error_budget_remaining_pct"`
+	ActivePipelines          int            `json:"active_pipelines"`
+	TotalIngestGBPerDay      float64        `json:"total_ingest_gb_per_day"`
+	EnabledAlertRules        int            `json:"enabled_alert_rules"`
+	TotalAlertFirings        int            `json:"total_alert_firings"`
+	PassingSyntheticProbes   int            `json:"passing_synthetic_probes"`
+	FailingSyntheticProbes   int            `json:"failing_synthetic_probes"`
+	AvgSyntheticUptimePct    float64        `json:"avg_synthetic_uptime_pct"`
+	OpenTraceAnomalies       int            `json:"open_trace_anomalies"`
+	ResolvedTraceAnomalies   int            `json:"resolved_trace_anomalies"`
+	SignalBreakdown          map[string]int `json:"signal_breakdown"`
+	AnomalyTypeBreakdown     map[string]int `json:"anomaly_type_breakdown"`
+	ObservabilityHealthIndex float64        `json:"observability_health_index"`
+	EvaluatedAt              time.Time      `json:"evaluated_at"`
+}
