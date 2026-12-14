@@ -217,3 +217,78 @@ func (h *ObservabilityHandler) HandleDeletePipeline(w http.ResponseWriter, r *ht
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateAlertRule handles POST /v2/observability/alerts
+func (h *ObservabilityHandler) HandleCreateAlertRule(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateObsAlertRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeObsError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getObsWorkspaceID(r)
+	}
+	rule, err := h.svc.CreateAlertRule(req)
+	if err != nil {
+		writeObsError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusCreated, rule)
+}
+
+// HandleListAlertRules handles GET /v2/observability/alerts
+func (h *ObservabilityHandler) HandleListAlertRules(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseObsPagination(r)
+	filter := model.ObsAlertRuleFilter{
+		WorkspaceID: getObsWorkspaceID(r),
+		SLOID:       r.URL.Query().Get("slo_id"),
+		Severity:    r.URL.Query().Get("severity"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	if enStr := r.URL.Query().Get("enabled"); enStr != "" {
+		if b, err := strconv.ParseBool(enStr); err == nil {
+			filter.Enabled = &b
+		}
+	}
+	rules, total, err := h.svc.ListAlertRules(filter)
+	if err != nil {
+		writeObsError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, map[string]any{
+		"alerts": rules,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetAlertRule handles GET /v2/observability/alerts/{id}
+func (h *ObservabilityHandler) HandleGetAlertRule(w http.ResponseWriter, r *http.Request, id string) {
+	rule, err := h.svc.GetAlertRule(id)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, rule)
+}
+
+// HandleTriggerAlertRule handles POST /v2/observability/alerts/{id}/trigger
+func (h *ObservabilityHandler) HandleTriggerAlertRule(w http.ResponseWriter, r *http.Request, id string) {
+	rule, err := h.svc.TriggerAlertRule(id)
+	if err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeObsJSON(w, http.StatusOK, rule)
+}
+
+// HandleDeleteAlertRule handles DELETE /v2/observability/alerts/{id}
+func (h *ObservabilityHandler) HandleDeleteAlertRule(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAlertRule(id); err != nil {
+		writeObsError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
