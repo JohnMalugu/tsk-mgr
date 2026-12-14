@@ -148,3 +148,55 @@ type UpdateTelemetryPipelineRequest struct {
 	IngestGBPerDay  *float64                 `json:"ingest_gb_per_day,omitempty"`
 	Status          *TelemetryPipelineStatus `json:"status,omitempty"`
 }
+
+// ObsAlertSeverity represents the urgency tier of an observability alert rule
+type ObsAlertSeverity string
+
+const (
+	ObsSeverityInfo     ObsAlertSeverity = "info"
+	ObsSeverityWarning  ObsAlertSeverity = "warning"
+	ObsSeverityCritical ObsAlertSeverity = "critical"
+	ObsSeverityPage     ObsAlertSeverity = "page"
+)
+
+// ObservabilityAlertRule represents a burn-rate or metric threshold alert rule
+type ObservabilityAlertRule struct {
+	ID                 string           `json:"id"`
+	WorkspaceID        string           `json:"workspace_id"`
+	SLOID              string           `json:"slo_id,omitempty"`
+	Name               string           `json:"name"`
+	Severity           ObsAlertSeverity `json:"severity"`
+	ConditionExpr      string           `json:"condition_expr"`
+	ForDurationSeconds int              `json:"for_duration_seconds"`
+	BurnRateThreshold  float64          `json:"burn_rate_threshold"`
+	RoutingChannel     string           `json:"routing_channel"`
+	Enabled            bool             `json:"enabled"`
+	FiringCount        int              `json:"firing_count"`
+	LastFiredAt        *time.Time       `json:"last_fired_at,omitempty"`
+	CreatedAt          time.Time        `json:"created_at"`
+	UpdatedAt          time.Time        `json:"updated_at"`
+}
+
+// CreateObsAlertRuleRequest is the payload to create a new alert rule
+type CreateObsAlertRuleRequest struct {
+	WorkspaceID        string           `json:"workspace_id"`
+	SLOID              string           `json:"slo_id,omitempty"`
+	Name               string           `json:"name"`
+	Severity           ObsAlertSeverity `json:"severity"`
+	ConditionExpr      string           `json:"condition_expr"`
+	ForDurationSeconds int              `json:"for_duration_seconds"`
+	BurnRateThreshold  float64          `json:"burn_rate_threshold"`
+	RoutingChannel     string           `json:"routing_channel"`
+	Enabled            *bool            `json:"enabled,omitempty"`
+}
+
+// Validate checks CreateObsAlertRuleRequest fields
+func (r *CreateObsAlertRuleRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("alert rule name is required")
+	}
+	if strings.TrimSpace(r.ConditionExpr) == "" {
+		return errors.New("condition_expr is required")
+	}
+	return nil
+}
