@@ -315,3 +315,10 @@ func (s *idpService) PublishTechDoc(id string, req model.PublishTechDocRequest) 
 func (s *idpService) DeleteTechDoc(id string) error {
 	return s.repo.DeleteTechDoc(id)
 }
+
+func (s *idpService) recalculateComponentMaturity(componentID string) {
+	avg, err := s.repo.GetComponentAvgScorecardScore(componentID)
+	if err == nil {
+		_ = s.repo.UpdateComponentMaturity(componentID, avg)
+	}
+}
