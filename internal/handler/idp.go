@@ -413,3 +413,13 @@ func (h *IDPHandler) HandleDeleteScorecardCheck(w http.ResponseWriter, r *http.R
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleGetAnalytics handles GET /v2/idp/analytics
+func (h *IDPHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getIDPWorkspaceID(r))
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, analytics)
+}
