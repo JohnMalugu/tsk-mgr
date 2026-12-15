@@ -220,3 +220,55 @@ func (r *CreateSupplyChainPolicyRequest) Validate() error {
 	}
 	return nil
 }
+
+// SupplyChainViolationStatus represents the triage state of a policy violation
+type SupplyChainViolationStatus string
+
+const (
+	SCViolationOpen       SupplyChainViolationStatus = "open"
+	SCViolationWaived     SupplyChainViolationStatus = "waived"
+	SCViolationRemediated SupplyChainViolationStatus = "remediated"
+)
+
+// SupplyChainViolation records a detected policy breach on an artifact or dependency
+type SupplyChainViolation struct {
+	ID          string                     `json:"id"`
+	WorkspaceID string                     `json:"workspace_id"`
+	ArtifactID  string                     `json:"artifact_id"`
+	PolicyID    string                     `json:"policy_id,omitempty"`
+	Severity    string                     `json:"severity"`
+	PackageName string                     `json:"package_name,omitempty"`
+	Description string                     `json:"description"`
+	Status      SupplyChainViolationStatus `json:"status"`
+	Resolution  string                     `json:"resolution,omitempty"`
+	DetectedAt  time.Time                  `json:"detected_at"`
+	ResolvedAt  *time.Time                 `json:"resolved_at,omitempty"`
+	UpdatedAt   time.Time                  `json:"updated_at"`
+}
+
+// CreateSupplyChainViolationRequest logs a policy violation against an artifact
+type CreateSupplyChainViolationRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	ArtifactID  string `json:"artifact_id"`
+	PolicyID    string `json:"policy_id,omitempty"`
+	Severity    string `json:"severity"`
+	PackageName string `json:"package_name,omitempty"`
+	Description string `json:"description"`
+}
+
+// Validate checks CreateSupplyChainViolationRequest fields
+func (r *CreateSupplyChainViolationRequest) Validate() error {
+	if strings.TrimSpace(r.ArtifactID) == "" {
+		return errors.New("artifact_id is required")
+	}
+	if strings.TrimSpace(r.Description) == "" {
+		return errors.New("violation description is required")
+	}
+	return nil
+}
+
+// ResolveSupplyChainViolationRequest resolves or waives a supply-chain violation
+type ResolveSupplyChainViolationRequest struct {
+	Status     SupplyChainViolationStatus `json:"status,omitempty"`
+	Resolution string                     `json:"resolution"`
+}
