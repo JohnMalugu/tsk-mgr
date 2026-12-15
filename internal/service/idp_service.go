@@ -37,6 +37,8 @@ type IDPService interface {
 	RecordScorecardCheck(req model.CreateScorecardCheckRequest) (*model.ScorecardCheck, error)
 	ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error)
 	DeleteScorecardCheck(id string) error
+
+	GetAnalytics(workspaceID string) (*model.IDPAnalytics, error)
 }
 
 type idpService struct {
@@ -376,4 +378,11 @@ func (s *idpService) ListScorecardChecks(filter model.ScorecardCheckFilter) ([]m
 
 func (s *idpService) DeleteScorecardCheck(id string) error {
 	return s.repo.DeleteScorecardCheck(id)
+}
+
+func (s *idpService) GetAnalytics(workspaceID string) (*model.IDPAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetIDPAnalytics(workspaceID)
 }
