@@ -331,3 +331,24 @@ type ScorecardCheckFilter struct {
 	Limit       int
 	Offset      int
 }
+
+// IDPAnalytics summarizes Internal Developer Portal adoption, maturity, and platform health
+type IDPAnalytics struct {
+	WorkspaceID            string         `json:"workspace_id"`
+	TotalComponents        int            `json:"total_components"`
+	ProductionComponents   int            `json:"production_components"`
+	Tier1Components        int            `json:"tier1_components"`
+	AvgMaturityScore       float64        `json:"avg_maturity_score"`
+	PublishedTemplates     int            `json:"published_templates"`
+	TotalScaffoldRuns      int            `json:"total_scaffold_runs"`
+	ScaffoldSuccessRatePct float64        `json:"scaffold_success_rate_pct"`
+	FreshTechDocs          int            `json:"fresh_techdocs"`
+	StaleTechDocs          int            `json:"stale_techdocs"`
+	AvgDocCoveragePct      float64        `json:"avg_doc_coverage_pct"`
+	PassingScorecardChecks int            `json:"passing_scorecard_checks"`
+	FailingScorecardChecks int            `json:"failing_scorecard_checks"`
+	ComponentTypeBreakdown map[string]int `json:"component_type_breakdown"`
+	LifecycleBreakdown     map[string]int `json:"lifecycle_breakdown"`
+	DeveloperPlatformIndex float64        `json:"developer_platform_index"`
+	EvaluatedAt            time.Time      `json:"evaluated_at"`
+}
