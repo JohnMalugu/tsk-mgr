@@ -1,0 +1,80 @@
+package model
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+// IDPComponentType categorizes a registered software entity in the developer portal
+type IDPComponentType string
+
+const (
+	IDPCompMicroservice   IDPComponentType = "microservice"
+	IDPCompFrontendApp    IDPComponentType = "frontend_app"
+	IDPCompLibrary        IDPComponentType = "library"
+	IDPCompDataPipeline   IDPComponentType = "data_pipeline"
+	IDPCompMLService      IDPComponentType = "ml_service"
+	IDPCompInfrastructure IDPComponentType = "infrastructure"
+)
+
+// IDPComponentLifecycle represents the lifecycle stage of a software component
+type IDPComponentLifecycle string
+
+const (
+	IDPLifecycleExperimental IDPComponentLifecycle = "experimental"
+	IDPLifecycleProduction   IDPComponentLifecycle = "production"
+	IDPLifecycleDeprecated   IDPComponentLifecycle = "deprecated"
+	IDPLifecycleRetired      IDPComponentLifecycle = "retired"
+)
+
+// SoftwareComponent represents a cataloged engineering asset in the Internal Developer Portal
+type SoftwareComponent struct {
+	ID            string                `json:"id"`
+	WorkspaceID   string                `json:"workspace_id"`
+	Code          string                `json:"code"`
+	Name          string                `json:"name"`
+	Description   string                `json:"description,omitempty"`
+	ComponentType IDPComponentType      `json:"component_type"`
+	Lifecycle     IDPComponentLifecycle `json:"lifecycle"`
+	Tier          string                `json:"tier"`
+	OwnerTeam     string                `json:"owner_team"`
+	RepoURL       string                `json:"repo_url,omitempty"`
+	Language      string                `json:"language,omitempty"`
+	MaturityScore float64               `json:"maturity_score"`
+	CreatedAt     time.Time             `json:"created_at"`
+	UpdatedAt     time.Time             `json:"updated_at"`
+}
+
+// CreateSoftwareComponentRequest is the payload to register a software component
+type CreateSoftwareComponentRequest struct {
+	WorkspaceID   string                `json:"workspace_id"`
+	Name          string                `json:"name"`
+	Description   string                `json:"description,omitempty"`
+	ComponentType IDPComponentType      `json:"component_type"`
+	Lifecycle     IDPComponentLifecycle `json:"lifecycle"`
+	Tier          string                `json:"tier,omitempty"`
+	OwnerTeam     string                `json:"owner_team"`
+	RepoURL       string                `json:"repo_url,omitempty"`
+	Language      string                `json:"language,omitempty"`
+}
+
+// Validate checks CreateSoftwareComponentRequest fields
+func (r *CreateSoftwareComponentRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("component name is required")
+	}
+	if strings.TrimSpace(r.OwnerTeam) == "" {
+		return errors.New("owner_team is required")
+	}
+	return nil
+}
+
+// UpdateSoftwareComponentRequest updates component metadata or lifecycle
+type UpdateSoftwareComponentRequest struct {
+	Description *string                `json:"description,omitempty"`
+	Lifecycle   *IDPComponentLifecycle `json:"lifecycle,omitempty"`
+	Tier        *string                `json:"tier,omitempty"`
+	OwnerTeam   *string                `json:"owner_team,omitempty"`
+	RepoURL     *string                `json:"repo_url,omitempty"`
+}
