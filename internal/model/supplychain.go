@@ -122,3 +122,47 @@ func (r *CreateSBOMDocumentRequest) Validate() error {
 	}
 	return nil
 }
+
+// AttestationPredicateType represents the cryptographic provenance predicate standard
+type AttestationPredicateType string
+
+const (
+	PredicateSLSAV1    AttestationPredicateType = "slsa_v1"
+	PredicateInToto    AttestationPredicateType = "in_toto"
+	PredicateCosignSig AttestationPredicateType = "cosign_sig"
+)
+
+// ProvenanceAttestation records a build provenance attestation for an artifact
+type ProvenanceAttestation struct {
+	ID            string                   `json:"id"`
+	WorkspaceID   string                   `json:"workspace_id"`
+	ArtifactID    string                   `json:"artifact_id"`
+	BuilderID     string                   `json:"builder_id"`
+	SourceRepo    string                   `json:"source_repo"`
+	SourceCommit  string                   `json:"source_commit"`
+	PredicateType AttestationPredicateType `json:"predicate_type"`
+	Verified      bool                     `json:"verified"`
+	VerifiedAt    *time.Time               `json:"verified_at,omitempty"`
+	CreatedAt     time.Time                `json:"created_at"`
+}
+
+// CreateAttestationRequest attaches a provenance attestation to an artifact
+type CreateAttestationRequest struct {
+	WorkspaceID   string                   `json:"workspace_id"`
+	ArtifactID    string                   `json:"artifact_id"`
+	BuilderID     string                   `json:"builder_id"`
+	SourceRepo    string                   `json:"source_repo"`
+	SourceCommit  string                   `json:"source_commit"`
+	PredicateType AttestationPredicateType `json:"predicate_type"`
+}
+
+// Validate checks CreateAttestationRequest fields
+func (r *CreateAttestationRequest) Validate() error {
+	if strings.TrimSpace(r.ArtifactID) == "" {
+		return errors.New("artifact_id is required")
+	}
+	if strings.TrimSpace(r.BuilderID) == "" {
+		return errors.New("builder_id is required")
+	}
+	return nil
+}
