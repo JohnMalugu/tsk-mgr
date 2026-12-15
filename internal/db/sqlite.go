@@ -5169,6 +5169,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	idpTechDocsQuery := `
+	CREATE TABLE IF NOT EXISTS idp_techdocs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		component_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		repo_path TEXT NOT NULL DEFAULT 'docs/',
+		coverage_pct REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'fresh',
+		last_published_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (component_id) REFERENCES idp_components(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(idpTechDocsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
