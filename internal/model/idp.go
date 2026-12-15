@@ -282,3 +282,52 @@ func (r *CreateScorecardCheckRequest) Validate() error {
 	}
 	return nil
 }
+
+// SoftwareComponentFilter filters software component queries
+type SoftwareComponentFilter struct {
+	WorkspaceID   string
+	ComponentType string
+	Lifecycle     string
+	Tier          string
+	OwnerTeam     string
+	Search        string
+	Limit         int
+	Offset        int
+}
+
+// GoldenTemplateFilter filters Golden Path template queries
+type GoldenTemplateFilter struct {
+	WorkspaceID string
+	Category    string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// ScaffoldRunFilter filters scaffolding run queries
+type ScaffoldRunFilter struct {
+	WorkspaceID string
+	TemplateID  string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// TechDocSiteFilter filters TechDocs site queries
+type TechDocSiteFilter struct {
+	WorkspaceID string
+	ComponentID string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// ScorecardCheckFilter filters production readiness scorecard check queries
+type ScorecardCheckFilter struct {
+	WorkspaceID string
+	ComponentID string
+	Category    string
+	Status      string
+	Limit       int
+	Offset      int
+}
