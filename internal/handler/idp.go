@@ -423,3 +423,137 @@ func (h *IDPHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) 
 	}
 	writeIDPJSON(w, http.StatusOK, analytics)
 }
+
+// ServeHTTP dispatches /v2/idp/* routes
+func (h *IDPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/idp")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/components":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListComponents(w, r)
+		case http.MethodPost:
+			h.HandleCreateComponent(w, r)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/components/"):
+		id := strings.TrimPrefix(path, "/components/")
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetComponent(w, r, id)
+		case http.MethodPut:
+			h.HandleUpdateComponent(w, r, id)
+		case http.MethodDelete:
+			h.HandleDeleteComponent(w, r, id)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/templates":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListTemplates(w, r)
+		case http.MethodPost:
+			h.HandleCreateTemplate(w, r)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/templates/"):
+		id := strings.TrimPrefix(path, "/templates/")
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetTemplate(w, r, id)
+		case http.MethodDelete:
+			h.HandleDeleteTemplate(w, r, id)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/scaffolds":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListScaffoldRuns(w, r)
+		case http.MethodPost:
+			h.HandleCreateScaffoldRun(w, r)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/scaffolds/"):
+		rest := strings.TrimPrefix(path, "/scaffolds/")
+		if strings.HasSuffix(rest, "/complete") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/complete")
+			h.HandleCompleteScaffoldRun(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetScaffoldRun(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteScaffoldRun(w, r, rest)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/techdocs":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListTechDocs(w, r)
+		case http.MethodPost:
+			h.HandleCreateTechDoc(w, r)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/techdocs/"):
+		rest := strings.TrimPrefix(path, "/techdocs/")
+		if strings.HasSuffix(rest, "/publish") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/publish")
+			h.HandlePublishTechDoc(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetTechDoc(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteTechDoc(w, r, rest)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/scorecards":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListScorecardChecks(w, r)
+		case http.MethodPost:
+			h.HandleRecordScorecardCheck(w, r)
+		default:
+			writeIDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/scorecards/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(path, "/scorecards/")
+		h.HandleDeleteScorecardCheck(w, r, id)
+		return
+	}
+
+	writeIDPError(w, http.StatusNotFound, "IDP route not found")
+}
