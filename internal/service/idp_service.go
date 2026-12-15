@@ -1,0 +1,111 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// IDPService defines business logic for the Internal Developer Portal
+type IDPService interface {
+	CreateComponent(req model.CreateSoftwareComponentRequest) (*model.SoftwareComponent, error)
+	GetComponent(id string) (*model.SoftwareComponent, error)
+	ListComponents(filter model.SoftwareComponentFilter) ([]model.SoftwareComponent, int, error)
+	UpdateComponent(id string, req model.UpdateSoftwareComponentRequest) (*model.SoftwareComponent, error)
+	DeleteComponent(id string) error
+}
+
+type idpService struct {
+	repo repository.IDPRepository
+}
+
+// NewIDPService creates a new IDPService
+func NewIDPService(repo repository.IDPRepository) IDPService {
+	return &idpService{repo: repo}
+}
+
+func (s *idpService) CreateComponent(req model.CreateSoftwareComponentRequest) (*model.SoftwareComponent, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	ct := req.ComponentType
+	if ct == "" {
+		ct = model.IDPCompMicroservice
+	}
+	lc := req.Lifecycle
+	if lc == "" {
+		lc = model.IDPLifecycleProduction
+	}
+	tier := strings.TrimSpace(req.Tier)
+	if tier == "" {
+		tier = "tier_2"
+	}
+
+	c := &model.SoftwareComponent{
+		ID:            "cmp_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		Code:          "CMP-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:          strings.TrimSpace(req.Name),
+		Description:   req.Description,
+		ComponentType: ct,
+		Lifecycle:     lc,
+		Tier:          tier,
+		OwnerTeam:     strings.TrimSpace(req.OwnerTeam),
+		RepoURL:       req.RepoURL,
+		Language:      req.Language,
+		MaturityScore: 0,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	if err := s.repo.CreateComponent(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *idpService) GetComponent(id string) (*model.SoftwareComponent, error) {
+	return s.repo.GetComponentByID(id)
+}
+
+func (s *idpService) ListComponents(filter model.SoftwareComponentFilter) ([]model.SoftwareComponent, int, error) {
+	return s.repo.ListComponents(filter)
+}
+
+func (s *idpService) UpdateComponent(id string, req model.UpdateSoftwareComponentRequest) (*model.SoftwareComponent, error) {
+	c, err := s.repo.GetComponentByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Description != nil {
+		c.Description = *req.Description
+	}
+	if req.Lifecycle != nil {
+		c.Lifecycle = *req.Lifecycle
+	}
+	if req.Tier != nil {
+		c.Tier = strings.TrimSpace(*req.Tier)
+	}
+	if req.OwnerTeam != nil {
+		c.OwnerTeam = strings.TrimSpace(*req.OwnerTeam)
+	}
+	if req.RepoURL != nil {
+		c.RepoURL = *req.RepoURL
+	}
+	if err := s.repo.UpdateComponent(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *idpService) DeleteComponent(id string) error {
+	return s.repo.DeleteComponent(id)
+}
