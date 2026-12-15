@@ -1,0 +1,142 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// IDPHandler exposes HTTP endpoints for Enterprise Internal Developer Portal & Golden Path Scaffolding
+type IDPHandler struct {
+	svc service.IDPService
+}
+
+// GlobalIDPHandler is the singleton handler instance
+var GlobalIDPHandler *IDPHandler
+
+// InitIDPHandler initializes the global IDPHandler singleton
+func InitIDPHandler(svc service.IDPService) {
+	GlobalIDPHandler = &IDPHandler{svc: svc}
+}
+
+func getIDPWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeIDPJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeIDPError(w http.ResponseWriter, status int, msg string) {
+	writeIDPJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseIDPPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateComponent handles POST /v2/idp/components
+func (h *IDPHandler) HandleCreateComponent(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSoftwareComponentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIDPWorkspaceID(r)
+	}
+	comp, err := h.svc.CreateComponent(req)
+	if err != nil {
+		writeIDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusCreated, comp)
+}
+
+// HandleListComponents handles GET /v2/idp/components
+func (h *IDPHandler) HandleListComponents(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIDPPagination(r)
+	filter := model.SoftwareComponentFilter{
+		WorkspaceID:   getIDPWorkspaceID(r),
+		ComponentType: r.URL.Query().Get("component_type"),
+		Lifecycle:     r.URL.Query().Get("lifecycle"),
+		Tier:          r.URL.Query().Get("tier"),
+		OwnerTeam:     r.URL.Query().Get("owner_team"),
+		Search:        r.URL.Query().Get("search"),
+		Limit:         limit,
+		Offset:        offset,
+	}
+	items, total, err := h.svc.ListComponents(filter)
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, map[string]any{
+		"components": items,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
+}
+
+// HandleGetComponent handles GET /v2/idp/components/{id}
+func (h *IDPHandler) HandleGetComponent(w http.ResponseWriter, r *http.Request, id string) {
+	comp, err := h.svc.GetComponent(id)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, comp)
+}
+
+// HandleUpdateComponent handles PUT /v2/idp/components/{id}
+func (h *IDPHandler) HandleUpdateComponent(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateSoftwareComponentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	comp, err := h.svc.UpdateComponent(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeIDPError(w, status, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, comp)
+}
+
+// HandleDeleteComponent handles DELETE /v2/idp/components/{id}
+func (h *IDPHandler) HandleDeleteComponent(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteComponent(id); err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
