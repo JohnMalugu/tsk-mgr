@@ -295,6 +295,10 @@ func main() {
 	obsSvc := service.NewObservabilityService(obsRepo)
 	handler.InitObservabilityHandler(obsSvc)
 
+	idpRepo := repository.NewIDPRepository(sqliteDB)
+	idpSvc := service.NewIDPService(idpRepo)
+	handler.InitIDPHandler(idpSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
