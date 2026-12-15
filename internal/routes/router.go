@@ -540,6 +540,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Internal Developer Portal, Service Catalog & Golden Path Scaffolding
+	if strings.HasPrefix(r.URL.Path, "/v2/idp") {
+		if handler.GlobalIDPHandler == nil {
+			http.Error(w, "IDP handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalIDPHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
