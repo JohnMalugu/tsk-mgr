@@ -27,6 +27,12 @@ type IDPService interface {
 	ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error)
 	CompleteScaffoldRun(id string, req model.CompleteScaffoldRunRequest) (*model.ScaffoldRun, error)
 	DeleteScaffoldRun(id string) error
+
+	CreateTechDoc(req model.CreateTechDocSiteRequest) (*model.TechDocSite, error)
+	GetTechDoc(id string) (*model.TechDocSite, error)
+	ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error)
+	PublishTechDoc(id string, req model.PublishTechDocRequest) (*model.TechDocSite, error)
+	DeleteTechDoc(id string) error
 }
 
 type idpService struct {
@@ -242,4 +248,70 @@ func (s *idpService) CompleteScaffoldRun(id string, req model.CompleteScaffoldRu
 
 func (s *idpService) DeleteScaffoldRun(id string) error {
 	return s.repo.DeleteScaffoldRun(id)
+}
+
+func (s *idpService) CreateTechDoc(req model.CreateTechDocSiteRequest) (*model.TechDocSite, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	comp, err := s.repo.GetComponentByID(req.ComponentID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = comp.WorkspaceID
+	}
+	repoPath := strings.TrimSpace(req.RepoPath)
+	if repoPath == "" {
+		repoPath = "docs/"
+	}
+
+	doc := &model.TechDocSite{
+		ID:              "doc_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		ComponentID:     comp.ID,
+		Title:           strings.TrimSpace(req.Title),
+		RepoPath:        repoPath,
+		CoveragePct:     req.CoveragePct,
+		Status:          model.TechDocFresh,
+		LastPublishedAt: &now,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+
+	if err := s.repo.CreateTechDoc(doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+func (s *idpService) GetTechDoc(id string) (*model.TechDocSite, error) {
+	return s.repo.GetTechDocByID(id)
+}
+
+func (s *idpService) ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error) {
+	return s.repo.ListTechDocs(filter)
+}
+
+func (s *idpService) PublishTechDoc(id string, req model.PublishTechDocRequest) (*model.TechDocSite, error) {
+	doc, err := s.repo.GetTechDocByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if req.CoveragePct >= 0 && req.CoveragePct <= 100 {
+		doc.CoveragePct = req.CoveragePct
+	}
+	doc.Status = model.TechDocFresh
+	doc.LastPublishedAt = &now
+	if err := s.repo.UpdateTechDoc(doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+func (s *idpService) DeleteTechDoc(id string) error {
+	return s.repo.DeleteTechDoc(id)
 }
