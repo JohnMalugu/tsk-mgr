@@ -640,6 +640,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/observability/probes`, `GET|DELETE /v2/observability/probes/{id}`, and `POST /v2/observability/probes/{id}/check` to monitor global synthetic probes (`http`, `dns`, `tcp`, `tls`, `browser_journey`) with uptime and latency tracking
 - `GET|POST /v2/observability/anomalies`, `GET|DELETE /v2/observability/anomalies/{id}`, and `POST /v2/observability/anomalies/{id}/resolve` to track and resolve distributed trace anomalies (`latency_spike`, `error_burst`, `n_plus_one_query`, `timeout_cascade`, `retry_storm`)
 - `GET /v2/observability/analytics?workspace_id={id}` for executive Observability posture reporting, SLO health, error budget remaining %, daily telemetry ingest GB, alert firings, synthetic uptime %, open/resolved trace anomalies, and composite Observability Health Index (0–100)
+- `GET|POST /v2/idp/components` and `GET|PUT|DELETE /v2/idp/components/{id}` to catalog enterprise software components (`microservice`, `frontend_app`, `library`, `data_pipeline`, `ml_service`, `infrastructure`) with lifecycle stages, service tiers, ownership, and maturity scores
+- `GET|POST /v2/idp/templates` and `GET|DELETE /v2/idp/templates/{id}` to publish and browse Golden Path self-service scaffolding templates with usage counters
+- `GET|POST /v2/idp/scaffolds`, `GET|DELETE /v2/idp/scaffolds/{id}`, and `POST /v2/idp/scaffolds/{id}/complete` to trigger and track self-service repository scaffolding runs
+- `GET|POST /v2/idp/techdocs`, `GET|DELETE /v2/idp/techdocs/{id}`, and `POST /v2/idp/techdocs/{id}/publish` to track Docs-as-Code TechDocs sites, coverage %, and freshness
+- `GET|POST /v2/idp/scorecards` and `DELETE /v2/idp/scorecards/{id}` to record production readiness scorecard checks (`security`, `reliability`, `observability`, `documentation`, `cost_efficiency`) with automatic component maturity recalculation
+- `GET /v2/idp/analytics?workspace_id={id}` for executive Internal Developer Portal posture reporting, component maturity, template adoption, scaffold success rate %, TechDocs coverage, scorecard pass/fail counts, and composite Developer Platform Index (0–100)
 
 ## Current limitations
 
