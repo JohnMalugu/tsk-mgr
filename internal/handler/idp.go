@@ -279,3 +279,82 @@ func (h *IDPHandler) HandleDeleteScaffoldRun(w http.ResponseWriter, r *http.Requ
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateTechDoc handles POST /v2/idp/techdocs
+func (h *IDPHandler) HandleCreateTechDoc(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateTechDocSiteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIDPWorkspaceID(r)
+	}
+	doc, err := h.svc.CreateTechDoc(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeIDPError(w, status, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusCreated, doc)
+}
+
+// HandleListTechDocs handles GET /v2/idp/techdocs
+func (h *IDPHandler) HandleListTechDocs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIDPPagination(r)
+	filter := model.TechDocSiteFilter{
+		WorkspaceID: getIDPWorkspaceID(r),
+		ComponentID: r.URL.Query().Get("component_id"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	docs, total, err := h.svc.ListTechDocs(filter)
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, map[string]any{
+		"techdocs": docs,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
+// HandleGetTechDoc handles GET /v2/idp/techdocs/{id}
+func (h *IDPHandler) HandleGetTechDoc(w http.ResponseWriter, r *http.Request, id string) {
+	doc, err := h.svc.GetTechDoc(id)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, doc)
+}
+
+// HandlePublishTechDoc handles POST /v2/idp/techdocs/{id}/publish
+func (h *IDPHandler) HandlePublishTechDoc(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.PublishTechDocRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	doc, err := h.svc.PublishTechDoc(id, req)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, doc)
+}
+
+// HandleDeleteTechDoc handles DELETE /v2/idp/techdocs/{id}
+func (h *IDPHandler) HandleDeleteTechDoc(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteTechDoc(id); err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
