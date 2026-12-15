@@ -5148,6 +5148,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	idpScaffoldRunsQuery := `
+	CREATE TABLE IF NOT EXISTS idp_scaffold_runs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		template_id TEXT NOT NULL,
+		component_name TEXT NOT NULL,
+		requested_by TEXT,
+		target_repo TEXT,
+		status TEXT NOT NULL DEFAULT 'queued',
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (template_id) REFERENCES idp_templates(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(idpScaffoldRunsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
