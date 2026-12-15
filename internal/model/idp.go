@@ -125,3 +125,55 @@ func (r *CreateGoldenTemplateRequest) Validate() error {
 	}
 	return nil
 }
+
+// ScaffoldRunStatus represents the execution state of a template scaffolding job
+type ScaffoldRunStatus string
+
+const (
+	ScaffoldQueued    ScaffoldRunStatus = "queued"
+	ScaffoldRunning   ScaffoldRunStatus = "running"
+	ScaffoldSucceeded ScaffoldRunStatus = "succeeded"
+	ScaffoldFailed    ScaffoldRunStatus = "failed"
+)
+
+// ScaffoldRun records a self-service repository/service generation run from a Golden Template
+type ScaffoldRun struct {
+	ID              string            `json:"id"`
+	WorkspaceID     string            `json:"workspace_id"`
+	TemplateID      string            `json:"template_id"`
+	ComponentName   string            `json:"component_name"`
+	RequestedBy     string            `json:"requested_by"`
+	TargetRepo      string            `json:"target_repo"`
+	Status          ScaffoldRunStatus `json:"status"`
+	DurationSeconds int               `json:"duration_seconds"`
+	CompletedAt     *time.Time        `json:"completed_at,omitempty"`
+	CreatedAt       time.Time         `json:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at"`
+}
+
+// CreateScaffoldRunRequest is the payload to trigger a scaffolding job
+type CreateScaffoldRunRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	TemplateID    string `json:"template_id"`
+	ComponentName string `json:"component_name"`
+	RequestedBy   string `json:"requested_by"`
+	TargetRepo    string `json:"target_repo"`
+}
+
+// Validate checks CreateScaffoldRunRequest fields
+func (r *CreateScaffoldRunRequest) Validate() error {
+	if strings.TrimSpace(r.TemplateID) == "" {
+		return errors.New("template_id is required")
+	}
+	if strings.TrimSpace(r.ComponentName) == "" {
+		return errors.New("component_name is required")
+	}
+	return nil
+}
+
+// CompleteScaffoldRunRequest records completion of a scaffolding job
+type CompleteScaffoldRunRequest struct {
+	Status          ScaffoldRunStatus `json:"status"`
+	DurationSeconds int               `json:"duration_seconds"`
+	TargetRepo      string            `json:"target_repo,omitempty"`
+}
