@@ -41,6 +41,8 @@ type IDPRepository interface {
 	ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error)
 	GetComponentAvgScorecardScore(componentID string) (float64, error)
 	DeleteScorecardCheck(id string) error
+
+	GetIDPAnalytics(workspaceID string) (*model.IDPAnalytics, error)
 }
 
 type sqliteIDPRepository struct {
@@ -739,4 +741,55 @@ func (r *sqliteIDPRepository) getIDPLifecycleBreakdown(workspaceID string) map[s
 		}
 	}
 	return m
+}
+
+func (r *sqliteIDPRepository) GetIDPAnalytics(workspaceID string) (*model.IDPAnalytics, error) {
+	a := &model.IDPAnalytics{
+		WorkspaceID:            workspaceID,
+		ComponentTypeBreakdown: r.getIDPComponentTypeBreakdown(workspaceID),
+		LifecycleBreakdown:     r.getIDPLifecycleBreakdown(workspaceID),
+		EvaluatedAt:            time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_components WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalComponents)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_components WHERE workspace_id = ? AND lifecycle = 'production'`, workspaceID).Scan(&a.ProductionComponents)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_components WHERE workspace_id = ? AND tier = 'tier_1'`, workspaceID).Scan(&a.Tier1Components)
+
+	var avgMat sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(maturity_score) FROM idp_components WHERE workspace_id = ?`, workspaceID).Scan(&avgMat)
+	if avgMat.Valid {
+		a.AvgMaturityScore = avgMat.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_templates WHERE workspace_id = ? AND status = 'published'`, workspaceID).Scan(&a.PublishedTemplates)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_scaffold_runs WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalScaffoldRuns)
+
+	var succeededRuns int
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_scaffold_runs WHERE workspace_id = ? AND status = 'succeeded'`, workspaceID).Scan(&succeededRuns)
+	if a.TotalScaffoldRuns > 0 {
+		a.ScaffoldSuccessRatePct = (float64(succeededRuns) / float64(a.TotalScaffoldRuns)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_techdocs WHERE workspace_id = ? AND status = 'fresh'`, workspaceID).Scan(&a.FreshTechDocs)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_techdocs WHERE workspace_id = ? AND status = 'stale'`, workspaceID).Scan(&a.StaleTechDocs)
+	var avgDoc sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(coverage_pct) FROM idp_techdocs WHERE workspace_id = ?`, workspaceID).Scan(&avgDoc)
+	if avgDoc.Valid {
+		a.AvgDocCoveragePct = avgDoc.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_scorecards WHERE workspace_id = ? AND status = 'pass'`, workspaceID).Scan(&a.PassingScorecardChecks)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM idp_scorecards WHERE workspace_id = ? AND status = 'fail'`, workspaceID).Scan(&a.FailingScorecardChecks)
+
+	// Composite DeveloperPlatformIndex (0-100): blend of maturity (50%), doc coverage (25%), and scaffold success (25%)
+	idx := (a.AvgMaturityScore * 0.5) + (a.AvgDocCoveragePct * 0.25) + (a.ScaffoldSuccessRatePct * 0.25)
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > 100 {
+		idx = 100
+	}
+	a.DeveloperPlatformIndex = idx
+
+	return a, nil
 }
