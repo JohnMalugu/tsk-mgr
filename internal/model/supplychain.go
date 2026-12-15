@@ -79,3 +79,46 @@ type UpdateSupplyChainArtifactRequest struct {
 	SLSALevel *int                       `json:"slsa_level,omitempty"`
 	Status    *SupplyChainArtifactStatus `json:"status,omitempty"`
 }
+
+// SBOMFormat represents the Software Bill of Materials specification format
+type SBOMFormat string
+
+const (
+	SBOMFormatSPDX      SBOMFormat = "spdx"
+	SBOMFormatCycloneDX SBOMFormat = "cyclonedx"
+)
+
+// SBOMDocument represents a Software Bill of Materials attached to an artifact
+type SBOMDocument struct {
+	ID               string     `json:"id"`
+	WorkspaceID      string     `json:"workspace_id"`
+	ArtifactID       string     `json:"artifact_id"`
+	Format           SBOMFormat `json:"format"`
+	SpecVersion      string     `json:"spec_version"`
+	PackageCount     int        `json:"package_count"`
+	LicenseRiskCount int        `json:"license_risk_count"`
+	GeneratedBy      string     `json:"generated_by"`
+	GeneratedAt      time.Time  `json:"generated_at"`
+}
+
+// CreateSBOMDocumentRequest registers an SBOM for an artifact
+type CreateSBOMDocumentRequest struct {
+	WorkspaceID      string     `json:"workspace_id"`
+	ArtifactID       string     `json:"artifact_id"`
+	Format           SBOMFormat `json:"format"`
+	SpecVersion      string     `json:"spec_version,omitempty"`
+	PackageCount     int        `json:"package_count"`
+	LicenseRiskCount int        `json:"license_risk_count"`
+	GeneratedBy      string     `json:"generated_by,omitempty"`
+}
+
+// Validate checks CreateSBOMDocumentRequest fields
+func (r *CreateSBOMDocumentRequest) Validate() error {
+	if strings.TrimSpace(r.ArtifactID) == "" {
+		return errors.New("artifact_id is required")
+	}
+	if r.PackageCount < 0 || r.LicenseRiskCount < 0 {
+		return errors.New("package_count and license_risk_count cannot be negative")
+	}
+	return nil
+}
