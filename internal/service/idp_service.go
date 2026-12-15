@@ -16,6 +16,11 @@ type IDPService interface {
 	ListComponents(filter model.SoftwareComponentFilter) ([]model.SoftwareComponent, int, error)
 	UpdateComponent(id string, req model.UpdateSoftwareComponentRequest) (*model.SoftwareComponent, error)
 	DeleteComponent(id string) error
+
+	CreateTemplate(req model.CreateGoldenTemplateRequest) (*model.GoldenTemplate, error)
+	GetTemplate(id string) (*model.GoldenTemplate, error)
+	ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error)
+	DeleteTemplate(id string) error
 }
 
 type idpService struct {
@@ -108,4 +113,59 @@ func (s *idpService) UpdateComponent(id string, req model.UpdateSoftwareComponen
 
 func (s *idpService) DeleteComponent(id string) error {
 	return s.repo.DeleteComponent(id)
+}
+
+func (s *idpService) CreateTemplate(req model.CreateGoldenTemplateRequest) (*model.GoldenTemplate, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	cat := strings.TrimSpace(req.Category)
+	if cat == "" {
+		cat = "backend_service"
+	}
+	ver := strings.TrimSpace(req.Version)
+	if ver == "" {
+		ver = "1.0.0"
+	}
+	st := req.Status
+	if st == "" {
+		st = model.TemplateStatusPublished
+	}
+
+	t := &model.GoldenTemplate{
+		ID:             "tpl_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		Code:           "TPL-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:           strings.TrimSpace(req.Name),
+		Category:       cat,
+		TechStack:      strings.TrimSpace(req.TechStack),
+		Version:        ver,
+		UsageCount:     0,
+		Status:         st,
+		MaintainerTeam: req.MaintainerTeam,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	if err := s.repo.CreateTemplate(t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *idpService) GetTemplate(id string) (*model.GoldenTemplate, error) {
+	return s.repo.GetTemplateByID(id)
+}
+
+func (s *idpService) ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error) {
+	return s.repo.ListTemplates(filter)
+}
+
+func (s *idpService) DeleteTemplate(id string) error {
+	return s.repo.DeleteTemplate(id)
 }
