@@ -5127,6 +5127,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	idpTemplatesQuery := `
+	CREATE TABLE IF NOT EXISTS idp_templates (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'backend_service',
+		tech_stack TEXT NOT NULL,
+		version TEXT NOT NULL DEFAULT '1.0.0',
+		usage_count INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'published',
+		maintainer_team TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(idpTemplatesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
