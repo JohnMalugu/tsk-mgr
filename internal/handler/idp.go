@@ -200,3 +200,82 @@ func (h *IDPHandler) HandleDeleteTemplate(w http.ResponseWriter, r *http.Request
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateScaffoldRun handles POST /v2/idp/scaffolds
+func (h *IDPHandler) HandleCreateScaffoldRun(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateScaffoldRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIDPWorkspaceID(r)
+	}
+	run, err := h.svc.CreateScaffoldRun(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeIDPError(w, status, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusCreated, run)
+}
+
+// HandleListScaffoldRuns handles GET /v2/idp/scaffolds
+func (h *IDPHandler) HandleListScaffoldRuns(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIDPPagination(r)
+	filter := model.ScaffoldRunFilter{
+		WorkspaceID: getIDPWorkspaceID(r),
+		TemplateID:  r.URL.Query().Get("template_id"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	runs, total, err := h.svc.ListScaffoldRuns(filter)
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, map[string]any{
+		"scaffolds": runs,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetScaffoldRun handles GET /v2/idp/scaffolds/{id}
+func (h *IDPHandler) HandleGetScaffoldRun(w http.ResponseWriter, r *http.Request, id string) {
+	run, err := h.svc.GetScaffoldRun(id)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, run)
+}
+
+// HandleCompleteScaffoldRun handles POST /v2/idp/scaffolds/{id}/complete
+func (h *IDPHandler) HandleCompleteScaffoldRun(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.CompleteScaffoldRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	run, err := h.svc.CompleteScaffoldRun(id, req)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, run)
+}
+
+// HandleDeleteScaffoldRun handles DELETE /v2/idp/scaffolds/{id}
+func (h *IDPHandler) HandleDeleteScaffoldRun(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteScaffoldRun(id); err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
