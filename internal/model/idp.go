@@ -225,3 +225,60 @@ func (r *CreateTechDocSiteRequest) Validate() error {
 type PublishTechDocRequest struct {
 	CoveragePct float64 `json:"coverage_pct"`
 }
+
+// ScorecardCategory represents an engineering excellence rubric dimension
+type ScorecardCategory string
+
+const (
+	ScorecardSecurity       ScorecardCategory = "security"
+	ScorecardReliability    ScorecardCategory = "reliability"
+	ScorecardObservability  ScorecardCategory = "observability"
+	ScorecardDocumentation  ScorecardCategory = "documentation"
+	ScorecardCostEfficiency ScorecardCategory = "cost_efficiency"
+)
+
+// ScorecardCheckStatus represents the pass/warn/fail outcome of a scorecard check
+type ScorecardCheckStatus string
+
+const (
+	ScorecardPass ScorecardCheckStatus = "pass"
+	ScorecardWarn ScorecardCheckStatus = "warn"
+	ScorecardFail ScorecardCheckStatus = "fail"
+)
+
+// ScorecardCheck represents a production readiness evaluation on a component
+type ScorecardCheck struct {
+	ID          string               `json:"id"`
+	WorkspaceID string               `json:"workspace_id"`
+	ComponentID string               `json:"component_id"`
+	Category    ScorecardCategory    `json:"category"`
+	CheckName   string               `json:"check_name"`
+	Score       float64              `json:"score"`
+	Status      ScorecardCheckStatus `json:"status"`
+	Details     string               `json:"details,omitempty"`
+	EvaluatedAt time.Time            `json:"evaluated_at"`
+}
+
+// CreateScorecardCheckRequest records a production readiness scorecard check
+type CreateScorecardCheckRequest struct {
+	WorkspaceID string            `json:"workspace_id"`
+	ComponentID string            `json:"component_id"`
+	Category    ScorecardCategory `json:"category"`
+	CheckName   string            `json:"check_name"`
+	Score       float64           `json:"score"`
+	Details     string            `json:"details,omitempty"`
+}
+
+// Validate checks CreateScorecardCheckRequest fields
+func (r *CreateScorecardCheckRequest) Validate() error {
+	if strings.TrimSpace(r.ComponentID) == "" {
+		return errors.New("component_id is required")
+	}
+	if strings.TrimSpace(r.CheckName) == "" {
+		return errors.New("check_name is required")
+	}
+	if r.Score < 0 || r.Score > 100 {
+		return errors.New("score must be between 0 and 100")
+	}
+	return nil
+}
