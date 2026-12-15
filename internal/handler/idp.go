@@ -358,3 +358,58 @@ func (h *IDPHandler) HandleDeleteTechDoc(w http.ResponseWriter, r *http.Request,
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleRecordScorecardCheck handles POST /v2/idp/scorecards
+func (h *IDPHandler) HandleRecordScorecardCheck(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateScorecardCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIDPWorkspaceID(r)
+	}
+	sc, err := h.svc.RecordScorecardCheck(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeIDPError(w, status, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusCreated, sc)
+}
+
+// HandleListScorecardChecks handles GET /v2/idp/scorecards
+func (h *IDPHandler) HandleListScorecardChecks(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIDPPagination(r)
+	filter := model.ScorecardCheckFilter{
+		WorkspaceID: getIDPWorkspaceID(r),
+		ComponentID: r.URL.Query().Get("component_id"),
+		Category:    r.URL.Query().Get("category"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	checks, total, err := h.svc.ListScorecardChecks(filter)
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, map[string]any{
+		"scorecards": checks,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
+}
+
+// HandleDeleteScorecardCheck handles DELETE /v2/idp/scorecards/{id}
+func (h *IDPHandler) HandleDeleteScorecardCheck(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteScorecardCheck(id); err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
