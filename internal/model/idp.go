@@ -177,3 +177,51 @@ type CompleteScaffoldRunRequest struct {
 	DurationSeconds int               `json:"duration_seconds"`
 	TargetRepo      string            `json:"target_repo,omitempty"`
 }
+
+// TechDocStatus represents documentation freshness in the developer portal
+type TechDocStatus string
+
+const (
+	TechDocFresh   TechDocStatus = "fresh"
+	TechDocStale   TechDocStatus = "stale"
+	TechDocMissing TechDocStatus = "missing"
+)
+
+// TechDocSite represents a component's Docs-as-Code documentation portal entry
+type TechDocSite struct {
+	ID              string        `json:"id"`
+	WorkspaceID     string        `json:"workspace_id"`
+	ComponentID     string        `json:"component_id"`
+	Title           string        `json:"title"`
+	RepoPath        string        `json:"repo_path"`
+	CoveragePct     float64       `json:"coverage_pct"`
+	Status          TechDocStatus `json:"status"`
+	LastPublishedAt *time.Time    `json:"last_published_at,omitempty"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
+// CreateTechDocSiteRequest registers a TechDocs site for a software component
+type CreateTechDocSiteRequest struct {
+	WorkspaceID string  `json:"workspace_id"`
+	ComponentID string  `json:"component_id"`
+	Title       string  `json:"title"`
+	RepoPath    string  `json:"repo_path,omitempty"`
+	CoveragePct float64 `json:"coverage_pct"`
+}
+
+// Validate checks CreateTechDocSiteRequest fields
+func (r *CreateTechDocSiteRequest) Validate() error {
+	if strings.TrimSpace(r.ComponentID) == "" {
+		return errors.New("component_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("techdoc title is required")
+	}
+	return nil
+}
+
+// PublishTechDocRequest updates TechDocs coverage and stamps last_published_at
+type PublishTechDocRequest struct {
+	CoveragePct float64 `json:"coverage_pct"`
+}
