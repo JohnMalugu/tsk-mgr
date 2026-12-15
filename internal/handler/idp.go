@@ -140,3 +140,63 @@ func (h *IDPHandler) HandleDeleteComponent(w http.ResponseWriter, r *http.Reques
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateTemplate handles POST /v2/idp/templates
+func (h *IDPHandler) HandleCreateTemplate(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateGoldenTemplateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIDPWorkspaceID(r)
+	}
+	tpl, err := h.svc.CreateTemplate(req)
+	if err != nil {
+		writeIDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusCreated, tpl)
+}
+
+// HandleListTemplates handles GET /v2/idp/templates
+func (h *IDPHandler) HandleListTemplates(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIDPPagination(r)
+	filter := model.GoldenTemplateFilter{
+		WorkspaceID: getIDPWorkspaceID(r),
+		Category:    r.URL.Query().Get("category"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListTemplates(filter)
+	if err != nil {
+		writeIDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, map[string]any{
+		"templates": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetTemplate handles GET /v2/idp/templates/{id}
+func (h *IDPHandler) HandleGetTemplate(w http.ResponseWriter, r *http.Request, id string) {
+	tpl, err := h.svc.GetTemplate(id)
+	if err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIDPJSON(w, http.StatusOK, tpl)
+}
+
+// HandleDeleteTemplate handles DELETE /v2/idp/templates/{id}
+func (h *IDPHandler) HandleDeleteTemplate(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteTemplate(id); err != nil {
+		writeIDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
