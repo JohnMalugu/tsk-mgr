@@ -706,3 +706,37 @@ func (r *sqliteIDPRepository) DeleteScorecardCheck(id string) error {
 	}
 	return nil
 }
+
+func (r *sqliteIDPRepository) getIDPComponentTypeBreakdown(workspaceID string) map[string]int {
+	m := make(map[string]int)
+	rows, err := r.db.Query(`SELECT component_type, COUNT(*) FROM idp_components WHERE workspace_id = ? GROUP BY component_type`, workspaceID)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var v int
+		if scanErr := rows.Scan(&k, &v); scanErr == nil {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+func (r *sqliteIDPRepository) getIDPLifecycleBreakdown(workspaceID string) map[string]int {
+	m := make(map[string]int)
+	rows, err := r.db.Query(`SELECT lifecycle, COUNT(*) FROM idp_components WHERE workspace_id = ? GROUP BY lifecycle`, workspaceID)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var v int
+		if scanErr := rows.Scan(&k, &v); scanErr == nil {
+			m[k] = v
+		}
+	}
+	return m
+}
