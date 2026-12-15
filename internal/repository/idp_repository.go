@@ -1,0 +1,184 @@
+package repository
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// IDPRepository defines persistence operations for the Internal Developer Portal
+type IDPRepository interface {
+	CreateComponent(c *model.SoftwareComponent) error
+	GetComponentByID(id string) (*model.SoftwareComponent, error)
+	ListComponents(filter model.SoftwareComponentFilter) ([]model.SoftwareComponent, int, error)
+	UpdateComponent(c *model.SoftwareComponent) error
+	UpdateComponentMaturity(id string, score float64) error
+	DeleteComponent(id string) error
+}
+
+type sqliteIDPRepository struct {
+	db *sql.DB
+}
+
+// NewIDPRepository creates a new SQLite-backed IDPRepository
+func NewIDPRepository(db *sql.DB) IDPRepository {
+	return &sqliteIDPRepository{db: db}
+}
+
+func scanSoftwareComponent(row interface{ Scan(...any) error }) (*model.SoftwareComponent, error) {
+	var c model.SoftwareComponent
+	var desc, repoURL, lang sql.NullString
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.Code, &c.Name, &desc, &c.ComponentType,
+		&c.Lifecycle, &c.Tier, &c.OwnerTeam, &repoURL, &lang, &c.MaturityScore,
+		&c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.Description = desc.String
+	c.RepoURL = repoURL.String
+	c.Language = lang.String
+	return &c, nil
+}
+
+func (r *sqliteIDPRepository) CreateComponent(c *model.SoftwareComponent) error {
+	query := `
+		INSERT INTO idp_components (
+			id, workspace_id, code, name, description, component_type, lifecycle,
+			tier, owner_team, repo_url, language, maturity_score, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		c.ID, c.WorkspaceID, c.Code, c.Name, c.Description, c.ComponentType, c.Lifecycle,
+		c.Tier, c.OwnerTeam, c.RepoURL, c.Language, c.MaturityScore, c.CreatedAt, c.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIDPRepository) GetComponentByID(id string) (*model.SoftwareComponent, error) {
+	query := `
+		SELECT id, workspace_id, code, name, description, component_type, lifecycle,
+		       tier, owner_team, repo_url, language, maturity_score, created_at, updated_at
+		FROM idp_components WHERE id = ?
+	`
+	c, err := scanSoftwareComponent(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("software component not found: %s", id)
+	}
+	return c, err
+}
+
+func (r *sqliteIDPRepository) ListComponents(filter model.SoftwareComponentFilter) ([]model.SoftwareComponent, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ComponentType != "" {
+		conds = append(conds, "component_type = ?")
+		args = append(args, filter.ComponentType)
+	}
+	if filter.Lifecycle != "" {
+		conds = append(conds, "lifecycle = ?")
+		args = append(args, filter.Lifecycle)
+	}
+	if filter.Tier != "" {
+		conds = append(conds, "tier = ?")
+		args = append(args, filter.Tier)
+	}
+	if filter.OwnerTeam != "" {
+		conds = append(conds, "owner_team = ?")
+		args = append(args, filter.OwnerTeam)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(name LIKE ? OR code LIKE ? OR owner_team LIKE ?)")
+		like := "%" + filter.Search + "%"
+		args = append(args, like, like, like)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM idp_components "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, description, component_type, lifecycle,
+		       tier, owner_team, repo_url, language, maturity_score, created_at, updated_at
+		FROM idp_components %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SoftwareComponent, 0)
+	for rows.Next() {
+		c, err := scanSoftwareComponent(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *c)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteIDPRepository) UpdateComponent(c *model.SoftwareComponent) error {
+	c.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE idp_components
+		SET description = ?, lifecycle = ?, tier = ?, owner_team = ?, repo_url = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, c.Description, c.Lifecycle, c.Tier, c.OwnerTeam, c.RepoURL, c.UpdatedAt, c.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("software component not found: %s", c.ID)
+	}
+	return nil
+}
+
+func (r *sqliteIDPRepository) UpdateComponentMaturity(id string, score float64) error {
+	_, err := r.db.Exec(`UPDATE idp_components SET maturity_score = ?, updated_at = ? WHERE id = ?`, score, time.Now().UTC(), id)
+	return err
+}
+
+func (r *sqliteIDPRepository) DeleteComponent(id string) error {
+	res, err := r.db.Exec("DELETE FROM idp_components WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("software component not found: %s", id)
+	}
+	return nil
+}
