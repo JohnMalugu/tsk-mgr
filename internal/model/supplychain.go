@@ -272,3 +272,51 @@ type ResolveSupplyChainViolationRequest struct {
 	Status     SupplyChainViolationStatus `json:"status,omitempty"`
 	Resolution string                     `json:"resolution"`
 }
+
+// SupplyChainArtifactFilter filters artifact listing queries
+type SupplyChainArtifactFilter struct {
+	WorkspaceID  string
+	ArtifactType string
+	Status       string
+	Signed       *bool
+	Search       string
+	Limit        int
+	Offset       int
+}
+
+// SBOMFilter filters SBOM document queries
+type SBOMFilter struct {
+	WorkspaceID string
+	ArtifactID  string
+	Format      string
+	Limit       int
+	Offset      int
+}
+
+// AttestationFilter filters provenance attestation queries
+type AttestationFilter struct {
+	WorkspaceID string
+	ArtifactID  string
+	Verified    *bool
+	Limit       int
+	Offset      int
+}
+
+// SupplyChainPolicyFilter filters dependency policy queries
+type SupplyChainPolicyFilter struct {
+	WorkspaceID string
+	PolicyType  string
+	Enforcement string
+	Limit       int
+	Offset      int
+}
+
+// SupplyChainViolationFilter filters violation queries
+type SupplyChainViolationFilter struct {
+	WorkspaceID string
+	ArtifactID  string
+	Severity    string
+	Status      string
+	Limit       int
+	Offset      int
+}
