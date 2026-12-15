@@ -166,3 +166,57 @@ func (r *CreateAttestationRequest) Validate() error {
 	}
 	return nil
 }
+
+// SupplyChainPolicyType categorizes a supply-chain admission or dependency rule
+type SupplyChainPolicyType string
+
+const (
+	SCPolicyLicenseBlock     SupplyChainPolicyType = "license_block"
+	SCPolicyCVSSThreshold    SupplyChainPolicyType = "cvss_threshold"
+	SCPolicyRequireSignature SupplyChainPolicyType = "require_signature"
+	SCPolicyMinSLSALevel     SupplyChainPolicyType = "min_slsa_level"
+	SCPolicyApprovedRegistry SupplyChainPolicyType = "approved_registry"
+)
+
+// SupplyChainEnforcement represents the enforcement action for a supply-chain policy
+type SupplyChainEnforcement string
+
+const (
+	SCEnforceAudit SupplyChainEnforcement = "audit"
+	SCEnforceWarn  SupplyChainEnforcement = "warn"
+	SCEnforceBlock SupplyChainEnforcement = "block"
+)
+
+// SupplyChainPolicy represents an enforceable supply-chain security policy
+type SupplyChainPolicy struct {
+	ID          string                 `json:"id"`
+	WorkspaceID string                 `json:"workspace_id"`
+	Name        string                 `json:"name"`
+	PolicyType  SupplyChainPolicyType  `json:"policy_type"`
+	RuleExpr    string                 `json:"rule_expr"`
+	Enforcement SupplyChainEnforcement `json:"enforcement"`
+	Enabled     bool                   `json:"enabled"`
+	CreatedAt   time.Time              `json:"created_at"`
+	UpdatedAt   time.Time              `json:"updated_at"`
+}
+
+// CreateSupplyChainPolicyRequest creates a new supply-chain security policy
+type CreateSupplyChainPolicyRequest struct {
+	WorkspaceID string                 `json:"workspace_id"`
+	Name        string                 `json:"name"`
+	PolicyType  SupplyChainPolicyType  `json:"policy_type"`
+	RuleExpr    string                 `json:"rule_expr"`
+	Enforcement SupplyChainEnforcement `json:"enforcement"`
+	Enabled     *bool                  `json:"enabled,omitempty"`
+}
+
+// Validate checks CreateSupplyChainPolicyRequest fields
+func (r *CreateSupplyChainPolicyRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("policy name is required")
+	}
+	if strings.TrimSpace(r.RuleExpr) == "" {
+		return errors.New("rule_expr is required")
+	}
+	return nil
+}
