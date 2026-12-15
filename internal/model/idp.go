@@ -78,3 +78,50 @@ type UpdateSoftwareComponentRequest struct {
 	OwnerTeam   *string                `json:"owner_team,omitempty"`
 	RepoURL     *string                `json:"repo_url,omitempty"`
 }
+
+// GoldenTemplateStatus represents the publication state of a Golden Path template
+type GoldenTemplateStatus string
+
+const (
+	TemplateStatusPublished  GoldenTemplateStatus = "published"
+	TemplateStatusDraft      GoldenTemplateStatus = "draft"
+	TemplateStatusDeprecated GoldenTemplateStatus = "deprecated"
+)
+
+// GoldenTemplate represents a vetted self-service scaffolding template
+type GoldenTemplate struct {
+	ID             string               `json:"id"`
+	WorkspaceID    string               `json:"workspace_id"`
+	Code           string               `json:"code"`
+	Name           string               `json:"name"`
+	Category       string               `json:"category"`
+	TechStack      string               `json:"tech_stack"`
+	Version        string               `json:"version"`
+	UsageCount     int                  `json:"usage_count"`
+	Status         GoldenTemplateStatus `json:"status"`
+	MaintainerTeam string               `json:"maintainer_team"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+}
+
+// CreateGoldenTemplateRequest is the payload to publish a Golden Path template
+type CreateGoldenTemplateRequest struct {
+	WorkspaceID    string               `json:"workspace_id"`
+	Name           string               `json:"name"`
+	Category       string               `json:"category"`
+	TechStack      string               `json:"tech_stack"`
+	Version        string               `json:"version,omitempty"`
+	Status         GoldenTemplateStatus `json:"status,omitempty"`
+	MaintainerTeam string               `json:"maintainer_team"`
+}
+
+// Validate checks CreateGoldenTemplateRequest fields
+func (r *CreateGoldenTemplateRequest) Validate() error {
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("template name is required")
+	}
+	if strings.TrimSpace(r.TechStack) == "" {
+		return errors.New("tech_stack is required")
+	}
+	return nil
+}
