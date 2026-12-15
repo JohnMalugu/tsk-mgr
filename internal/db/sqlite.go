@@ -5208,6 +5208,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	scArtifactsQuery := `
+	CREATE TABLE IF NOT EXISTS sc_artifacts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		version TEXT NOT NULL,
+		artifact_type TEXT NOT NULL DEFAULT 'container_image',
+		digest_sha256 TEXT NOT NULL,
+		registry_url TEXT,
+		signed INTEGER NOT NULL DEFAULT 0,
+		slsa_level INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'verified',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(scArtifactsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
