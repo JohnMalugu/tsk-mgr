@@ -320,3 +320,22 @@ type SupplyChainViolationFilter struct {
 	Limit       int
 	Offset      int
 }
+
+// SupplyChainAnalytics summarizes workspace artifact provenance, SBOM coverage, and policy compliance
+type SupplyChainAnalytics struct {
+	WorkspaceID           string         `json:"workspace_id"`
+	TotalArtifacts        int            `json:"total_artifacts"`
+	VerifiedArtifacts     int            `json:"verified_artifacts"`
+	QuarantinedArtifacts  int            `json:"quarantined_artifacts"`
+	SignedCoveragePct     float64        `json:"signed_coverage_pct"`
+	AvgSLSALevel          float64        `json:"avg_slsa_level"`
+	TotalSBOMs            int            `json:"total_sboms"`
+	TotalTrackedPackages  int            `json:"total_tracked_packages"`
+	VerifiedAttestations  int            `json:"verified_attestations"`
+	ActivePolicies        int            `json:"active_policies"`
+	OpenViolations        int            `json:"open_violations"`
+	RemediatedViolations  int            `json:"remediated_violations"`
+	ArtifactTypeBreakdown map[string]int `json:"artifact_type_breakdown"`
+	SupplyChainTrustIndex float64        `json:"supply_chain_trust_index"`
+	EvaluatedAt           time.Time      `json:"evaluated_at"`
+}
