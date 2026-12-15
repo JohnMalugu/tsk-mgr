@@ -18,6 +18,12 @@ type IDPRepository interface {
 	UpdateComponent(c *model.SoftwareComponent) error
 	UpdateComponentMaturity(id string, score float64) error
 	DeleteComponent(id string) error
+
+	CreateTemplate(t *model.GoldenTemplate) error
+	GetTemplateByID(id string) (*model.GoldenTemplate, error)
+	ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error)
+	IncrementTemplateUsage(id string) error
+	DeleteTemplate(id string) error
 }
 
 type sqliteIDPRepository struct {
@@ -179,6 +185,126 @@ func (r *sqliteIDPRepository) DeleteComponent(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("software component not found: %s", id)
+	}
+	return nil
+}
+
+func scanGoldenTemplate(row interface{ Scan(...any) error }) (*model.GoldenTemplate, error) {
+	var t model.GoldenTemplate
+	var maint sql.NullString
+	err := row.Scan(
+		&t.ID, &t.WorkspaceID, &t.Code, &t.Name, &t.Category, &t.TechStack,
+		&t.Version, &t.UsageCount, &t.Status, &maint, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	t.MaintainerTeam = maint.String
+	return &t, nil
+}
+
+func (r *sqliteIDPRepository) CreateTemplate(t *model.GoldenTemplate) error {
+	query := `
+		INSERT INTO idp_templates (
+			id, workspace_id, code, name, category, tech_stack, version,
+			usage_count, status, maintainer_team, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		t.ID, t.WorkspaceID, t.Code, t.Name, t.Category, t.TechStack, t.Version,
+		t.UsageCount, t.Status, t.MaintainerTeam, t.CreatedAt, t.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIDPRepository) GetTemplateByID(id string) (*model.GoldenTemplate, error) {
+	query := `
+		SELECT id, workspace_id, code, name, category, tech_stack, version,
+		       usage_count, status, maintainer_team, created_at, updated_at
+		FROM idp_templates WHERE id = ?
+	`
+	t, err := scanGoldenTemplate(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("golden template not found: %s", id)
+	}
+	return t, err
+}
+
+func (r *sqliteIDPRepository) ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Category != "" {
+		conds = append(conds, "category = ?")
+		args = append(args, filter.Category)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM idp_templates "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, category, tech_stack, version,
+		       usage_count, status, maintainer_team, created_at, updated_at
+		FROM idp_templates %s
+		ORDER BY usage_count DESC, updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.GoldenTemplate, 0)
+	for rows.Next() {
+		t, err := scanGoldenTemplate(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *t)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteIDPRepository) IncrementTemplateUsage(id string) error {
+	_, err := r.db.Exec(`UPDATE idp_templates SET usage_count = usage_count + 1, updated_at = ? WHERE id = ?`, time.Now().UTC(), id)
+	return err
+}
+
+func (r *sqliteIDPRepository) DeleteTemplate(id string) error {
+	res, err := r.db.Exec("DELETE FROM idp_templates WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("golden template not found: %s", id)
 	}
 	return nil
 }
