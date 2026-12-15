@@ -24,6 +24,12 @@ type IDPRepository interface {
 	ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error)
 	IncrementTemplateUsage(id string) error
 	DeleteTemplate(id string) error
+
+	CreateScaffoldRun(run *model.ScaffoldRun) error
+	GetScaffoldRunByID(id string) (*model.ScaffoldRun, error)
+	ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error)
+	UpdateScaffoldRun(run *model.ScaffoldRun) error
+	DeleteScaffoldRun(id string) error
 }
 
 type sqliteIDPRepository struct {
@@ -305,6 +311,145 @@ func (r *sqliteIDPRepository) DeleteTemplate(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("golden template not found: %s", id)
+	}
+	return nil
+}
+
+func scanScaffoldRun(row interface{ Scan(...any) error }) (*model.ScaffoldRun, error) {
+	var sr model.ScaffoldRun
+	var reqBy, repo sql.NullString
+	var completed sql.NullTime
+	err := row.Scan(
+		&sr.ID, &sr.WorkspaceID, &sr.TemplateID, &sr.ComponentName, &reqBy,
+		&repo, &sr.Status, &sr.DurationSeconds, &completed, &sr.CreatedAt, &sr.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	sr.RequestedBy = reqBy.String
+	sr.TargetRepo = repo.String
+	if completed.Valid {
+		t := completed.Time
+		sr.CompletedAt = &t
+	}
+	return &sr, nil
+}
+
+func (r *sqliteIDPRepository) CreateScaffoldRun(run *model.ScaffoldRun) error {
+	query := `
+		INSERT INTO idp_scaffold_runs (
+			id, workspace_id, template_id, component_name, requested_by, target_repo,
+			status, duration_seconds, completed_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		run.ID, run.WorkspaceID, run.TemplateID, run.ComponentName, run.RequestedBy,
+		run.TargetRepo, run.Status, run.DurationSeconds, run.CompletedAt, run.CreatedAt, run.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIDPRepository) GetScaffoldRunByID(id string) (*model.ScaffoldRun, error) {
+	query := `
+		SELECT id, workspace_id, template_id, component_name, requested_by, target_repo,
+		       status, duration_seconds, completed_at, created_at, updated_at
+		FROM idp_scaffold_runs WHERE id = ?
+	`
+	sr, err := scanScaffoldRun(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("scaffold run not found: %s", id)
+	}
+	return sr, err
+}
+
+func (r *sqliteIDPRepository) ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.TemplateID != "" {
+		conds = append(conds, "template_id = ?")
+		args = append(args, filter.TemplateID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM idp_scaffold_runs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, template_id, component_name, requested_by, target_repo,
+		       status, duration_seconds, completed_at, created_at, updated_at
+		FROM idp_scaffold_runs %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	runs := make([]model.ScaffoldRun, 0)
+	for rows.Next() {
+		sr, err := scanScaffoldRun(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		runs = append(runs, *sr)
+	}
+	return runs, total, rows.Err()
+}
+
+func (r *sqliteIDPRepository) UpdateScaffoldRun(run *model.ScaffoldRun) error {
+	run.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE idp_scaffold_runs
+		SET status = ?, duration_seconds = ?, target_repo = ?, completed_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, run.Status, run.DurationSeconds, run.TargetRepo, run.CompletedAt, run.UpdatedAt, run.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("scaffold run not found: %s", run.ID)
+	}
+	return nil
+}
+
+func (r *sqliteIDPRepository) DeleteScaffoldRun(id string) error {
+	res, err := r.db.Exec("DELETE FROM idp_scaffold_runs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("scaffold run not found: %s", id)
 	}
 	return nil
 }
