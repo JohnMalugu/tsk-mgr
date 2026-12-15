@@ -5189,6 +5189,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	idpScorecardsQuery := `
+	CREATE TABLE IF NOT EXISTS idp_scorecards (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		component_id TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'reliability',
+		check_name TEXT NOT NULL,
+		score REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'pass',
+		details TEXT,
+		evaluated_at DATETIME NOT NULL,
+		FOREIGN KEY (component_id) REFERENCES idp_components(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(idpScorecardsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
