@@ -5104,6 +5104,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	idpComponentsQuery := `
+	CREATE TABLE IF NOT EXISTS idp_components (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		component_type TEXT NOT NULL DEFAULT 'microservice',
+		lifecycle TEXT NOT NULL DEFAULT 'production',
+		tier TEXT NOT NULL DEFAULT 'tier_2',
+		owner_team TEXT NOT NULL,
+		repo_url TEXT,
+		language TEXT,
+		maturity_score REAL NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(idpComponentsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
