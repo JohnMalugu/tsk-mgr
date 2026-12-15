@@ -30,6 +30,12 @@ type IDPRepository interface {
 	ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error)
 	UpdateScaffoldRun(run *model.ScaffoldRun) error
 	DeleteScaffoldRun(id string) error
+
+	CreateTechDoc(doc *model.TechDocSite) error
+	GetTechDocByID(id string) (*model.TechDocSite, error)
+	ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error)
+	UpdateTechDoc(doc *model.TechDocSite) error
+	DeleteTechDoc(id string) error
 }
 
 type sqliteIDPRepository struct {
@@ -450,6 +456,142 @@ func (r *sqliteIDPRepository) DeleteScaffoldRun(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("scaffold run not found: %s", id)
+	}
+	return nil
+}
+
+func scanTechDocSite(row interface{ Scan(...any) error }) (*model.TechDocSite, error) {
+	var d model.TechDocSite
+	var pub sql.NullTime
+	err := row.Scan(
+		&d.ID, &d.WorkspaceID, &d.ComponentID, &d.Title, &d.RepoPath,
+		&d.CoveragePct, &d.Status, &pub, &d.CreatedAt, &d.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if pub.Valid {
+		t := pub.Time
+		d.LastPublishedAt = &t
+	}
+	return &d, nil
+}
+
+func (r *sqliteIDPRepository) CreateTechDoc(doc *model.TechDocSite) error {
+	query := `
+		INSERT INTO idp_techdocs (
+			id, workspace_id, component_id, title, repo_path, coverage_pct,
+			status, last_published_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		doc.ID, doc.WorkspaceID, doc.ComponentID, doc.Title, doc.RepoPath,
+		doc.CoveragePct, doc.Status, doc.LastPublishedAt, doc.CreatedAt, doc.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIDPRepository) GetTechDocByID(id string) (*model.TechDocSite, error) {
+	query := `
+		SELECT id, workspace_id, component_id, title, repo_path, coverage_pct,
+		       status, last_published_at, created_at, updated_at
+		FROM idp_techdocs WHERE id = ?
+	`
+	d, err := scanTechDocSite(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("techdoc site not found: %s", id)
+	}
+	return d, err
+}
+
+func (r *sqliteIDPRepository) ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ComponentID != "" {
+		conds = append(conds, "component_id = ?")
+		args = append(args, filter.ComponentID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM idp_techdocs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, component_id, title, repo_path, coverage_pct,
+		       status, last_published_at, created_at, updated_at
+		FROM idp_techdocs %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	docs := make([]model.TechDocSite, 0)
+	for rows.Next() {
+		d, err := scanTechDocSite(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		docs = append(docs, *d)
+	}
+	return docs, total, rows.Err()
+}
+
+func (r *sqliteIDPRepository) UpdateTechDoc(doc *model.TechDocSite) error {
+	doc.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE idp_techdocs
+		SET coverage_pct = ?, status = ?, last_published_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, doc.CoveragePct, doc.Status, doc.LastPublishedAt, doc.UpdatedAt, doc.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("techdoc site not found: %s", doc.ID)
+	}
+	return nil
+}
+
+func (r *sqliteIDPRepository) DeleteTechDoc(id string) error {
+	res, err := r.db.Exec("DELETE FROM idp_techdocs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("techdoc site not found: %s", id)
 	}
 	return nil
 }
