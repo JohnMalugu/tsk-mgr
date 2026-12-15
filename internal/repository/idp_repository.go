@@ -36,6 +36,11 @@ type IDPRepository interface {
 	ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error)
 	UpdateTechDoc(doc *model.TechDocSite) error
 	DeleteTechDoc(id string) error
+
+	CreateScorecardCheck(sc *model.ScorecardCheck) error
+	ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error)
+	GetComponentAvgScorecardScore(componentID string) (float64, error)
+	DeleteScorecardCheck(id string) error
 }
 
 type sqliteIDPRepository struct {
@@ -592,6 +597,112 @@ func (r *sqliteIDPRepository) DeleteTechDoc(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("techdoc site not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteIDPRepository) CreateScorecardCheck(sc *model.ScorecardCheck) error {
+	query := `
+		INSERT INTO idp_scorecards (
+			id, workspace_id, component_id, category, check_name, score, status, details, evaluated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		sc.ID, sc.WorkspaceID, sc.ComponentID, sc.Category, sc.CheckName,
+		sc.Score, sc.Status, sc.Details, sc.EvaluatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIDPRepository) ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ComponentID != "" {
+		conds = append(conds, "component_id = ?")
+		args = append(args, filter.ComponentID)
+	}
+	if filter.Category != "" {
+		conds = append(conds, "category = ?")
+		args = append(args, filter.Category)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM idp_scorecards "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, component_id, category, check_name, score, status, details, evaluated_at
+		FROM idp_scorecards %s
+		ORDER BY evaluated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	checks := make([]model.ScorecardCheck, 0)
+	for rows.Next() {
+		var sc model.ScorecardCheck
+		var details sql.NullString
+		if err := rows.Scan(
+			&sc.ID, &sc.WorkspaceID, &sc.ComponentID, &sc.Category, &sc.CheckName,
+			&sc.Score, &sc.Status, &details, &sc.EvaluatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		sc.Details = details.String
+		checks = append(checks, sc)
+	}
+	return checks, total, rows.Err()
+}
+
+func (r *sqliteIDPRepository) GetComponentAvgScorecardScore(componentID string) (float64, error) {
+	var avg sql.NullFloat64
+	if err := r.db.QueryRow(`SELECT AVG(score) FROM idp_scorecards WHERE component_id = ?`, componentID).Scan(&avg); err != nil {
+		return 0, err
+	}
+	if !avg.Valid {
+		return 0, nil
+	}
+	return avg.Float64, nil
+}
+
+func (r *sqliteIDPRepository) DeleteScorecardCheck(id string) error {
+	res, err := r.db.Exec("DELETE FROM idp_scorecards WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("scorecard check not found: %s", id)
 	}
 	return nil
 }
