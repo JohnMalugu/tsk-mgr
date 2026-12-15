@@ -33,6 +33,10 @@ type IDPService interface {
 	ListTechDocs(filter model.TechDocSiteFilter) ([]model.TechDocSite, int, error)
 	PublishTechDoc(id string, req model.PublishTechDocRequest) (*model.TechDocSite, error)
 	DeleteTechDoc(id string) error
+
+	RecordScorecardCheck(req model.CreateScorecardCheckRequest) (*model.ScorecardCheck, error)
+	ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error)
+	DeleteScorecardCheck(id string) error
 }
 
 type idpService struct {
@@ -321,4 +325,55 @@ func (s *idpService) recalculateComponentMaturity(componentID string) {
 	if err == nil {
 		_ = s.repo.UpdateComponentMaturity(componentID, avg)
 	}
+}
+
+func (s *idpService) RecordScorecardCheck(req model.CreateScorecardCheckRequest) (*model.ScorecardCheck, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	comp, err := s.repo.GetComponentByID(req.ComponentID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = comp.WorkspaceID
+	}
+	cat := req.Category
+	if cat == "" {
+		cat = model.ScorecardReliability
+	}
+
+	status := model.ScorecardPass
+	if req.Score < 50 {
+		status = model.ScorecardFail
+	} else if req.Score < 80 {
+		status = model.ScorecardWarn
+	}
+
+	sc := &model.ScorecardCheck{
+		ID:          "chk_" + uuid.New().String(),
+		WorkspaceID: ws,
+		ComponentID: comp.ID,
+		Category:    cat,
+		CheckName:   strings.TrimSpace(req.CheckName),
+		Score:       req.Score,
+		Status:      status,
+		Details:     req.Details,
+		EvaluatedAt: time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateScorecardCheck(sc); err != nil {
+		return nil, err
+	}
+	s.recalculateComponentMaturity(comp.ID)
+	return sc, nil
+}
+
+func (s *idpService) ListScorecardChecks(filter model.ScorecardCheckFilter) ([]model.ScorecardCheck, int, error) {
+	return s.repo.ListScorecardChecks(filter)
+}
+
+func (s *idpService) DeleteScorecardCheck(id string) error {
+	return s.repo.DeleteScorecardCheck(id)
 }
