@@ -21,6 +21,12 @@ type IDPService interface {
 	GetTemplate(id string) (*model.GoldenTemplate, error)
 	ListTemplates(filter model.GoldenTemplateFilter) ([]model.GoldenTemplate, int, error)
 	DeleteTemplate(id string) error
+
+	CreateScaffoldRun(req model.CreateScaffoldRunRequest) (*model.ScaffoldRun, error)
+	GetScaffoldRun(id string) (*model.ScaffoldRun, error)
+	ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error)
+	CompleteScaffoldRun(id string, req model.CompleteScaffoldRunRequest) (*model.ScaffoldRun, error)
+	DeleteScaffoldRun(id string) error
 }
 
 type idpService struct {
@@ -168,4 +174,72 @@ func (s *idpService) ListTemplates(filter model.GoldenTemplateFilter) ([]model.G
 
 func (s *idpService) DeleteTemplate(id string) error {
 	return s.repo.DeleteTemplate(id)
+}
+
+func (s *idpService) CreateScaffoldRun(req model.CreateScaffoldRunRequest) (*model.ScaffoldRun, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	tpl, err := s.repo.GetTemplateByID(req.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = tpl.WorkspaceID
+	}
+
+	run := &model.ScaffoldRun{
+		ID:            "run_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		TemplateID:    tpl.ID,
+		ComponentName: strings.TrimSpace(req.ComponentName),
+		RequestedBy:   req.RequestedBy,
+		TargetRepo:    req.TargetRepo,
+		Status:        model.ScaffoldRunning,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	if err := s.repo.CreateScaffoldRun(run); err != nil {
+		return nil, err
+	}
+	_ = s.repo.IncrementTemplateUsage(tpl.ID)
+	return run, nil
+}
+
+func (s *idpService) GetScaffoldRun(id string) (*model.ScaffoldRun, error) {
+	return s.repo.GetScaffoldRunByID(id)
+}
+
+func (s *idpService) ListScaffoldRuns(filter model.ScaffoldRunFilter) ([]model.ScaffoldRun, int, error) {
+	return s.repo.ListScaffoldRuns(filter)
+}
+
+func (s *idpService) CompleteScaffoldRun(id string, req model.CompleteScaffoldRunRequest) (*model.ScaffoldRun, error) {
+	run, err := s.repo.GetScaffoldRunByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	st := req.Status
+	if st == "" {
+		st = model.ScaffoldSucceeded
+	}
+	run.Status = st
+	run.DurationSeconds = req.DurationSeconds
+	if strings.TrimSpace(req.TargetRepo) != "" {
+		run.TargetRepo = strings.TrimSpace(req.TargetRepo)
+	}
+	run.CompletedAt = &now
+
+	if err := s.repo.UpdateScaffoldRun(run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+func (s *idpService) DeleteScaffoldRun(id string) error {
+	return s.repo.DeleteScaffoldRun(id)
 }
