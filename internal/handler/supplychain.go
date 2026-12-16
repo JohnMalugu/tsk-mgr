@@ -315,3 +315,83 @@ func (h *SupplyChainHandler) HandleDeletePolicy(w http.ResponseWriter, r *http.R
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateViolation handles POST /v2/supplychain/violations
+func (h *SupplyChainHandler) HandleCreateViolation(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSupplyChainViolationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSCWorkspaceID(r)
+	}
+	v, err := h.svc.CreateViolation(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeSCError(w, status, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusCreated, v)
+}
+
+// HandleListViolations handles GET /v2/supplychain/violations
+func (h *SupplyChainHandler) HandleListViolations(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSCPagination(r)
+	filter := model.SupplyChainViolationFilter{
+		WorkspaceID: getSCWorkspaceID(r),
+		ArtifactID:  r.URL.Query().Get("artifact_id"),
+		Severity:    r.URL.Query().Get("severity"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	viols, total, err := h.svc.ListViolations(filter)
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, map[string]any{
+		"violations": viols,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
+}
+
+// HandleGetViolation handles GET /v2/supplychain/violations/{id}
+func (h *SupplyChainHandler) HandleGetViolation(w http.ResponseWriter, r *http.Request, id string) {
+	v, err := h.svc.GetViolation(id)
+	if err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, v)
+}
+
+// HandleResolveViolation handles POST /v2/supplychain/violations/{id}/resolve
+func (h *SupplyChainHandler) HandleResolveViolation(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.ResolveSupplyChainViolationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	v, err := h.svc.ResolveViolation(id, req)
+	if err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, v)
+}
+
+// HandleDeleteViolation handles DELETE /v2/supplychain/violations/{id}
+func (h *SupplyChainHandler) HandleDeleteViolation(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteViolation(id); err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
