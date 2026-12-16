@@ -395,3 +395,13 @@ func (h *SupplyChainHandler) HandleDeleteViolation(w http.ResponseWriter, r *htt
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleGetAnalytics handles GET /v2/supplychain/analytics
+func (h *SupplyChainHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getSCWorkspaceID(r))
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, analytics)
+}
