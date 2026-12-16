@@ -299,6 +299,10 @@ func main() {
 	idpSvc := service.NewIDPService(idpRepo)
 	handler.InitIDPHandler(idpSvc)
 
+	scRepo := repository.NewSupplyChainRepository(sqliteDB)
+	scSvc := service.NewSupplyChainService(scRepo)
+	handler.InitSupplyChainHandler(scSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
