@@ -5270,6 +5270,24 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	scPoliciesQuery := `
+	CREATE TABLE IF NOT EXISTS sc_policies (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		policy_type TEXT NOT NULL DEFAULT 'require_signature',
+		rule_expr TEXT NOT NULL,
+		enforcement TEXT NOT NULL DEFAULT 'warn',
+		enabled INTEGER NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(scPoliciesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
