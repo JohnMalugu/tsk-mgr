@@ -5250,6 +5250,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	scAttestationsQuery := `
+	CREATE TABLE IF NOT EXISTS sc_attestations (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		artifact_id TEXT NOT NULL,
+		builder_id TEXT NOT NULL,
+		source_repo TEXT,
+		source_commit TEXT,
+		predicate_type TEXT NOT NULL DEFAULT 'slsa_v1',
+		verified INTEGER NOT NULL DEFAULT 0,
+		verified_at DATETIME,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (artifact_id) REFERENCES sc_artifacts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(scAttestationsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
