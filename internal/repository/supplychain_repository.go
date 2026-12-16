@@ -21,6 +21,12 @@ type SupplyChainRepository interface {
 	CreateSBOM(sbom *model.SBOMDocument) error
 	ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error)
 	DeleteSBOM(id string) error
+
+	CreateAttestation(att *model.ProvenanceAttestation) error
+	GetAttestationByID(id string) (*model.ProvenanceAttestation, error)
+	ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error)
+	MarkAttestationVerified(id string, at time.Time) error
+	DeleteAttestation(id string) error
 }
 
 type sqliteSupplyChainRepository struct {
@@ -278,6 +284,148 @@ func (r *sqliteSupplyChainRepository) DeleteSBOM(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("SBOM document not found: %s", id)
+	}
+	return nil
+}
+
+func scanSCAttestation(row interface{ Scan(...any) error }) (*model.ProvenanceAttestation, error) {
+	var att model.ProvenanceAttestation
+	var repo, commit sql.NullString
+	var verInt int
+	var verAt sql.NullTime
+	err := row.Scan(
+		&att.ID, &att.WorkspaceID, &att.ArtifactID, &att.BuilderID, &repo, &commit,
+		&att.PredicateType, &verInt, &verAt, &att.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	att.SourceRepo = repo.String
+	att.SourceCommit = commit.String
+	att.Verified = verInt != 0
+	if verAt.Valid {
+		t := verAt.Time
+		att.VerifiedAt = &t
+	}
+	return &att, nil
+}
+
+func (r *sqliteSupplyChainRepository) CreateAttestation(att *model.ProvenanceAttestation) error {
+	verInt := 0
+	if att.Verified {
+		verInt = 1
+	}
+	query := `
+		INSERT INTO sc_attestations (
+			id, workspace_id, artifact_id, builder_id, source_repo, source_commit,
+			predicate_type, verified, verified_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		att.ID, att.WorkspaceID, att.ArtifactID, att.BuilderID, att.SourceRepo,
+		att.SourceCommit, att.PredicateType, verInt, att.VerifiedAt, att.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSupplyChainRepository) GetAttestationByID(id string) (*model.ProvenanceAttestation, error) {
+	query := `
+		SELECT id, workspace_id, artifact_id, builder_id, source_repo, source_commit,
+		       predicate_type, verified, verified_at, created_at
+		FROM sc_attestations WHERE id = ?
+	`
+	att, err := scanSCAttestation(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("provenance attestation not found: %s", id)
+	}
+	return att, err
+}
+
+func (r *sqliteSupplyChainRepository) ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ArtifactID != "" {
+		conds = append(conds, "artifact_id = ?")
+		args = append(args, filter.ArtifactID)
+	}
+	if filter.Verified != nil {
+		if *filter.Verified {
+			conds = append(conds, "verified = 1")
+		} else {
+			conds = append(conds, "verified = 0")
+		}
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM sc_attestations "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, artifact_id, builder_id, source_repo, source_commit,
+		       predicate_type, verified, verified_at, created_at
+		FROM sc_attestations %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	atts := make([]model.ProvenanceAttestation, 0)
+	for rows.Next() {
+		a, err := scanSCAttestation(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		atts = append(atts, *a)
+	}
+	return atts, total, rows.Err()
+}
+
+func (r *sqliteSupplyChainRepository) MarkAttestationVerified(id string, at time.Time) error {
+	res, err := r.db.Exec(`UPDATE sc_attestations SET verified = 1, verified_at = ? WHERE id = ?`, at, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("provenance attestation not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSupplyChainRepository) DeleteAttestation(id string) error {
+	res, err := r.db.Exec("DELETE FROM sc_attestations WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("provenance attestation not found: %s", id)
 	}
 	return nil
 }
