@@ -646,6 +646,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/idp/techdocs`, `GET|DELETE /v2/idp/techdocs/{id}`, and `POST /v2/idp/techdocs/{id}/publish` to track Docs-as-Code TechDocs sites, coverage %, and freshness
 - `GET|POST /v2/idp/scorecards` and `DELETE /v2/idp/scorecards/{id}` to record production readiness scorecard checks (`security`, `reliability`, `observability`, `documentation`, `cost_efficiency`) with automatic component maturity recalculation
 - `GET /v2/idp/analytics?workspace_id={id}` for executive Internal Developer Portal posture reporting, component maturity, template adoption, scaffold success rate %, TechDocs coverage, scorecard pass/fail counts, and composite Developer Platform Index (0–100)
+- `GET|POST /v2/supplychain/artifacts` and `GET|PUT|DELETE /v2/supplychain/artifacts/{id}` to register and manage versioned build artifacts (`container_image`, `binary`, `npm_package`, `go_module`, `helm_chart`, `python_wheel`) with SHA-256 digests, signing status, and SLSA levels (0–4)
+- `GET|POST /v2/supplychain/sboms` and `DELETE /v2/supplychain/sboms/{id}` to attach and query SPDX / CycloneDX Software Bill of Materials documents with package and license-risk counts
+- `GET|POST /v2/supplychain/attestations`, `DELETE /v2/supplychain/attestations/{id}`, and `POST /v2/supplychain/attestations/{id}/verify` to attach and cryptographically verify SLSA v1 / in-toto / Cosign build provenance attestations (automatically promoting artifact signing status)
+- `GET|POST /v2/supplychain/policies` and `DELETE /v2/supplychain/policies/{id}` to manage enforceable dependency and admission policies (`license_block`, `cvss_threshold`, `require_signature`, `min_slsa_level`, `approved_registry`)
+- `GET|POST /v2/supplychain/violations`, `GET|DELETE /v2/supplychain/violations/{id}`, and `POST /v2/supplychain/violations/{id}/resolve` to track, waive, or remediate supply-chain policy violations
+- `GET /v2/supplychain/analytics?workspace_id={id}` for executive Supply Chain Security posture reporting, signed coverage %, average SLSA level, SBOM package coverage, verified attestations, open/remediated violations, and composite Supply Chain Trust Index (0–100)
 
 ## Current limitations
 
