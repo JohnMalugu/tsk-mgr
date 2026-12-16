@@ -27,6 +27,10 @@ type SupplyChainRepository interface {
 	ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error)
 	MarkAttestationVerified(id string, at time.Time) error
 	DeleteAttestation(id string) error
+
+	CreatePolicy(p *model.SupplyChainPolicy) error
+	ListPolicies(filter model.SupplyChainPolicyFilter) ([]model.SupplyChainPolicy, int, error)
+	DeletePolicy(id string) error
 }
 
 type sqliteSupplyChainRepository struct {
@@ -426,6 +430,100 @@ func (r *sqliteSupplyChainRepository) DeleteAttestation(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("provenance attestation not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSupplyChainRepository) CreatePolicy(p *model.SupplyChainPolicy) error {
+	enInt := 0
+	if p.Enabled {
+		enInt = 1
+	}
+	query := `
+		INSERT INTO sc_policies (
+			id, workspace_id, name, policy_type, rule_expr, enforcement, enabled, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		p.ID, p.WorkspaceID, p.Name, p.PolicyType, p.RuleExpr, p.Enforcement, enInt, p.CreatedAt, p.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSupplyChainRepository) ListPolicies(filter model.SupplyChainPolicyFilter) ([]model.SupplyChainPolicy, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PolicyType != "" {
+		conds = append(conds, "policy_type = ?")
+		args = append(args, filter.PolicyType)
+	}
+	if filter.Enforcement != "" {
+		conds = append(conds, "enforcement = ?")
+		args = append(args, filter.Enforcement)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM sc_policies "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, name, policy_type, rule_expr, enforcement, enabled, created_at, updated_at
+		FROM sc_policies %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	policies := make([]model.SupplyChainPolicy, 0)
+	for rows.Next() {
+		var p model.SupplyChainPolicy
+		var enInt int
+		if err := rows.Scan(
+			&p.ID, &p.WorkspaceID, &p.Name, &p.PolicyType, &p.RuleExpr, &p.Enforcement,
+			&enInt, &p.CreatedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		p.Enabled = enInt != 0
+		policies = append(policies, p)
+	}
+	return policies, total, rows.Err()
+}
+
+func (r *sqliteSupplyChainRepository) DeletePolicy(id string) error {
+	res, err := r.db.Exec("DELETE FROM sc_policies WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supply chain policy not found: %s", id)
 	}
 	return nil
 }
