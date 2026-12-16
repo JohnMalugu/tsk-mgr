@@ -37,6 +37,8 @@ type SupplyChainRepository interface {
 	ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error)
 	UpdateViolation(v *model.SupplyChainViolation) error
 	DeleteViolation(id string) error
+
+	GetSupplyChainAnalytics(workspaceID string) (*model.SupplyChainAnalytics, error)
 }
 
 type sqliteSupplyChainRepository struct {
@@ -676,4 +678,70 @@ func (r *sqliteSupplyChainRepository) DeleteViolation(id string) error {
 		return fmt.Errorf("supply chain violation not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteSupplyChainRepository) GetSupplyChainAnalytics(workspaceID string) (*model.SupplyChainAnalytics, error) {
+	a := &model.SupplyChainAnalytics{
+		WorkspaceID:           workspaceID,
+		ArtifactTypeBreakdown: make(map[string]int),
+		EvaluatedAt:           time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_artifacts WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalArtifacts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_artifacts WHERE workspace_id = ? AND status = 'verified'`, workspaceID).Scan(&a.VerifiedArtifacts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_artifacts WHERE workspace_id = ? AND status = 'quarantined'`, workspaceID).Scan(&a.QuarantinedArtifacts)
+
+	var signedCnt int
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_artifacts WHERE workspace_id = ? AND signed = 1`, workspaceID).Scan(&signedCnt)
+	if a.TotalArtifacts > 0 {
+		a.SignedCoveragePct = (float64(signedCnt) / float64(a.TotalArtifacts)) * 100.0
+	}
+
+	var avgSLSA sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(slsa_level) FROM sc_artifacts WHERE workspace_id = ?`, workspaceID).Scan(&avgSLSA)
+	if avgSLSA.Valid {
+		a.AvgSLSALevel = avgSLSA.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_sboms WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSBOMs)
+	var sumPkgs sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(package_count) FROM sc_sboms WHERE workspace_id = ?`, workspaceID).Scan(&sumPkgs)
+	if sumPkgs.Valid {
+		a.TotalTrackedPackages = int(sumPkgs.Int64)
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_attestations WHERE workspace_id = ? AND verified = 1`, workspaceID).Scan(&a.VerifiedAttestations)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_policies WHERE workspace_id = ? AND enabled = 1`, workspaceID).Scan(&a.ActivePolicies)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_violations WHERE workspace_id = ? AND status = 'open'`, workspaceID).Scan(&a.OpenViolations)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM sc_violations WHERE workspace_id = ? AND status = 'remediated'`, workspaceID).Scan(&a.RemediatedViolations)
+
+	rows, err := r.db.Query(`SELECT artifact_type, COUNT(*) FROM sc_artifacts WHERE workspace_id = ? GROUP BY artifact_type`, workspaceID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var k string
+			var v int
+			if scanErr := rows.Scan(&k, &v); scanErr == nil {
+				a.ArtifactTypeBreakdown[k] = v
+			}
+		}
+	}
+
+	// Composite SupplyChainTrustIndex (0-100): signed coverage (50%) + SLSA level (30%) + clean violation posture (20%)
+	slsaScore := (a.AvgSLSALevel / 4.0) * 100.0
+	violPenalty := float64(a.OpenViolations) * 5.0
+	cleanScore := 100.0 - violPenalty
+	if cleanScore < 0 {
+		cleanScore = 0
+	}
+	trust := (a.SignedCoveragePct * 0.5) + (slsaScore * 0.3) + (cleanScore * 0.2)
+	if trust < 0 {
+		trust = 0
+	}
+	if trust > 100 {
+		trust = 100
+	}
+	a.SupplyChainTrustIndex = trust
+
+	return a, nil
 }
