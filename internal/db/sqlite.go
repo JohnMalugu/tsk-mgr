@@ -5288,6 +5288,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	scViolationsQuery := `
+	CREATE TABLE IF NOT EXISTS sc_violations (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		artifact_id TEXT NOT NULL,
+		policy_id TEXT,
+		severity TEXT NOT NULL DEFAULT 'high',
+		package_name TEXT,
+		description TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'open',
+		resolution TEXT,
+		detected_at DATETIME NOT NULL,
+		resolved_at DATETIME,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (artifact_id) REFERENCES sc_artifacts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(scViolationsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
