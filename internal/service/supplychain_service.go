@@ -36,6 +36,8 @@ type SupplyChainService interface {
 	ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error)
 	ResolveViolation(id string, req model.ResolveSupplyChainViolationRequest) (*model.SupplyChainViolation, error)
 	DeleteViolation(id string) error
+
+	GetAnalytics(workspaceID string) (*model.SupplyChainAnalytics, error)
 }
 
 type supplyChainService struct {
@@ -348,4 +350,11 @@ func (s *supplyChainService) ResolveViolation(id string, req model.ResolveSupply
 
 func (s *supplyChainService) DeleteViolation(id string) error {
 	return s.repo.DeleteViolation(id)
+}
+
+func (s *supplyChainService) GetAnalytics(workspaceID string) (*model.SupplyChainAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetSupplyChainAnalytics(workspaceID)
 }
