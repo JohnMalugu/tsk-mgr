@@ -31,6 +31,12 @@ type SupplyChainRepository interface {
 	CreatePolicy(p *model.SupplyChainPolicy) error
 	ListPolicies(filter model.SupplyChainPolicyFilter) ([]model.SupplyChainPolicy, int, error)
 	DeletePolicy(id string) error
+
+	CreateViolation(v *model.SupplyChainViolation) error
+	GetViolationByID(id string) (*model.SupplyChainViolation, error)
+	ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error)
+	UpdateViolation(v *model.SupplyChainViolation) error
+	DeleteViolation(id string) error
 }
 
 type sqliteSupplyChainRepository struct {
@@ -524,6 +530,150 @@ func (r *sqliteSupplyChainRepository) DeletePolicy(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("supply chain policy not found: %s", id)
+	}
+	return nil
+}
+
+func scanSCViolation(row interface{ Scan(...any) error }) (*model.SupplyChainViolation, error) {
+	var v model.SupplyChainViolation
+	var polID, pkg, res sql.NullString
+	var resolved sql.NullTime
+	err := row.Scan(
+		&v.ID, &v.WorkspaceID, &v.ArtifactID, &polID, &v.Severity, &pkg,
+		&v.Description, &v.Status, &res, &v.DetectedAt, &resolved, &v.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	v.PolicyID = polID.String
+	v.PackageName = pkg.String
+	v.Resolution = res.String
+	if resolved.Valid {
+		t := resolved.Time
+		v.ResolvedAt = &t
+	}
+	return &v, nil
+}
+
+func (r *sqliteSupplyChainRepository) CreateViolation(v *model.SupplyChainViolation) error {
+	query := `
+		INSERT INTO sc_violations (
+			id, workspace_id, artifact_id, policy_id, severity, package_name,
+			description, status, resolution, detected_at, resolved_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		v.ID, v.WorkspaceID, v.ArtifactID, v.PolicyID, v.Severity, v.PackageName,
+		v.Description, v.Status, v.Resolution, v.DetectedAt, v.ResolvedAt, v.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSupplyChainRepository) GetViolationByID(id string) (*model.SupplyChainViolation, error) {
+	query := `
+		SELECT id, workspace_id, artifact_id, policy_id, severity, package_name,
+		       description, status, resolution, detected_at, resolved_at, updated_at
+		FROM sc_violations WHERE id = ?
+	`
+	v, err := scanSCViolation(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("supply chain violation not found: %s", id)
+	}
+	return v, err
+}
+
+func (r *sqliteSupplyChainRepository) ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ArtifactID != "" {
+		conds = append(conds, "artifact_id = ?")
+		args = append(args, filter.ArtifactID)
+	}
+	if filter.Severity != "" {
+		conds = append(conds, "severity = ?")
+		args = append(args, filter.Severity)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM sc_violations "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, artifact_id, policy_id, severity, package_name,
+		       description, status, resolution, detected_at, resolved_at, updated_at
+		FROM sc_violations %s
+		ORDER BY detected_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	viols := make([]model.SupplyChainViolation, 0)
+	for rows.Next() {
+		v, err := scanSCViolation(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		viols = append(viols, *v)
+	}
+	return viols, total, rows.Err()
+}
+
+func (r *sqliteSupplyChainRepository) UpdateViolation(v *model.SupplyChainViolation) error {
+	v.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE sc_violations
+		SET status = ?, resolution = ?, resolved_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, v.Status, v.Resolution, v.ResolvedAt, v.UpdatedAt, v.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supply chain violation not found: %s", v.ID)
+	}
+	return nil
+}
+
+func (r *sqliteSupplyChainRepository) DeleteViolation(id string) error {
+	res, err := r.db.Exec("DELETE FROM sc_violations WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supply chain violation not found: %s", id)
 	}
 	return nil
 }
