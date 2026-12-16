@@ -143,3 +143,125 @@ func (h *SupplyChainHandler) HandleDeleteArtifact(w http.ResponseWriter, r *http
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateSBOM handles POST /v2/supplychain/sboms
+func (h *SupplyChainHandler) HandleCreateSBOM(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSBOMDocumentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSCWorkspaceID(r)
+	}
+	sbom, err := h.svc.CreateSBOM(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeSCError(w, status, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusCreated, sbom)
+}
+
+// HandleListSBOMs handles GET /v2/supplychain/sboms
+func (h *SupplyChainHandler) HandleListSBOMs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSCPagination(r)
+	filter := model.SBOMFilter{
+		WorkspaceID: getSCWorkspaceID(r),
+		ArtifactID:  r.URL.Query().Get("artifact_id"),
+		Format:      r.URL.Query().Get("format"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	sboms, total, err := h.svc.ListSBOMs(filter)
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, map[string]any{
+		"sboms":  sboms,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleDeleteSBOM handles DELETE /v2/supplychain/sboms/{id}
+func (h *SupplyChainHandler) HandleDeleteSBOM(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSBOM(id); err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// HandleCreateAttestation handles POST /v2/supplychain/attestations
+func (h *SupplyChainHandler) HandleCreateAttestation(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateAttestationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSCWorkspaceID(r)
+	}
+	att, err := h.svc.CreateAttestation(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeSCError(w, status, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusCreated, att)
+}
+
+// HandleListAttestations handles GET /v2/supplychain/attestations
+func (h *SupplyChainHandler) HandleListAttestations(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSCPagination(r)
+	filter := model.AttestationFilter{
+		WorkspaceID: getSCWorkspaceID(r),
+		ArtifactID:  r.URL.Query().Get("artifact_id"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	if vStr := r.URL.Query().Get("verified"); vStr != "" {
+		if b, err := strconv.ParseBool(vStr); err == nil {
+			filter.Verified = &b
+		}
+	}
+	atts, total, err := h.svc.ListAttestations(filter)
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, map[string]any{
+		"attestations": atts,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleVerifyAttestation handles POST /v2/supplychain/attestations/{id}/verify
+func (h *SupplyChainHandler) HandleVerifyAttestation(w http.ResponseWriter, r *http.Request, id string) {
+	att, err := h.svc.VerifyAttestation(id)
+	if err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, att)
+}
+
+// HandleDeleteAttestation handles DELETE /v2/supplychain/attestations/{id}
+func (h *SupplyChainHandler) HandleDeleteAttestation(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAttestation(id); err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
