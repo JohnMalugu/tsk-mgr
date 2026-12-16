@@ -265,3 +265,53 @@ func (h *SupplyChainHandler) HandleDeleteAttestation(w http.ResponseWriter, r *h
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreatePolicy handles POST /v2/supplychain/policies
+func (h *SupplyChainHandler) HandleCreatePolicy(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSupplyChainPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSCWorkspaceID(r)
+	}
+	p, err := h.svc.CreatePolicy(req)
+	if err != nil {
+		writeSCError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusCreated, p)
+}
+
+// HandleListPolicies handles GET /v2/supplychain/policies
+func (h *SupplyChainHandler) HandleListPolicies(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSCPagination(r)
+	filter := model.SupplyChainPolicyFilter{
+		WorkspaceID: getSCWorkspaceID(r),
+		PolicyType:  r.URL.Query().Get("policy_type"),
+		Enforcement: r.URL.Query().Get("enforcement"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	policies, total, err := h.svc.ListPolicies(filter)
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, map[string]any{
+		"policies": policies,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
+// HandleDeletePolicy handles DELETE /v2/supplychain/policies/{id}
+func (h *SupplyChainHandler) HandleDeletePolicy(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePolicy(id); err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
