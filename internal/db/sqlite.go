@@ -5231,6 +5231,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	scSBOMsQuery := `
+	CREATE TABLE IF NOT EXISTS sc_sboms (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		artifact_id TEXT NOT NULL,
+		format TEXT NOT NULL DEFAULT 'cyclonedx',
+		spec_version TEXT NOT NULL DEFAULT '1.5',
+		package_count INTEGER NOT NULL DEFAULT 0,
+		license_risk_count INTEGER NOT NULL DEFAULT 0,
+		generated_by TEXT,
+		generated_at DATETIME NOT NULL,
+		FOREIGN KEY (artifact_id) REFERENCES sc_artifacts(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(scSBOMsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
