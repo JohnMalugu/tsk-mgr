@@ -26,6 +26,16 @@ type SupplyChainService interface {
 	ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error)
 	VerifyAttestation(id string) (*model.ProvenanceAttestation, error)
 	DeleteAttestation(id string) error
+
+	CreatePolicy(req model.CreateSupplyChainPolicyRequest) (*model.SupplyChainPolicy, error)
+	ListPolicies(filter model.SupplyChainPolicyFilter) ([]model.SupplyChainPolicy, int, error)
+	DeletePolicy(id string) error
+
+	CreateViolation(req model.CreateSupplyChainViolationRequest) (*model.SupplyChainViolation, error)
+	GetViolation(id string) (*model.SupplyChainViolation, error)
+	ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error)
+	ResolveViolation(id string, req model.ResolveSupplyChainViolationRequest) (*model.SupplyChainViolation, error)
+	DeleteViolation(id string) error
 }
 
 type supplyChainService struct {
@@ -222,4 +232,120 @@ func (s *supplyChainService) VerifyAttestation(id string) (*model.ProvenanceAtte
 
 func (s *supplyChainService) DeleteAttestation(id string) error {
 	return s.repo.DeleteAttestation(id)
+}
+
+func (s *supplyChainService) CreatePolicy(req model.CreateSupplyChainPolicyRequest) (*model.SupplyChainPolicy, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	pt := req.PolicyType
+	if pt == "" {
+		pt = model.SCPolicyRequireSignature
+	}
+	enf := req.Enforcement
+	if enf == "" {
+		enf = model.SCEnforceWarn
+	}
+	en := true
+	if req.Enabled != nil {
+		en = *req.Enabled
+	}
+
+	p := &model.SupplyChainPolicy{
+		ID:          "scpol_" + uuid.New().String(),
+		WorkspaceID: ws,
+		Name:        strings.TrimSpace(req.Name),
+		PolicyType:  pt,
+		RuleExpr:    strings.TrimSpace(req.RuleExpr),
+		Enforcement: enf,
+		Enabled:     en,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreatePolicy(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *supplyChainService) ListPolicies(filter model.SupplyChainPolicyFilter) ([]model.SupplyChainPolicy, int, error) {
+	return s.repo.ListPolicies(filter)
+}
+
+func (s *supplyChainService) DeletePolicy(id string) error {
+	return s.repo.DeletePolicy(id)
+}
+
+func (s *supplyChainService) CreateViolation(req model.CreateSupplyChainViolationRequest) (*model.SupplyChainViolation, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	art, err := s.repo.GetArtifactByID(req.ArtifactID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = art.WorkspaceID
+	}
+	sev := strings.TrimSpace(req.Severity)
+	if sev == "" {
+		sev = "high"
+	}
+
+	v := &model.SupplyChainViolation{
+		ID:          "scv_" + uuid.New().String(),
+		WorkspaceID: ws,
+		ArtifactID:  art.ID,
+		PolicyID:    req.PolicyID,
+		Severity:    sev,
+		PackageName: req.PackageName,
+		Description: strings.TrimSpace(req.Description),
+		Status:      model.SCViolationOpen,
+		DetectedAt:  now,
+		UpdatedAt:   now,
+	}
+
+	if err := s.repo.CreateViolation(v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func (s *supplyChainService) GetViolation(id string) (*model.SupplyChainViolation, error) {
+	return s.repo.GetViolationByID(id)
+}
+
+func (s *supplyChainService) ListViolations(filter model.SupplyChainViolationFilter) ([]model.SupplyChainViolation, int, error) {
+	return s.repo.ListViolations(filter)
+}
+
+func (s *supplyChainService) ResolveViolation(id string, req model.ResolveSupplyChainViolationRequest) (*model.SupplyChainViolation, error) {
+	v, err := s.repo.GetViolationByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	st := req.Status
+	if st == "" {
+		st = model.SCViolationRemediated
+	}
+	v.Status = st
+	v.Resolution = strings.TrimSpace(req.Resolution)
+	v.ResolvedAt = &now
+	if err := s.repo.UpdateViolation(v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func (s *supplyChainService) DeleteViolation(id string) error {
+	return s.repo.DeleteViolation(id)
 }
