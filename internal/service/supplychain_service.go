@@ -1,0 +1,105 @@
+package service
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// SupplyChainService defines business logic for software supply chain security, SBOMs, and provenance
+type SupplyChainService interface {
+	CreateArtifact(req model.CreateSupplyChainArtifactRequest) (*model.SupplyChainArtifact, error)
+	GetArtifact(id string) (*model.SupplyChainArtifact, error)
+	ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error)
+	UpdateArtifact(id string, req model.UpdateSupplyChainArtifactRequest) (*model.SupplyChainArtifact, error)
+	DeleteArtifact(id string) error
+}
+
+type supplyChainService struct {
+	repo repository.SupplyChainRepository
+}
+
+// NewSupplyChainService creates a new SupplyChainService
+func NewSupplyChainService(repo repository.SupplyChainRepository) SupplyChainService {
+	return &supplyChainService{repo: repo}
+}
+
+func (s *supplyChainService) CreateArtifact(req model.CreateSupplyChainArtifactRequest) (*model.SupplyChainArtifact, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	at := req.ArtifactType
+	if at == "" {
+		at = model.SCArtifactContainerImage
+	}
+	digest := strings.TrimSpace(req.DigestSHA256)
+	if digest == "" {
+		digest = "sha256:" + sha256Hex(req.Name+":"+req.Version+":"+uuid.New().String())
+	}
+
+	a := &model.SupplyChainArtifact{
+		ID:           "art_" + uuid.New().String(),
+		WorkspaceID:  ws,
+		Code:         "ART-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:         strings.TrimSpace(req.Name),
+		Version:      strings.TrimSpace(req.Version),
+		ArtifactType: at,
+		DigestSHA256: digest,
+		RegistryURL:  req.RegistryURL,
+		Signed:       req.Signed,
+		SLSALevel:    req.SLSALevel,
+		Status:       model.SCStatusVerified,
+		Owner:        req.Owner,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.repo.CreateArtifact(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *supplyChainService) GetArtifact(id string) (*model.SupplyChainArtifact, error) {
+	return s.repo.GetArtifactByID(id)
+}
+
+func (s *supplyChainService) ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error) {
+	return s.repo.ListArtifacts(filter)
+}
+
+func (s *supplyChainService) UpdateArtifact(id string, req model.UpdateSupplyChainArtifactRequest) (*model.SupplyChainArtifact, error) {
+	a, err := s.repo.GetArtifactByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Signed != nil {
+		a.Signed = *req.Signed
+	}
+	if req.SLSALevel != nil {
+		if *req.SLSALevel < 0 || *req.SLSALevel > 4 {
+			return nil, fmt.Errorf("slsa_level must be between 0 and 4")
+		}
+		a.SLSALevel = *req.SLSALevel
+	}
+	if req.Status != nil {
+		a.Status = *req.Status
+	}
+	if err := s.repo.UpdateArtifact(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *supplyChainService) DeleteArtifact(id string) error {
+	return s.repo.DeleteArtifact(id)
+}
