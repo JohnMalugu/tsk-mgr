@@ -550,6 +550,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Software Supply Chain Security, SBOM & Artifact Provenance
+	if strings.HasPrefix(r.URL.Path, "/v2/supplychain") {
+		if handler.GlobalSupplyChainHandler == nil {
+			http.Error(w, "SupplyChain handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalSupplyChainHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
