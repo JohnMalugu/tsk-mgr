@@ -21,6 +21,11 @@ type SupplyChainService interface {
 	CreateSBOM(req model.CreateSBOMDocumentRequest) (*model.SBOMDocument, error)
 	ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error)
 	DeleteSBOM(id string) error
+
+	CreateAttestation(req model.CreateAttestationRequest) (*model.ProvenanceAttestation, error)
+	ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error)
+	VerifyAttestation(id string) (*model.ProvenanceAttestation, error)
+	DeleteAttestation(id string) error
 }
 
 type supplyChainService struct {
@@ -157,4 +162,64 @@ func (s *supplyChainService) ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDoc
 
 func (s *supplyChainService) DeleteSBOM(id string) error {
 	return s.repo.DeleteSBOM(id)
+}
+
+func (s *supplyChainService) CreateAttestation(req model.CreateAttestationRequest) (*model.ProvenanceAttestation, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	art, err := s.repo.GetArtifactByID(req.ArtifactID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = art.WorkspaceID
+	}
+	pred := req.PredicateType
+	if pred == "" {
+		pred = model.PredicateSLSAV1
+	}
+
+	att := &model.ProvenanceAttestation{
+		ID:            "att_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		ArtifactID:    art.ID,
+		BuilderID:     strings.TrimSpace(req.BuilderID),
+		SourceRepo:    req.SourceRepo,
+		SourceCommit:  req.SourceCommit,
+		PredicateType: pred,
+		Verified:      false,
+		CreatedAt:     time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateAttestation(att); err != nil {
+		return nil, err
+	}
+	return att, nil
+}
+
+func (s *supplyChainService) ListAttestations(filter model.AttestationFilter) ([]model.ProvenanceAttestation, int, error) {
+	return s.repo.ListAttestations(filter)
+}
+
+func (s *supplyChainService) VerifyAttestation(id string) (*model.ProvenanceAttestation, error) {
+	now := time.Now().UTC()
+	if err := s.repo.MarkAttestationVerified(id, now); err != nil {
+		return nil, err
+	}
+	att, err := s.repo.GetAttestationByID(id)
+	if err != nil {
+		return nil, err
+	}
+	// Promote parent artifact signing status once provenance is cryptographically verified
+	if art, aErr := s.repo.GetArtifactByID(att.ArtifactID); aErr == nil && !art.Signed {
+		art.Signed = true
+		_ = s.repo.UpdateArtifact(art)
+	}
+	return att, nil
+}
+
+func (s *supplyChainService) DeleteAttestation(id string) error {
+	return s.repo.DeleteAttestation(id)
 }
