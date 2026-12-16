@@ -17,6 +17,10 @@ type SupplyChainRepository interface {
 	ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error)
 	UpdateArtifact(a *model.SupplyChainArtifact) error
 	DeleteArtifact(id string) error
+
+	CreateSBOM(sbom *model.SBOMDocument) error
+	ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error)
+	DeleteSBOM(id string) error
 }
 
 type sqliteSupplyChainRepository struct {
@@ -181,6 +185,99 @@ func (r *sqliteSupplyChainRepository) DeleteArtifact(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("supply chain artifact not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSupplyChainRepository) CreateSBOM(sbom *model.SBOMDocument) error {
+	query := `
+		INSERT INTO sc_sboms (
+			id, workspace_id, artifact_id, format, spec_version, package_count,
+			license_risk_count, generated_by, generated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		sbom.ID, sbom.WorkspaceID, sbom.ArtifactID, sbom.Format, sbom.SpecVersion,
+		sbom.PackageCount, sbom.LicenseRiskCount, sbom.GeneratedBy, sbom.GeneratedAt,
+	)
+	return err
+}
+
+func (r *sqliteSupplyChainRepository) ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ArtifactID != "" {
+		conds = append(conds, "artifact_id = ?")
+		args = append(args, filter.ArtifactID)
+	}
+	if filter.Format != "" {
+		conds = append(conds, "format = ?")
+		args = append(args, filter.Format)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM sc_sboms "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, artifact_id, format, spec_version, package_count,
+		       license_risk_count, generated_by, generated_at
+		FROM sc_sboms %s
+		ORDER BY generated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	sboms := make([]model.SBOMDocument, 0)
+	for rows.Next() {
+		var d model.SBOMDocument
+		var genBy sql.NullString
+		if err := rows.Scan(
+			&d.ID, &d.WorkspaceID, &d.ArtifactID, &d.Format, &d.SpecVersion,
+			&d.PackageCount, &d.LicenseRiskCount, &genBy, &d.GeneratedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		d.GeneratedBy = genBy.String
+		sboms = append(sboms, d)
+	}
+	return sboms, total, rows.Err()
+}
+
+func (r *sqliteSupplyChainRepository) DeleteSBOM(id string) error {
+	res, err := r.db.Exec("DELETE FROM sc_sboms WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("SBOM document not found: %s", id)
 	}
 	return nil
 }
