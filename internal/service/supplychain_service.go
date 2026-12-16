@@ -17,6 +17,10 @@ type SupplyChainService interface {
 	ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error)
 	UpdateArtifact(id string, req model.UpdateSupplyChainArtifactRequest) (*model.SupplyChainArtifact, error)
 	DeleteArtifact(id string) error
+
+	CreateSBOM(req model.CreateSBOMDocumentRequest) (*model.SBOMDocument, error)
+	ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error)
+	DeleteSBOM(id string) error
 }
 
 type supplyChainService struct {
@@ -102,4 +106,55 @@ func (s *supplyChainService) UpdateArtifact(id string, req model.UpdateSupplyCha
 
 func (s *supplyChainService) DeleteArtifact(id string) error {
 	return s.repo.DeleteArtifact(id)
+}
+
+func (s *supplyChainService) CreateSBOM(req model.CreateSBOMDocumentRequest) (*model.SBOMDocument, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	art, err := s.repo.GetArtifactByID(req.ArtifactID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = art.WorkspaceID
+	}
+	format := req.Format
+	if format == "" {
+		format = model.SBOMFormatCycloneDX
+	}
+	spec := strings.TrimSpace(req.SpecVersion)
+	if spec == "" {
+		spec = "1.5"
+	}
+	genBy := strings.TrimSpace(req.GeneratedBy)
+	if genBy == "" {
+		genBy = "syft"
+	}
+
+	doc := &model.SBOMDocument{
+		ID:               "sbom_" + uuid.New().String(),
+		WorkspaceID:      ws,
+		ArtifactID:       art.ID,
+		Format:           format,
+		SpecVersion:      spec,
+		PackageCount:     req.PackageCount,
+		LicenseRiskCount: req.LicenseRiskCount,
+		GeneratedBy:      genBy,
+		GeneratedAt:      time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateSBOM(doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+func (s *supplyChainService) ListSBOMs(filter model.SBOMFilter) ([]model.SBOMDocument, int, error) {
+	return s.repo.ListSBOMs(filter)
+}
+
+func (s *supplyChainService) DeleteSBOM(id string) error {
+	return s.repo.DeleteSBOM(id)
 }
