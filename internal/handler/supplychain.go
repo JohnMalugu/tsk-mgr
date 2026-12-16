@@ -405,3 +405,127 @@ func (h *SupplyChainHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.R
 	}
 	writeSCJSON(w, http.StatusOK, analytics)
 }
+
+// ServeHTTP dispatches /v2/supplychain/* routes
+func (h *SupplyChainHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/supplychain")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/artifacts":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListArtifacts(w, r)
+		case http.MethodPost:
+			h.HandleCreateArtifact(w, r)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/artifacts/"):
+		id := strings.TrimPrefix(path, "/artifacts/")
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetArtifact(w, r, id)
+		case http.MethodPut:
+			h.HandleUpdateArtifact(w, r, id)
+		case http.MethodDelete:
+			h.HandleDeleteArtifact(w, r, id)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/sboms":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListSBOMs(w, r)
+		case http.MethodPost:
+			h.HandleCreateSBOM(w, r)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/sboms/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(path, "/sboms/")
+		h.HandleDeleteSBOM(w, r, id)
+		return
+
+	case path == "/attestations":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListAttestations(w, r)
+		case http.MethodPost:
+			h.HandleCreateAttestation(w, r)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/attestations/"):
+		rest := strings.TrimPrefix(path, "/attestations/")
+		if strings.HasSuffix(rest, "/verify") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/verify")
+			h.HandleVerifyAttestation(w, r, id)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteAttestation(w, r, rest)
+			return
+		}
+		writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+
+	case path == "/policies":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListPolicies(w, r)
+		case http.MethodPost:
+			h.HandleCreatePolicy(w, r)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/policies/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(path, "/policies/")
+		h.HandleDeletePolicy(w, r, id)
+		return
+
+	case path == "/violations":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListViolations(w, r)
+		case http.MethodPost:
+			h.HandleCreateViolation(w, r)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/violations/"):
+		rest := strings.TrimPrefix(path, "/violations/")
+		if strings.HasSuffix(rest, "/resolve") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/resolve")
+			h.HandleResolveViolation(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetViolation(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteViolation(w, r, rest)
+		default:
+			writeSCError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	writeSCError(w, http.StatusNotFound, "supply chain route not found")
+}
