@@ -1,0 +1,145 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// SupplyChainHandler exposes HTTP endpoints for Enterprise Software Supply Chain Security & Provenance
+type SupplyChainHandler struct {
+	svc service.SupplyChainService
+}
+
+// GlobalSupplyChainHandler is the singleton handler instance
+var GlobalSupplyChainHandler *SupplyChainHandler
+
+// InitSupplyChainHandler initializes the global SupplyChainHandler singleton
+func InitSupplyChainHandler(svc service.SupplyChainService) {
+	GlobalSupplyChainHandler = &SupplyChainHandler{svc: svc}
+}
+
+func getSCWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeSCJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeSCError(w http.ResponseWriter, status int, msg string) {
+	writeSCJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseSCPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateArtifact handles POST /v2/supplychain/artifacts
+func (h *SupplyChainHandler) HandleCreateArtifact(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSupplyChainArtifactRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSCWorkspaceID(r)
+	}
+	art, err := h.svc.CreateArtifact(req)
+	if err != nil {
+		writeSCError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusCreated, art)
+}
+
+// HandleListArtifacts handles GET /v2/supplychain/artifacts
+func (h *SupplyChainHandler) HandleListArtifacts(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSCPagination(r)
+	filter := model.SupplyChainArtifactFilter{
+		WorkspaceID:  getSCWorkspaceID(r),
+		ArtifactType: r.URL.Query().Get("artifact_type"),
+		Status:       r.URL.Query().Get("status"),
+		Search:       r.URL.Query().Get("search"),
+		Limit:        limit,
+		Offset:       offset,
+	}
+	if sStr := r.URL.Query().Get("signed"); sStr != "" {
+		if b, err := strconv.ParseBool(sStr); err == nil {
+			filter.Signed = &b
+		}
+	}
+	items, total, err := h.svc.ListArtifacts(filter)
+	if err != nil {
+		writeSCError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, map[string]any{
+		"artifacts": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetArtifact handles GET /v2/supplychain/artifacts/{id}
+func (h *SupplyChainHandler) HandleGetArtifact(w http.ResponseWriter, r *http.Request, id string) {
+	art, err := h.svc.GetArtifact(id)
+	if err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, art)
+}
+
+// HandleUpdateArtifact handles PUT /v2/supplychain/artifacts/{id}
+func (h *SupplyChainHandler) HandleUpdateArtifact(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateSupplyChainArtifactRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSCError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	art, err := h.svc.UpdateArtifact(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeSCError(w, status, err.Error())
+		return
+	}
+	writeSCJSON(w, http.StatusOK, art)
+}
+
+// HandleDeleteArtifact handles DELETE /v2/supplychain/artifacts/{id}
+func (h *SupplyChainHandler) HandleDeleteArtifact(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteArtifact(id); err != nil {
+		writeSCError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
