@@ -1,0 +1,186 @@
+package repository
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// SupplyChainRepository defines persistence operations for software supply chain security
+type SupplyChainRepository interface {
+	CreateArtifact(a *model.SupplyChainArtifact) error
+	GetArtifactByID(id string) (*model.SupplyChainArtifact, error)
+	ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error)
+	UpdateArtifact(a *model.SupplyChainArtifact) error
+	DeleteArtifact(id string) error
+}
+
+type sqliteSupplyChainRepository struct {
+	db *sql.DB
+}
+
+// NewSupplyChainRepository creates a new SQLite-backed SupplyChainRepository
+func NewSupplyChainRepository(db *sql.DB) SupplyChainRepository {
+	return &sqliteSupplyChainRepository{db: db}
+}
+
+func scanSCArtifact(row interface{ Scan(...any) error }) (*model.SupplyChainArtifact, error) {
+	var a model.SupplyChainArtifact
+	var reg, owner sql.NullString
+	var signedInt int
+	err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.Code, &a.Name, &a.Version, &a.ArtifactType,
+		&a.DigestSHA256, &reg, &signedInt, &a.SLSALevel, &a.Status, &owner,
+		&a.CreatedAt, &a.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	a.RegistryURL = reg.String
+	a.Signed = signedInt != 0
+	a.Owner = owner.String
+	return &a, nil
+}
+
+func (r *sqliteSupplyChainRepository) CreateArtifact(a *model.SupplyChainArtifact) error {
+	signedInt := 0
+	if a.Signed {
+		signedInt = 1
+	}
+	query := `
+		INSERT INTO sc_artifacts (
+			id, workspace_id, code, name, version, artifact_type, digest_sha256,
+			registry_url, signed, slsa_level, status, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		a.ID, a.WorkspaceID, a.Code, a.Name, a.Version, a.ArtifactType, a.DigestSHA256,
+		a.RegistryURL, signedInt, a.SLSALevel, a.Status, a.Owner, a.CreatedAt, a.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSupplyChainRepository) GetArtifactByID(id string) (*model.SupplyChainArtifact, error) {
+	query := `
+		SELECT id, workspace_id, code, name, version, artifact_type, digest_sha256,
+		       registry_url, signed, slsa_level, status, owner, created_at, updated_at
+		FROM sc_artifacts WHERE id = ?
+	`
+	a, err := scanSCArtifact(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("supply chain artifact not found: %s", id)
+	}
+	return a, err
+}
+
+func (r *sqliteSupplyChainRepository) ListArtifacts(filter model.SupplyChainArtifactFilter) ([]model.SupplyChainArtifact, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ArtifactType != "" {
+		conds = append(conds, "artifact_type = ?")
+		args = append(args, filter.ArtifactType)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Signed != nil {
+		if *filter.Signed {
+			conds = append(conds, "signed = 1")
+		} else {
+			conds = append(conds, "signed = 0")
+		}
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(name LIKE ? OR code LIKE ? OR version LIKE ?)")
+		like := "%" + filter.Search + "%"
+		args = append(args, like, like, like)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM sc_artifacts "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, version, artifact_type, digest_sha256,
+		       registry_url, signed, slsa_level, status, owner, created_at, updated_at
+		FROM sc_artifacts %s
+		ORDER BY updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SupplyChainArtifact, 0)
+	for rows.Next() {
+		a, err := scanSCArtifact(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *a)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteSupplyChainRepository) UpdateArtifact(a *model.SupplyChainArtifact) error {
+	a.UpdatedAt = time.Now().UTC()
+	signedInt := 0
+	if a.Signed {
+		signedInt = 1
+	}
+	query := `
+		UPDATE sc_artifacts
+		SET signed = ?, slsa_level = ?, status = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, signedInt, a.SLSALevel, a.Status, a.UpdatedAt, a.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supply chain artifact not found: %s", a.ID)
+	}
+	return nil
+}
+
+func (r *sqliteSupplyChainRepository) DeleteArtifact(id string) error {
+	res, err := r.db.Exec("DELETE FROM sc_artifacts WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("supply chain artifact not found: %s", id)
+	}
+	return nil
+}
