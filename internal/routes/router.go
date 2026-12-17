@@ -560,6 +560,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Multi-Region Disaster Recovery, Backup Vaults & Failover Orchestration
+	if strings.HasPrefix(r.URL.Path, "/v2/dr") {
+		if handler.GlobalDRHandler == nil {
+			http.Error(w, "DR handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalDRHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
