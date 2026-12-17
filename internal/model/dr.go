@@ -157,3 +157,62 @@ func (r *CreateDRBackupRequest) Validate() error {
 	}
 	return nil
 }
+
+// DRDrillType represents the scope of a disaster recovery failover drill
+type DRDrillType string
+
+const (
+	DRDrillTabletop           DRDrillType = "tabletop"
+	DRDrillPartialFailover    DRDrillType = "partial_failover"
+	DRDrillFullRegionFailover DRDrillType = "full_region_failover"
+	DRDrillRestoreValidation  DRDrillType = "restore_validation"
+)
+
+// DRDrillStatus represents the outcome of a failover drill
+type DRDrillStatus string
+
+const (
+	DRDrillScheduled DRDrillStatus = "scheduled"
+	DRDrillRunning   DRDrillStatus = "running"
+	DRDrillPassed    DRDrillStatus = "passed"
+	DRDrillFailed    DRDrillStatus = "failed"
+)
+
+// DRFailoverDrill records a failover test and evaluates achieved RPO/RTO against plan targets
+type DRFailoverDrill struct {
+	ID                 string        `json:"id"`
+	WorkspaceID        string        `json:"workspace_id"`
+	PlanID             string        `json:"plan_id"`
+	DrillType          DRDrillType   `json:"drill_type"`
+	AchievedRPOMinutes int           `json:"achieved_rpo_minutes"`
+	AchievedRTOMinutes int           `json:"achieved_rto_minutes"`
+	RPOMet             bool          `json:"rpo_met"`
+	RTOMet             bool          `json:"rto_met"`
+	Status             DRDrillStatus `json:"status"`
+	Findings           string        `json:"findings,omitempty"`
+	StartedAt          time.Time     `json:"started_at"`
+	CompletedAt        *time.Time    `json:"completed_at,omitempty"`
+	CreatedAt          time.Time     `json:"created_at"`
+}
+
+// CreateDRDrillRequest starts a new failover drill for a plan
+type CreateDRDrillRequest struct {
+	WorkspaceID string      `json:"workspace_id"`
+	PlanID      string      `json:"plan_id"`
+	DrillType   DRDrillType `json:"drill_type"`
+}
+
+// Validate checks CreateDRDrillRequest fields
+func (r *CreateDRDrillRequest) Validate() error {
+	if strings.TrimSpace(r.PlanID) == "" {
+		return errors.New("plan_id is required")
+	}
+	return nil
+}
+
+// CompleteDRDrillRequest records achieved RPO/RTO and findings for a drill
+type CompleteDRDrillRequest struct {
+	AchievedRPOMinutes int    `json:"achieved_rpo_minutes"`
+	AchievedRTOMinutes int    `json:"achieved_rto_minutes"`
+	Findings           string `json:"findings,omitempty"`
+}
