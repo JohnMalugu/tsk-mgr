@@ -30,6 +30,12 @@ type DRRepository interface {
 	ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error)
 	UpdateDrill(d *model.DRFailoverDrill) error
 	DeleteDrill(id string) error
+
+	CreateReplicationAlert(a *model.DRReplicationAlert) error
+	GetReplicationAlertByID(id string) (*model.DRReplicationAlert, error)
+	ListReplicationAlerts(filter model.DRReplicationAlertFilter) ([]model.DRReplicationAlert, int, error)
+	ResolveReplicationAlert(id string, resolution string, at time.Time) error
+	DeleteReplicationAlert(id string) error
 }
 
 type sqliteDRRepository struct {
@@ -485,6 +491,141 @@ func (r *sqliteDRRepository) DeleteDrill(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("failover drill not found: %s", id)
+	}
+	return nil
+}
+
+func scanDRReplicationAlert(row interface{ Scan(...any) error }) (*model.DRReplicationAlert, error) {
+	var a model.DRReplicationAlert
+	var res sql.NullString
+	var resolved sql.NullTime
+	err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.PlanID, &a.LagSeconds, &a.ThresholdSeconds,
+		&a.Severity, &a.Status, &res, &a.DetectedAt, &resolved,
+	)
+	if err != nil {
+		return nil, err
+	}
+	a.Resolution = res.String
+	if resolved.Valid {
+		t := resolved.Time
+		a.ResolvedAt = &t
+	}
+	return &a, nil
+}
+
+func (r *sqliteDRRepository) CreateReplicationAlert(a *model.DRReplicationAlert) error {
+	query := `
+		INSERT INTO dr_replication_alerts (
+			id, workspace_id, plan_id, lag_seconds, threshold_seconds,
+			severity, status, resolution, detected_at, resolved_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		a.ID, a.WorkspaceID, a.PlanID, a.LagSeconds, a.ThresholdSeconds,
+		a.Severity, a.Status, a.Resolution, a.DetectedAt, a.ResolvedAt,
+	)
+	return err
+}
+
+func (r *sqliteDRRepository) GetReplicationAlertByID(id string) (*model.DRReplicationAlert, error) {
+	query := `
+		SELECT id, workspace_id, plan_id, lag_seconds, threshold_seconds,
+		       severity, status, resolution, detected_at, resolved_at
+		FROM dr_replication_alerts WHERE id = ?
+	`
+	a, err := scanDRReplicationAlert(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("replication alert not found: %s", id)
+	}
+	return a, err
+}
+
+func (r *sqliteDRRepository) ListReplicationAlerts(filter model.DRReplicationAlertFilter) ([]model.DRReplicationAlert, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PlanID != "" {
+		conds = append(conds, "plan_id = ?")
+		args = append(args, filter.PlanID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM dr_replication_alerts "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, plan_id, lag_seconds, threshold_seconds,
+		       severity, status, resolution, detected_at, resolved_at
+		FROM dr_replication_alerts %s
+		ORDER BY detected_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	alerts := make([]model.DRReplicationAlert, 0)
+	for rows.Next() {
+		a, err := scanDRReplicationAlert(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		alerts = append(alerts, *a)
+	}
+	return alerts, total, rows.Err()
+}
+
+func (r *sqliteDRRepository) ResolveReplicationAlert(id string, resolution string, at time.Time) error {
+	res, err := r.db.Exec(
+		`UPDATE dr_replication_alerts SET status = 'resolved', resolution = ?, resolved_at = ? WHERE id = ?`,
+		resolution, at, id,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("replication alert not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteDRRepository) DeleteReplicationAlert(id string) error {
+	res, err := r.db.Exec("DELETE FROM dr_replication_alerts WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("replication alert not found: %s", id)
 	}
 	return nil
 }
