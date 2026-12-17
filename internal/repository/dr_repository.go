@@ -24,6 +24,12 @@ type DRRepository interface {
 	ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error)
 	MarkBackupVerified(id string, at time.Time) error
 	DeleteBackup(id string) error
+
+	CreateDrill(d *model.DRFailoverDrill) error
+	GetDrillByID(id string) (*model.DRFailoverDrill, error)
+	ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error)
+	UpdateDrill(d *model.DRFailoverDrill) error
+	DeleteDrill(id string) error
 }
 
 type sqliteDRRepository struct {
@@ -320,6 +326,165 @@ func (r *sqliteDRRepository) DeleteBackup(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("backup snapshot not found: %s", id)
+	}
+	return nil
+}
+
+func scanDRDrill(row interface{ Scan(...any) error }) (*model.DRFailoverDrill, error) {
+	var d model.DRFailoverDrill
+	var rpoMetInt, rtoMetInt int
+	var findings sql.NullString
+	var completed sql.NullTime
+	err := row.Scan(
+		&d.ID, &d.WorkspaceID, &d.PlanID, &d.DrillType, &d.AchievedRPOMinutes,
+		&d.AchievedRTOMinutes, &rpoMetInt, &rtoMetInt, &d.Status, &findings,
+		&d.StartedAt, &completed, &d.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	d.RPOMet = rpoMetInt != 0
+	d.RTOMet = rtoMetInt != 0
+	d.Findings = findings.String
+	if completed.Valid {
+		t := completed.Time
+		d.CompletedAt = &t
+	}
+	return &d, nil
+}
+
+func (r *sqliteDRRepository) CreateDrill(d *model.DRFailoverDrill) error {
+	rpoInt, rtoInt := 0, 0
+	if d.RPOMet {
+		rpoInt = 1
+	}
+	if d.RTOMet {
+		rtoInt = 1
+	}
+	query := `
+		INSERT INTO dr_drills (
+			id, workspace_id, plan_id, drill_type, achieved_rpo_minutes, achieved_rto_minutes,
+			rpo_met, rto_met, status, findings, started_at, completed_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		d.ID, d.WorkspaceID, d.PlanID, d.DrillType, d.AchievedRPOMinutes, d.AchievedRTOMinutes,
+		rpoInt, rtoInt, d.Status, d.Findings, d.StartedAt, d.CompletedAt, d.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteDRRepository) GetDrillByID(id string) (*model.DRFailoverDrill, error) {
+	query := `
+		SELECT id, workspace_id, plan_id, drill_type, achieved_rpo_minutes, achieved_rto_minutes,
+		       rpo_met, rto_met, status, findings, started_at, completed_at, created_at
+		FROM dr_drills WHERE id = ?
+	`
+	d, err := scanDRDrill(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("failover drill not found: %s", id)
+	}
+	return d, err
+}
+
+func (r *sqliteDRRepository) ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PlanID != "" {
+		conds = append(conds, "plan_id = ?")
+		args = append(args, filter.PlanID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM dr_drills "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, plan_id, drill_type, achieved_rpo_minutes, achieved_rto_minutes,
+		       rpo_met, rto_met, status, findings, started_at, completed_at, created_at
+		FROM dr_drills %s
+		ORDER BY started_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	drills := make([]model.DRFailoverDrill, 0)
+	for rows.Next() {
+		d, err := scanDRDrill(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		drills = append(drills, *d)
+	}
+	return drills, total, rows.Err()
+}
+
+func (r *sqliteDRRepository) UpdateDrill(d *model.DRFailoverDrill) error {
+	rpoInt, rtoInt := 0, 0
+	if d.RPOMet {
+		rpoInt = 1
+	}
+	if d.RTOMet {
+		rtoInt = 1
+	}
+	query := `
+		UPDATE dr_drills
+		SET achieved_rpo_minutes = ?, achieved_rto_minutes = ?, rpo_met = ?, rto_met = ?,
+		    status = ?, findings = ?, completed_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(
+		query,
+		d.AchievedRPOMinutes, d.AchievedRTOMinutes, rpoInt, rtoInt, d.Status, d.Findings, d.CompletedAt, d.ID,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("failover drill not found: %s", d.ID)
+	}
+	return nil
+}
+
+func (r *sqliteDRRepository) DeleteDrill(id string) error {
+	res, err := r.db.Exec("DELETE FROM dr_drills WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("failover drill not found: %s", id)
 	}
 	return nil
 }
