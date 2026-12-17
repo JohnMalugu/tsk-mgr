@@ -5310,6 +5310,31 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	drFailoverPlansQuery := `
+	CREATE TABLE IF NOT EXISTS dr_failover_plans (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		service_name TEXT NOT NULL,
+		tier TEXT NOT NULL DEFAULT 'business_critical',
+		primary_region TEXT NOT NULL,
+		failover_region TEXT NOT NULL,
+		rpo_minutes INTEGER NOT NULL DEFAULT 15,
+		rto_minutes INTEGER NOT NULL DEFAULT 60,
+		replication_mode TEXT NOT NULL DEFAULT 'asynchronous',
+		status TEXT NOT NULL DEFAULT 'ready',
+		last_tested_at DATETIME,
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(drFailoverPlansQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
