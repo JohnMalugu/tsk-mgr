@@ -292,3 +292,24 @@ type DRReplicationAlertFilter struct {
 	Limit       int
 	Offset      int
 }
+
+// DRAnalytics summarizes workspace multi-region disaster recovery readiness
+type DRAnalytics struct {
+	WorkspaceID              string         `json:"workspace_id"`
+	TotalPlans               int            `json:"total_plans"`
+	ReadyPlans               int            `json:"ready_plans"`
+	DegradedPlans            int            `json:"degraded_plans"`
+	AvgTargetRPOMinutes      float64        `json:"avg_target_rpo_minutes"`
+	AvgTargetRTOMinutes      float64        `json:"avg_target_rto_minutes"`
+	TotalBackups             int            `json:"total_backups"`
+	VerifiedBackups          int            `json:"verified_backups"`
+	ImmutableBackups         int            `json:"immutable_backups"`
+	TotalBackupGB            float64        `json:"total_backup_gb"`
+	TotalDrills              int            `json:"total_drills"`
+	PassedDrills             int            `json:"passed_drills"`
+	DrillPassRatePct         float64        `json:"drill_pass_rate_pct"`
+	OpenReplicationAlerts    int            `json:"open_replication_alerts"`
+	ReplicationModeBreakdown map[string]int `json:"replication_mode_breakdown"`
+	DRReadinessIndex         float64        `json:"dr_readiness_index"`
+	EvaluatedAt              time.Time      `json:"evaluated_at"`
+}
