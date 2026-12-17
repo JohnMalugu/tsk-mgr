@@ -27,6 +27,13 @@ type DRService interface {
 	ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error)
 	CompleteDrill(id string, req model.CompleteDRDrillRequest) (*model.DRFailoverDrill, error)
 	DeleteDrill(id string) error
+
+	CreateReplicationAlert(req model.CreateDRReplicationAlertRequest) (*model.DRReplicationAlert, error)
+	ListReplicationAlerts(filter model.DRReplicationAlertFilter) ([]model.DRReplicationAlert, int, error)
+	ResolveReplicationAlert(id string, req model.ResolveDRReplicationAlertRequest) (*model.DRReplicationAlert, error)
+	DeleteReplicationAlert(id string) error
+
+	GetAnalytics(workspaceID string) (*model.DRAnalytics, error)
 }
 
 type drService struct {
@@ -253,4 +260,68 @@ func (s *drService) CompleteDrill(id string, req model.CompleteDRDrillRequest) (
 
 func (s *drService) DeleteDrill(id string) error {
 	return s.repo.DeleteDrill(id)
+}
+
+func (s *drService) CreateReplicationAlert(req model.CreateDRReplicationAlertRequest) (*model.DRReplicationAlert, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanByID(req.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = plan.WorkspaceID
+	}
+	thresh := req.ThresholdSeconds
+	if thresh <= 0 {
+		thresh = 60
+	}
+	sev := strings.TrimSpace(req.Severity)
+	if sev == "" {
+		if req.LagSeconds >= thresh*2 {
+			sev = "critical"
+		} else {
+			sev = "warning"
+		}
+	}
+
+	a := &model.DRReplicationAlert{
+		ID:               "dra_" + uuid.New().String(),
+		WorkspaceID:      ws,
+		PlanID:           plan.ID,
+		LagSeconds:       req.LagSeconds,
+		ThresholdSeconds: thresh,
+		Severity:         sev,
+		Status:           "open",
+		DetectedAt:       time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateReplicationAlert(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *drService) ListReplicationAlerts(filter model.DRReplicationAlertFilter) ([]model.DRReplicationAlert, int, error) {
+	return s.repo.ListReplicationAlerts(filter)
+}
+
+func (s *drService) ResolveReplicationAlert(id string, req model.ResolveDRReplicationAlertRequest) (*model.DRReplicationAlert, error) {
+	if err := s.repo.ResolveReplicationAlert(id, strings.TrimSpace(req.Resolution), time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetReplicationAlertByID(id)
+}
+
+func (s *drService) DeleteReplicationAlert(id string) error {
+	return s.repo.DeleteReplicationAlert(id)
+}
+
+func (s *drService) GetAnalytics(workspaceID string) (*model.DRAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetDRAnalytics(workspaceID)
 }
