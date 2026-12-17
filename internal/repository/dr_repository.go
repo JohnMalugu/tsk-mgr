@@ -36,6 +36,8 @@ type DRRepository interface {
 	ListReplicationAlerts(filter model.DRReplicationAlertFilter) ([]model.DRReplicationAlert, int, error)
 	ResolveReplicationAlert(id string, resolution string, at time.Time) error
 	DeleteReplicationAlert(id string) error
+
+	GetDRAnalytics(workspaceID string) (*model.DRAnalytics, error)
 }
 
 type sqliteDRRepository struct {
@@ -628,4 +630,79 @@ func (r *sqliteDRRepository) DeleteReplicationAlert(id string) error {
 		return fmt.Errorf("replication alert not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteDRRepository) GetDRAnalytics(workspaceID string) (*model.DRAnalytics, error) {
+	a := &model.DRAnalytics{
+		WorkspaceID:              workspaceID,
+		ReplicationModeBreakdown: make(map[string]int),
+		EvaluatedAt:              time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_failover_plans WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPlans)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_failover_plans WHERE workspace_id = ? AND status = 'ready'`, workspaceID).Scan(&a.ReadyPlans)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_failover_plans WHERE workspace_id = ? AND status = 'degraded'`, workspaceID).Scan(&a.DegradedPlans)
+
+	var avgRPO, avgRTO sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(rpo_minutes), AVG(rto_minutes) FROM dr_failover_plans WHERE workspace_id = ?`, workspaceID).Scan(&avgRPO, &avgRTO)
+	if avgRPO.Valid {
+		a.AvgTargetRPOMinutes = avgRPO.Float64
+	}
+	if avgRTO.Valid {
+		a.AvgTargetRTOMinutes = avgRTO.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_backups WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalBackups)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_backups WHERE workspace_id = ? AND status = 'verified'`, workspaceID).Scan(&a.VerifiedBackups)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_backups WHERE workspace_id = ? AND immutable = 1`, workspaceID).Scan(&a.ImmutableBackups)
+
+	var sumGB sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT SUM(size_gb) FROM dr_backups WHERE workspace_id = ?`, workspaceID).Scan(&sumGB)
+	if sumGB.Valid {
+		a.TotalBackupGB = sumGB.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_drills WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalDrills)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_drills WHERE workspace_id = ? AND status = 'passed'`, workspaceID).Scan(&a.PassedDrills)
+	if a.TotalDrills > 0 {
+		a.DrillPassRatePct = (float64(a.PassedDrills) / float64(a.TotalDrills)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM dr_replication_alerts WHERE workspace_id = ? AND status = 'open'`, workspaceID).Scan(&a.OpenReplicationAlerts)
+
+	rows, err := r.db.Query(`SELECT replication_mode, COUNT(*) FROM dr_failover_plans WHERE workspace_id = ? GROUP BY replication_mode`, workspaceID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var k string
+			var v int
+			if scanErr := rows.Scan(&k, &v); scanErr == nil {
+				a.ReplicationModeBreakdown[k] = v
+			}
+		}
+	}
+
+	// Composite DRReadinessIndex (0-100): ready plans ratio (40%) + verified backup ratio (30%) + drill pass rate (30%) - alert penalty
+	readyRatio := 100.0
+	if a.TotalPlans > 0 {
+		readyRatio = (float64(a.ReadyPlans) / float64(a.TotalPlans)) * 100.0
+	}
+	backupRatio := 100.0
+	if a.TotalBackups > 0 {
+		backupRatio = (float64(a.VerifiedBackups) / float64(a.TotalBackups)) * 100.0
+	}
+	drillScore := a.DrillPassRatePct
+	if a.TotalDrills == 0 {
+		drillScore = 100.0
+	}
+	idx := (readyRatio * 0.4) + (backupRatio * 0.3) + (drillScore * 0.3) - float64(a.OpenReplicationAlerts)*10.0
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > 100 {
+		idx = 100
+	}
+	a.DRReadinessIndex = idx
+
+	return a, nil
 }
