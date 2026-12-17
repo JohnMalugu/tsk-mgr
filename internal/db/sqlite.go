@@ -5380,6 +5380,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	drReplicationAlertsQuery := `
+	CREATE TABLE IF NOT EXISTS dr_replication_alerts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		plan_id TEXT NOT NULL,
+		lag_seconds INTEGER NOT NULL DEFAULT 0,
+		threshold_seconds INTEGER NOT NULL DEFAULT 60,
+		severity TEXT NOT NULL DEFAULT 'warning',
+		status TEXT NOT NULL DEFAULT 'open',
+		resolution TEXT,
+		detected_at DATETIME NOT NULL,
+		resolved_at DATETIME,
+		FOREIGN KEY (plan_id) REFERENCES dr_failover_plans(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(drReplicationAlertsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
