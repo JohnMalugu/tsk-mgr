@@ -303,6 +303,10 @@ func main() {
 	scSvc := service.NewSupplyChainService(scRepo)
 	handler.InitSupplyChainHandler(scSvc)
 
+	drRepo := repository.NewDRRepository(sqliteDB)
+	drSvc := service.NewDRService(drRepo)
+	handler.InitDRHandler(drSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
