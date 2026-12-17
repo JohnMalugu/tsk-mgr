@@ -18,6 +18,12 @@ type DRRepository interface {
 	UpdatePlan(p *model.FailoverPlan) error
 	TouchPlanLastTested(id string, at time.Time) error
 	DeletePlan(id string) error
+
+	CreateBackup(b *model.DRBackupSnapshot) error
+	GetBackupByID(id string) (*model.DRBackupSnapshot, error)
+	ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error)
+	MarkBackupVerified(id string, at time.Time) error
+	DeleteBackup(id string) error
 }
 
 type sqliteDRRepository struct {
@@ -174,6 +180,146 @@ func (r *sqliteDRRepository) DeletePlan(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("failover plan not found: %s", id)
+	}
+	return nil
+}
+
+func scanDRBackup(row interface{ Scan(...any) error }) (*model.DRBackupSnapshot, error) {
+	var b model.DRBackupSnapshot
+	var encInt, immInt int
+	var verAt sql.NullTime
+	err := row.Scan(
+		&b.ID, &b.WorkspaceID, &b.PlanID, &b.StorageVault, &b.BackupType,
+		&b.SizeGB, &encInt, &immInt, &b.ChecksumSHA256, &b.Status, &verAt, &b.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	b.Encrypted = encInt != 0
+	b.Immutable = immInt != 0
+	if verAt.Valid {
+		t := verAt.Time
+		b.VerifiedAt = &t
+	}
+	return &b, nil
+}
+
+func (r *sqliteDRRepository) CreateBackup(b *model.DRBackupSnapshot) error {
+	encInt, immInt := 0, 0
+	if b.Encrypted {
+		encInt = 1
+	}
+	if b.Immutable {
+		immInt = 1
+	}
+	query := `
+		INSERT INTO dr_backups (
+			id, workspace_id, plan_id, storage_vault, backup_type, size_gb,
+			encrypted, immutable, checksum_sha256, status, verified_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		b.ID, b.WorkspaceID, b.PlanID, b.StorageVault, b.BackupType, b.SizeGB,
+		encInt, immInt, b.ChecksumSHA256, b.Status, b.VerifiedAt, b.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteDRRepository) GetBackupByID(id string) (*model.DRBackupSnapshot, error) {
+	query := `
+		SELECT id, workspace_id, plan_id, storage_vault, backup_type, size_gb,
+		       encrypted, immutable, checksum_sha256, status, verified_at, created_at
+		FROM dr_backups WHERE id = ?
+	`
+	b, err := scanDRBackup(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("backup snapshot not found: %s", id)
+	}
+	return b, err
+}
+
+func (r *sqliteDRRepository) ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PlanID != "" {
+		conds = append(conds, "plan_id = ?")
+		args = append(args, filter.PlanID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM dr_backups "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, plan_id, storage_vault, backup_type, size_gb,
+		       encrypted, immutable, checksum_sha256, status, verified_at, created_at
+		FROM dr_backups %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.DRBackupSnapshot, 0)
+	for rows.Next() {
+		b, err := scanDRBackup(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *b)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteDRRepository) MarkBackupVerified(id string, at time.Time) error {
+	res, err := r.db.Exec(`UPDATE dr_backups SET status = 'verified', verified_at = ? WHERE id = ?`, at, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("backup snapshot not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteDRRepository) DeleteBackup(id string) error {
+	res, err := r.db.Exec("DELETE FROM dr_backups WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("backup snapshot not found: %s", id)
 	}
 	return nil
 }
