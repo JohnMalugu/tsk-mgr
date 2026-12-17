@@ -5335,6 +5335,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	drBackupsQuery := `
+	CREATE TABLE IF NOT EXISTS dr_backups (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		plan_id TEXT NOT NULL,
+		storage_vault TEXT NOT NULL,
+		backup_type TEXT NOT NULL DEFAULT 'full',
+		size_gb REAL NOT NULL DEFAULT 0,
+		encrypted INTEGER NOT NULL DEFAULT 1,
+		immutable INTEGER NOT NULL DEFAULT 0,
+		checksum_sha256 TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'completed',
+		verified_at DATETIME,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (plan_id) REFERENCES dr_failover_plans(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(drBackupsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
