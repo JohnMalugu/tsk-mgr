@@ -21,6 +21,12 @@ type DRService interface {
 	ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error)
 	VerifyBackup(id string) (*model.DRBackupSnapshot, error)
 	DeleteBackup(id string) error
+
+	StartDrill(req model.CreateDRDrillRequest) (*model.DRFailoverDrill, error)
+	GetDrill(id string) (*model.DRFailoverDrill, error)
+	ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error)
+	CompleteDrill(id string, req model.CompleteDRDrillRequest) (*model.DRFailoverDrill, error)
+	DeleteDrill(id string) error
 }
 
 type drService struct {
@@ -171,4 +177,80 @@ func (s *drService) VerifyBackup(id string) (*model.DRBackupSnapshot, error) {
 
 func (s *drService) DeleteBackup(id string) error {
 	return s.repo.DeleteBackup(id)
+}
+
+func (s *drService) StartDrill(req model.CreateDRDrillRequest) (*model.DRFailoverDrill, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanByID(req.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = plan.WorkspaceID
+	}
+	dt := req.DrillType
+	if dt == "" {
+		dt = model.DRDrillPartialFailover
+	}
+
+	d := &model.DRFailoverDrill{
+		ID:          "drd_" + uuid.New().String(),
+		WorkspaceID: ws,
+		PlanID:      plan.ID,
+		DrillType:   dt,
+		Status:      model.DRDrillRunning,
+		StartedAt:   now,
+		CreatedAt:   now,
+	}
+
+	if err := s.repo.CreateDrill(d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *drService) GetDrill(id string) (*model.DRFailoverDrill, error) {
+	return s.repo.GetDrillByID(id)
+}
+
+func (s *drService) ListDrills(filter model.DRDrillFilter) ([]model.DRFailoverDrill, int, error) {
+	return s.repo.ListDrills(filter)
+}
+
+func (s *drService) CompleteDrill(id string, req model.CompleteDRDrillRequest) (*model.DRFailoverDrill, error) {
+	d, err := s.repo.GetDrillByID(id)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanByID(d.PlanID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	d.AchievedRPOMinutes = req.AchievedRPOMinutes
+	d.AchievedRTOMinutes = req.AchievedRTOMinutes
+	d.RPOMet = req.AchievedRPOMinutes <= plan.RPOMinutes
+	d.RTOMet = req.AchievedRTOMinutes <= plan.RTOMinutes
+	if d.RPOMet && d.RTOMet {
+		d.Status = model.DRDrillPassed
+	} else {
+		d.Status = model.DRDrillFailed
+	}
+	d.Findings = strings.TrimSpace(req.Findings)
+	d.CompletedAt = &now
+
+	if err := s.repo.UpdateDrill(d); err != nil {
+		return nil, err
+	}
+	_ = s.repo.TouchPlanLastTested(plan.ID, now)
+	return d, nil
+}
+
+func (s *drService) DeleteDrill(id string) error {
+	return s.repo.DeleteDrill(id)
 }
