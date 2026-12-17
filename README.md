@@ -652,6 +652,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/supplychain/policies` and `DELETE /v2/supplychain/policies/{id}` to manage enforceable dependency and admission policies (`license_block`, `cvss_threshold`, `require_signature`, `min_slsa_level`, `approved_registry`)
 - `GET|POST /v2/supplychain/violations`, `GET|DELETE /v2/supplychain/violations/{id}`, and `POST /v2/supplychain/violations/{id}/resolve` to track, waive, or remediate supply-chain policy violations
 - `GET /v2/supplychain/analytics?workspace_id={id}` for executive Supply Chain Security posture reporting, signed coverage %, average SLSA level, SBOM package coverage, verified attestations, open/remediated violations, and composite Supply Chain Trust Index (0–100)
+- `GET|POST /v2/dr/plans` and `GET|PUT|DELETE /v2/dr/plans/{id}` to manage multi-region disaster recovery failover plans (`mission_critical`, `business_critical`, `operational`, `deferred`) with target RPO/RTO minutes and replication modes (`synchronous`, `asynchronous`, `snapshot_shipping`, `active_active`)
+- `GET|POST /v2/dr/backups`, `DELETE /v2/dr/backups/{id}`, and `POST /v2/dr/backups/{id}/verify` to catalog and verify encrypted/immutable backup snapshots (`full`, `incremental`, `wal_archive`, `config_state`) with SHA-256 checksums
+- `GET|POST /v2/dr/drills`, `GET|DELETE /v2/dr/drills/{id}`, and `POST /v2/dr/drills/{id}/complete` to execute failover drills (`tabletop`, `partial_failover`, `full_region_failover`, `restore_validation`) with automated RPO/RTO target pass/fail evaluation and parent plan `last_tested_at` timestamping
+- `GET|POST /v2/dr/alerts`, `DELETE /v2/dr/alerts/{id}`, and `POST /v2/dr/alerts/{id}/resolve` to track and resolve cross-region replication lag alerts
+- `GET /v2/dr/analytics?workspace_id={id}` for executive Disaster Recovery posture reporting, ready/degraded plans, average target RPO/RTO, verified/immutable backup coverage, drill pass rate %, open replication alerts, and composite DR Readiness Index (0–100)
 
 ## Current limitations
 
