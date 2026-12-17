@@ -16,6 +16,11 @@ type DRService interface {
 	ListPlans(filter model.FailoverPlanFilter) ([]model.FailoverPlan, int, error)
 	UpdatePlan(id string, req model.UpdateFailoverPlanRequest) (*model.FailoverPlan, error)
 	DeletePlan(id string) error
+
+	CreateBackup(req model.CreateDRBackupRequest) (*model.DRBackupSnapshot, error)
+	ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error)
+	VerifyBackup(id string) (*model.DRBackupSnapshot, error)
+	DeleteBackup(id string) error
 }
 
 type drService struct {
@@ -110,4 +115,60 @@ func (s *drService) UpdatePlan(id string, req model.UpdateFailoverPlanRequest) (
 
 func (s *drService) DeletePlan(id string) error {
 	return s.repo.DeletePlan(id)
+}
+
+func (s *drService) CreateBackup(req model.CreateDRBackupRequest) (*model.DRBackupSnapshot, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanByID(req.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = plan.WorkspaceID
+	}
+	bt := req.BackupType
+	if bt == "" {
+		bt = model.DRBackupFull
+	}
+	cs := strings.TrimSpace(req.ChecksumSHA256)
+	if cs == "" {
+		cs = sha256Hex(plan.ID + ":" + req.StorageVault + ":" + uuid.New().String())
+	}
+
+	b := &model.DRBackupSnapshot{
+		ID:             "drb_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		PlanID:         plan.ID,
+		StorageVault:   strings.TrimSpace(req.StorageVault),
+		BackupType:     bt,
+		SizeGB:         req.SizeGB,
+		Encrypted:      req.Encrypted,
+		Immutable:      req.Immutable,
+		ChecksumSHA256: cs,
+		Status:         model.DRBackupCompleted,
+		CreatedAt:      time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateBackup(b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *drService) ListBackups(filter model.DRBackupFilter) ([]model.DRBackupSnapshot, int, error) {
+	return s.repo.ListBackups(filter)
+}
+
+func (s *drService) VerifyBackup(id string) (*model.DRBackupSnapshot, error) {
+	if err := s.repo.MarkBackupVerified(id, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetBackupByID(id)
+}
+
+func (s *drService) DeleteBackup(id string) error {
+	return s.repo.DeleteBackup(id)
 }
