@@ -94,3 +94,66 @@ type UpdateFailoverPlanRequest struct {
 	ReplicationMode *DRReplicationMode `json:"replication_mode,omitempty"`
 	Status          *DRPlanStatus      `json:"status,omitempty"`
 }
+
+// DRBackupType represents the type of backup snapshot captured
+type DRBackupType string
+
+const (
+	DRBackupFull        DRBackupType = "full"
+	DRBackupIncremental DRBackupType = "incremental"
+	DRBackupWALArchive  DRBackupType = "wal_archive"
+	DRBackupConfigState DRBackupType = "config_state"
+)
+
+// DRBackupStatus represents the verification state of a backup snapshot
+type DRBackupStatus string
+
+const (
+	DRBackupCompleted DRBackupStatus = "completed"
+	DRBackupVerifying DRBackupStatus = "verifying"
+	DRBackupVerified  DRBackupStatus = "verified"
+	DRBackupCorrupted DRBackupStatus = "corrupted"
+	DRBackupExpired   DRBackupStatus = "expired"
+)
+
+// DRBackupSnapshot represents an encrypted/immutable backup artifact in a DR vault
+type DRBackupSnapshot struct {
+	ID             string         `json:"id"`
+	WorkspaceID    string         `json:"workspace_id"`
+	PlanID         string         `json:"plan_id"`
+	StorageVault   string         `json:"storage_vault"`
+	BackupType     DRBackupType   `json:"backup_type"`
+	SizeGB         float64        `json:"size_gb"`
+	Encrypted      bool           `json:"encrypted"`
+	Immutable      bool           `json:"immutable"`
+	ChecksumSHA256 string         `json:"checksum_sha256"`
+	Status         DRBackupStatus `json:"status"`
+	VerifiedAt     *time.Time     `json:"verified_at,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
+}
+
+// CreateDRBackupRequest registers a new backup snapshot
+type CreateDRBackupRequest struct {
+	WorkspaceID    string       `json:"workspace_id"`
+	PlanID         string       `json:"plan_id"`
+	StorageVault   string       `json:"storage_vault"`
+	BackupType     DRBackupType `json:"backup_type"`
+	SizeGB         float64      `json:"size_gb"`
+	Encrypted      bool         `json:"encrypted"`
+	Immutable      bool         `json:"immutable"`
+	ChecksumSHA256 string       `json:"checksum_sha256,omitempty"`
+}
+
+// Validate checks CreateDRBackupRequest fields
+func (r *CreateDRBackupRequest) Validate() error {
+	if strings.TrimSpace(r.PlanID) == "" {
+		return errors.New("plan_id is required")
+	}
+	if strings.TrimSpace(r.StorageVault) == "" {
+		return errors.New("storage_vault is required")
+	}
+	if r.SizeGB < 0 {
+		return errors.New("size_gb cannot be negative")
+	}
+	return nil
+}
