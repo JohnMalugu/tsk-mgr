@@ -216,3 +216,79 @@ type CompleteDRDrillRequest struct {
 	AchievedRTOMinutes int    `json:"achieved_rto_minutes"`
 	Findings           string `json:"findings,omitempty"`
 }
+
+// DRReplicationAlert records a cross-region replication lag breach
+type DRReplicationAlert struct {
+	ID               string     `json:"id"`
+	WorkspaceID      string     `json:"workspace_id"`
+	PlanID           string     `json:"plan_id"`
+	LagSeconds       int        `json:"lag_seconds"`
+	ThresholdSeconds int        `json:"threshold_seconds"`
+	Severity         string     `json:"severity"`
+	Status           string     `json:"status"`
+	Resolution       string     `json:"resolution,omitempty"`
+	DetectedAt       time.Time  `json:"detected_at"`
+	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
+}
+
+// CreateDRReplicationAlertRequest logs a replication lag alert
+type CreateDRReplicationAlertRequest struct {
+	WorkspaceID      string `json:"workspace_id"`
+	PlanID           string `json:"plan_id"`
+	LagSeconds       int    `json:"lag_seconds"`
+	ThresholdSeconds int    `json:"threshold_seconds"`
+	Severity         string `json:"severity,omitempty"`
+}
+
+// Validate checks CreateDRReplicationAlertRequest fields
+func (r *CreateDRReplicationAlertRequest) Validate() error {
+	if strings.TrimSpace(r.PlanID) == "" {
+		return errors.New("plan_id is required")
+	}
+	if r.LagSeconds < 0 {
+		return errors.New("lag_seconds cannot be negative")
+	}
+	return nil
+}
+
+// ResolveDRReplicationAlertRequest resolves an open replication lag alert
+type ResolveDRReplicationAlertRequest struct {
+	Resolution string `json:"resolution"`
+}
+
+// FailoverPlanFilter filters failover plan queries
+type FailoverPlanFilter struct {
+	WorkspaceID string
+	Tier        string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// DRBackupFilter filters backup snapshot queries
+type DRBackupFilter struct {
+	WorkspaceID string
+	PlanID      string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// DRDrillFilter filters failover drill queries
+type DRDrillFilter struct {
+	WorkspaceID string
+	PlanID      string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// DRReplicationAlertFilter filters replication alert queries
+type DRReplicationAlertFilter struct {
+	WorkspaceID string
+	PlanID      string
+	Status      string
+	Limit       int
+	Offset      int
+}
