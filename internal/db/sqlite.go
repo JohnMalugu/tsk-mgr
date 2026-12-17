@@ -5918,6 +5918,12 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_sc_pol_ws_en ON sc_policies(workspace_id, enabled);
 	CREATE INDEX IF NOT EXISTS idx_sc_viol_art ON sc_violations(artifact_id);
 	CREATE INDEX IF NOT EXISTS idx_sc_viol_ws_status ON sc_violations(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dr_plans_ws_status ON dr_failover_plans(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dr_backups_plan ON dr_backups(plan_id);
+	CREATE INDEX IF NOT EXISTS idx_dr_backups_ws_status ON dr_backups(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dr_drills_plan ON dr_drills(plan_id);
+	CREATE INDEX IF NOT EXISTS idx_dr_drills_ws_status ON dr_drills(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_dr_alerts_ws_status ON dr_replication_alerts(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
