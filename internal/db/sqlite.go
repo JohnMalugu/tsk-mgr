@@ -5357,6 +5357,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	drDrillsQuery := `
+	CREATE TABLE IF NOT EXISTS dr_drills (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		plan_id TEXT NOT NULL,
+		drill_type TEXT NOT NULL DEFAULT 'partial_failover',
+		achieved_rpo_minutes INTEGER NOT NULL DEFAULT 0,
+		achieved_rto_minutes INTEGER NOT NULL DEFAULT 0,
+		rpo_met INTEGER NOT NULL DEFAULT 0,
+		rto_met INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'running',
+		findings TEXT,
+		started_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (plan_id) REFERENCES dr_failover_plans(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(drDrillsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
