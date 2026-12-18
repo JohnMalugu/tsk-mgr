@@ -332,3 +332,67 @@ func (h *BillingHandler) HandleDeleteEntitlement(w http.ResponseWriter, r *http.
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleCreateAdjustment handles POST /v2/billing/adjustments
+func (h *BillingHandler) HandleCreateAdjustment(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateBillingAdjustmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getBillWorkspaceID(r)
+	}
+	adj, err := h.svc.CreateAdjustment(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusCreated, adj)
+}
+
+// HandleListAdjustments handles GET /v2/billing/adjustments
+func (h *BillingHandler) HandleListAdjustments(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseBillPagination(r)
+	filter := model.BillingAdjustmentFilter{
+		WorkspaceID:    getBillWorkspaceID(r),
+		SubscriptionID: r.URL.Query().Get("subscription_id"),
+		AdjustmentType: r.URL.Query().Get("adjustment_type"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+	items, total, err := h.svc.ListAdjustments(filter)
+	if err != nil {
+		writeBillError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, map[string]any{
+		"adjustments": items,
+		"total":       total,
+		"limit":       limit,
+		"offset":      offset,
+	})
+}
+
+// HandleDeleteAdjustment handles DELETE /v2/billing/adjustments/{id}
+func (h *BillingHandler) HandleDeleteAdjustment(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAdjustment(id); err != nil {
+		writeBillError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// HandleGetAnalytics handles GET /v2/billing/analytics
+func (h *BillingHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getBillWorkspaceID(r))
+	if err != nil {
+		writeBillError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, analytics)
+}
