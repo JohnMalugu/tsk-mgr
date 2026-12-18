@@ -25,6 +25,12 @@ type BillingRepository interface {
 
 	RecordUsageEvent(ev *model.UsageMeterEvent) error
 	ListUsageEvents(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error)
+
+	CreateEntitlement(e *model.TenantEntitlement) error
+	GetEntitlementByID(id string) (*model.TenantEntitlement, error)
+	ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error)
+	UpdateEntitlementUsage(id string, usedValue int64) error
+	DeleteEntitlement(id string) error
 }
 
 type sqliteBillingRepository struct {
@@ -368,4 +374,131 @@ func (r *sqliteBillingRepository) ListUsageEvents(filter model.UsageMeterFilter)
 		events = append(events, ev)
 	}
 	return events, total, rows.Err()
+}
+
+func scanEntitlement(row interface{ Scan(...any) error }) (*model.TenantEntitlement, error) {
+	var e model.TenantEntitlement
+	var enInt int
+	err := row.Scan(
+		&e.ID, &e.WorkspaceID, &e.SubscriptionID, &e.FeatureKey,
+		&e.LimitValue, &e.UsedValue, &enInt, &e.CreatedAt, &e.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	e.Enabled = enInt != 0
+	return &e, nil
+}
+
+func (r *sqliteBillingRepository) CreateEntitlement(e *model.TenantEntitlement) error {
+	enInt := 0
+	if e.Enabled {
+		enInt = 1
+	}
+	query := `
+		INSERT INTO billing_entitlements (
+			id, workspace_id, subscription_id, feature_key, limit_value, used_value, enabled, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		e.ID, e.WorkspaceID, e.SubscriptionID, e.FeatureKey, e.LimitValue, e.UsedValue, enInt, e.CreatedAt, e.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBillingRepository) GetEntitlementByID(id string) (*model.TenantEntitlement, error) {
+	query := `
+		SELECT id, workspace_id, subscription_id, feature_key, limit_value, used_value, enabled, created_at, updated_at
+		FROM billing_entitlements WHERE id = ?
+	`
+	e, err := scanEntitlement(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("entitlement not found: %s", id)
+	}
+	return e, err
+}
+
+func (r *sqliteBillingRepository) ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SubscriptionID != "" {
+		conds = append(conds, "subscription_id = ?")
+		args = append(args, filter.SubscriptionID)
+	}
+	if filter.FeatureKey != "" {
+		conds = append(conds, "feature_key = ?")
+		args = append(args, filter.FeatureKey)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM billing_entitlements "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, subscription_id, feature_key, limit_value, used_value, enabled, created_at, updated_at
+		FROM billing_entitlements %s
+		ORDER BY feature_key ASC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.TenantEntitlement, 0)
+	for rows.Next() {
+		e, err := scanEntitlement(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *e)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteBillingRepository) UpdateEntitlementUsage(id string, usedValue int64) error {
+	res, err := r.db.Exec(`UPDATE billing_entitlements SET used_value = ?, updated_at = ? WHERE id = ?`, usedValue, time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("entitlement not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteBillingRepository) DeleteEntitlement(id string) error {
+	res, err := r.db.Exec("DELETE FROM billing_entitlements WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("entitlement not found: %s", id)
+	}
+	return nil
 }
