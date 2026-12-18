@@ -23,6 +23,9 @@ type BillingService interface {
 	UpdateSubscription(id string, req model.UpdateSubscriptionRequest) (*model.TenantSubscription, error)
 	CancelSubscription(id string) (*model.TenantSubscription, error)
 	DeleteSubscription(id string) error
+
+	RecordUsage(req model.RecordUsageMeterRequest) (*model.UsageMeterEvent, error)
+	ListUsage(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error)
 }
 
 type billingService struct {
@@ -191,4 +194,47 @@ func (s *billingService) CancelSubscription(id string) (*model.TenantSubscriptio
 
 func (s *billingService) DeleteSubscription(id string) error {
 	return s.repo.DeleteSubscription(id)
+}
+
+func (s *billingService) RecordUsage(req model.RecordUsageMeterRequest) (*model.UsageMeterEvent, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	sub, err := s.repo.GetSubscriptionByID(req.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = sub.WorkspaceID
+	}
+	tenantID := strings.TrimSpace(req.TenantID)
+	if tenantID == "" {
+		tenantID = sub.TenantID
+	}
+	idem := strings.TrimSpace(req.IdempotencyKey)
+	if idem == "" {
+		idem = "idem_" + uuid.New().String()
+	}
+
+	ev := &model.UsageMeterEvent{
+		ID:             "use_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		SubscriptionID: sub.ID,
+		TenantID:       tenantID,
+		MetricKey:      strings.TrimSpace(req.MetricKey),
+		Quantity:       req.Quantity,
+		UnitPriceCents: req.UnitPriceCents,
+		IdempotencyKey: idem,
+		RecordedAt:     time.Now().UTC(),
+	}
+
+	if err := s.repo.RecordUsageEvent(ev); err != nil {
+		return nil, err
+	}
+	return ev, nil
+}
+
+func (s *billingService) ListUsage(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error) {
+	return s.repo.ListUsageEvents(filter)
 }
