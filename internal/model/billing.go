@@ -131,3 +131,41 @@ type UpdateSubscriptionRequest struct {
 	SeatsAllocated *int                `json:"seats_allocated,omitempty"`
 	Status         *SubscriptionStatus `json:"status,omitempty"`
 }
+
+// UsageMeterEvent records a billable usage telemetry unit for a subscription
+type UsageMeterEvent struct {
+	ID             string    `json:"id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	SubscriptionID string    `json:"subscription_id"`
+	TenantID       string    `json:"tenant_id"`
+	MetricKey      string    `json:"metric_key"`
+	Quantity       float64   `json:"quantity"`
+	UnitPriceCents float64   `json:"unit_price_cents"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	RecordedAt     time.Time `json:"recorded_at"`
+}
+
+// RecordUsageMeterRequest ingests a billable usage event
+type RecordUsageMeterRequest struct {
+	WorkspaceID    string  `json:"workspace_id"`
+	SubscriptionID string  `json:"subscription_id"`
+	TenantID       string  `json:"tenant_id,omitempty"`
+	MetricKey      string  `json:"metric_key"`
+	Quantity       float64 `json:"quantity"`
+	UnitPriceCents float64 `json:"unit_price_cents"`
+	IdempotencyKey string  `json:"idempotency_key,omitempty"`
+}
+
+// Validate checks RecordUsageMeterRequest fields
+func (r *RecordUsageMeterRequest) Validate() error {
+	if strings.TrimSpace(r.SubscriptionID) == "" {
+		return errors.New("subscription_id is required")
+	}
+	if strings.TrimSpace(r.MetricKey) == "" {
+		return errors.New("metric_key is required")
+	}
+	if r.Quantity <= 0 {
+		return errors.New("quantity must be greater than zero")
+	}
+	return nil
+}
