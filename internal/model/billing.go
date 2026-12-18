@@ -169,3 +169,44 @@ func (r *RecordUsageMeterRequest) Validate() error {
 	}
 	return nil
 }
+
+// TenantEntitlement tracks a feature quota or boolean entitlement granted to a subscription
+type TenantEntitlement struct {
+	ID             string    `json:"id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	SubscriptionID string    `json:"subscription_id"`
+	FeatureKey     string    `json:"feature_key"`
+	LimitValue     int64     `json:"limit_value"`
+	UsedValue      int64     `json:"used_value"`
+	Enabled        bool      `json:"enabled"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// CreateEntitlementRequest grants a feature entitlement to a subscription
+type CreateEntitlementRequest struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SubscriptionID string `json:"subscription_id"`
+	FeatureKey     string `json:"feature_key"`
+	LimitValue     int64  `json:"limit_value"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+}
+
+// Validate checks CreateEntitlementRequest fields
+func (r *CreateEntitlementRequest) Validate() error {
+	if strings.TrimSpace(r.SubscriptionID) == "" {
+		return errors.New("subscription_id is required")
+	}
+	if strings.TrimSpace(r.FeatureKey) == "" {
+		return errors.New("feature_key is required")
+	}
+	if r.LimitValue < 0 {
+		return errors.New("limit_value cannot be negative")
+	}
+	return nil
+}
+
+// ConsumeEntitlementRequest consumes quota units from a tenant entitlement
+type ConsumeEntitlementRequest struct {
+	Units int64 `json:"units"`
+}
