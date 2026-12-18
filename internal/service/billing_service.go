@@ -31,6 +31,10 @@ type BillingService interface {
 	ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error)
 	ConsumeEntitlement(id string, req model.ConsumeEntitlementRequest) (*model.TenantEntitlement, error)
 	DeleteEntitlement(id string) error
+
+	CreateAdjustment(req model.CreateBillingAdjustmentRequest) (*model.BillingCreditAdjustment, error)
+	ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error)
+	DeleteAdjustment(id string) error
 }
 
 type billingService struct {
@@ -307,4 +311,50 @@ func (s *billingService) ConsumeEntitlement(id string, req model.ConsumeEntitlem
 
 func (s *billingService) DeleteEntitlement(id string) error {
 	return s.repo.DeleteEntitlement(id)
+}
+
+func (s *billingService) CreateAdjustment(req model.CreateBillingAdjustmentRequest) (*model.BillingCreditAdjustment, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	sub, err := s.repo.GetSubscriptionByID(req.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = sub.WorkspaceID
+	}
+	at := req.AdjustmentType
+	if at == "" {
+		at = model.AdjustmentPromoCredit
+	}
+	appliedBy := strings.TrimSpace(req.AppliedBy)
+	if appliedBy == "" {
+		appliedBy = "billing-system"
+	}
+
+	adj := &model.BillingCreditAdjustment{
+		ID:             "adj_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		SubscriptionID: sub.ID,
+		AdjustmentType: at,
+		AmountCents:    req.AmountCents,
+		Reason:         strings.TrimSpace(req.Reason),
+		AppliedBy:      appliedBy,
+		AppliedAt:      time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateAdjustment(adj); err != nil {
+		return nil, err
+	}
+	return adj, nil
+}
+
+func (s *billingService) ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error) {
+	return s.repo.ListAdjustments(filter)
+}
+
+func (s *billingService) DeleteAdjustment(id string) error {
+	return s.repo.DeleteAdjustment(id)
 }
