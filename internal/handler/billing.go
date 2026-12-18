@@ -212,3 +212,123 @@ func (h *BillingHandler) HandleDeleteSubscription(w http.ResponseWriter, r *http
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// HandleRecordUsage handles POST /v2/billing/usage
+func (h *BillingHandler) HandleRecordUsage(w http.ResponseWriter, r *http.Request) {
+	var req model.RecordUsageMeterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getBillWorkspaceID(r)
+	}
+	ev, err := h.svc.RecordUsage(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusCreated, ev)
+}
+
+// HandleListUsage handles GET /v2/billing/usage
+func (h *BillingHandler) HandleListUsage(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseBillPagination(r)
+	filter := model.UsageMeterFilter{
+		WorkspaceID:    getBillWorkspaceID(r),
+		SubscriptionID: r.URL.Query().Get("subscription_id"),
+		MetricKey:      r.URL.Query().Get("metric_key"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+	events, total, err := h.svc.ListUsage(filter)
+	if err != nil {
+		writeBillError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, map[string]any{
+		"usage_events": events,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleCreateEntitlement handles POST /v2/billing/entitlements
+func (h *BillingHandler) HandleCreateEntitlement(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateEntitlementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getBillWorkspaceID(r)
+	}
+	e, err := h.svc.CreateEntitlement(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusCreated, e)
+}
+
+// HandleListEntitlements handles GET /v2/billing/entitlements
+func (h *BillingHandler) HandleListEntitlements(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseBillPagination(r)
+	filter := model.EntitlementFilter{
+		WorkspaceID:    getBillWorkspaceID(r),
+		SubscriptionID: r.URL.Query().Get("subscription_id"),
+		FeatureKey:     r.URL.Query().Get("feature_key"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+	items, total, err := h.svc.ListEntitlements(filter)
+	if err != nil {
+		writeBillError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, map[string]any{
+		"entitlements": items,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleConsumeEntitlement handles POST /v2/billing/entitlements/{id}/consume
+func (h *BillingHandler) HandleConsumeEntitlement(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.ConsumeEntitlementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	e, err := h.svc.ConsumeEntitlement(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "quota exceeded") {
+			status = http.StatusTooManyRequests
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, e)
+}
+
+// HandleDeleteEntitlement handles DELETE /v2/billing/entitlements/{id}
+func (h *BillingHandler) HandleDeleteEntitlement(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteEntitlement(id); err != nil {
+		writeBillError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
