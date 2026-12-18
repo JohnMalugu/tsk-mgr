@@ -570,6 +570,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Multi-Tenant Billing, Usage Metering & Subscription Entitlements
+	if strings.HasPrefix(r.URL.Path, "/v2/billing") {
+		if handler.GlobalBillingHandler == nil {
+			http.Error(w, "Billing handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalBillingHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
