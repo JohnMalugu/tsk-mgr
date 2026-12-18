@@ -31,6 +31,10 @@ type BillingRepository interface {
 	ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error)
 	UpdateEntitlementUsage(id string, usedValue int64) error
 	DeleteEntitlement(id string) error
+
+	CreateAdjustment(adj *model.BillingCreditAdjustment) error
+	ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error)
+	DeleteAdjustment(id string) error
 }
 
 type sqliteBillingRepository struct {
@@ -499,6 +503,97 @@ func (r *sqliteBillingRepository) DeleteEntitlement(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("entitlement not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteBillingRepository) CreateAdjustment(adj *model.BillingCreditAdjustment) error {
+	query := `
+		INSERT INTO billing_adjustments (
+			id, workspace_id, subscription_id, adjustment_type, amount_cents, reason, applied_by, applied_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		adj.ID, adj.WorkspaceID, adj.SubscriptionID, adj.AdjustmentType,
+		adj.AmountCents, adj.Reason, adj.AppliedBy, adj.AppliedAt,
+	)
+	return err
+}
+
+func (r *sqliteBillingRepository) ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SubscriptionID != "" {
+		conds = append(conds, "subscription_id = ?")
+		args = append(args, filter.SubscriptionID)
+	}
+	if filter.AdjustmentType != "" {
+		conds = append(conds, "adjustment_type = ?")
+		args = append(args, filter.AdjustmentType)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM billing_adjustments "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, subscription_id, adjustment_type, amount_cents, reason, applied_by, applied_at
+		FROM billing_adjustments %s
+		ORDER BY applied_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.BillingCreditAdjustment, 0)
+	for rows.Next() {
+		var adj model.BillingCreditAdjustment
+		var appliedBy sql.NullString
+		if err := rows.Scan(
+			&adj.ID, &adj.WorkspaceID, &adj.SubscriptionID, &adj.AdjustmentType,
+			&adj.AmountCents, &adj.Reason, &appliedBy, &adj.AppliedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		adj.AppliedBy = appliedBy.String
+		items = append(items, adj)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteBillingRepository) DeleteAdjustment(id string) error {
+	res, err := r.db.Exec("DELETE FROM billing_adjustments WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("billing adjustment not found: %s", id)
 	}
 	return nil
 }
