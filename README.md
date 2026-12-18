@@ -657,6 +657,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/dr/drills`, `GET|DELETE /v2/dr/drills/{id}`, and `POST /v2/dr/drills/{id}/complete` to execute failover drills (`tabletop`, `partial_failover`, `full_region_failover`, `restore_validation`) with automated RPO/RTO target pass/fail evaluation and parent plan `last_tested_at` timestamping
 - `GET|POST /v2/dr/alerts`, `DELETE /v2/dr/alerts/{id}`, and `POST /v2/dr/alerts/{id}/resolve` to track and resolve cross-region replication lag alerts
 - `GET /v2/dr/analytics?workspace_id={id}` for executive Disaster Recovery posture reporting, ready/degraded plans, average target RPO/RTO, verified/immutable backup coverage, drill pass rate %, open replication alerts, and composite DR Readiness Index (0–100)
+- `GET|POST /v2/billing/plans` and `GET|DELETE /v2/billing/plans/{id}` to define SaaS pricing plans (`free`, `starter`, `growth`, `enterprise`) with monthly/annual pricing, included seats, and API quotas
+- `GET|POST /v2/billing/subscriptions`, `GET|PUT|DELETE /v2/billing/subscriptions/{id}`, and `POST /v2/billing/subscriptions/{id}/cancel` to manage multi-tenant subscription lifecycles (`trialing`, `active`, `past_due`, `canceled`) and seat scaling
+- `GET|POST /v2/billing/usage` to ingest idempotent billable usage metering events (`api_calls`, `storage_gb_hours`, `compute_minutes`, `ai_tokens`, `active_seats`)
+- `GET|POST /v2/billing/entitlements`, `DELETE /v2/billing/entitlements/{id}`, and `POST /v2/billing/entitlements/{id}/consume` to enforce per-tenant feature quotas with HTTP 429 quota-exceeded protection
+- `GET|POST /v2/billing/adjustments` and `DELETE /v2/billing/adjustments/{id}` to apply promo credits, SLA credits, refunds, and overage charges
+- `GET /v2/billing/analytics?workspace_id={id}` for executive Multi-Tenant Billing posture reporting, MRR/ARR (cents), metered revenue, credits/overages, churn rate %, plan tier breakdown, and composite Revenue Health Index (0–100)
 
 ## Current limitations
 
