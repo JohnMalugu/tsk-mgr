@@ -210,3 +210,49 @@ func (r *CreateEntitlementRequest) Validate() error {
 type ConsumeEntitlementRequest struct {
 	Units int64 `json:"units"`
 }
+
+// BillingAdjustmentType represents the type of financial credit or charge adjustment
+type BillingAdjustmentType string
+
+const (
+	AdjustmentPromoCredit   BillingAdjustmentType = "promo_credit"
+	AdjustmentSLACredit     BillingAdjustmentType = "sla_credit"
+	AdjustmentOverageCharge BillingAdjustmentType = "overage_charge"
+	AdjustmentRefund        BillingAdjustmentType = "refund"
+)
+
+// BillingCreditAdjustment records a credit, refund, or overage adjustment on a subscription
+type BillingCreditAdjustment struct {
+	ID             string                `json:"id"`
+	WorkspaceID    string                `json:"workspace_id"`
+	SubscriptionID string                `json:"subscription_id"`
+	AdjustmentType BillingAdjustmentType `json:"adjustment_type"`
+	AmountCents    int64                 `json:"amount_cents"`
+	Reason         string                `json:"reason"`
+	AppliedBy      string                `json:"applied_by"`
+	AppliedAt      time.Time             `json:"applied_at"`
+}
+
+// CreateBillingAdjustmentRequest applies a credit or overage adjustment
+type CreateBillingAdjustmentRequest struct {
+	WorkspaceID    string                `json:"workspace_id"`
+	SubscriptionID string                `json:"subscription_id"`
+	AdjustmentType BillingAdjustmentType `json:"adjustment_type"`
+	AmountCents    int64                 `json:"amount_cents"`
+	Reason         string                `json:"reason"`
+	AppliedBy      string                `json:"applied_by,omitempty"`
+}
+
+// Validate checks CreateBillingAdjustmentRequest fields
+func (r *CreateBillingAdjustmentRequest) Validate() error {
+	if strings.TrimSpace(r.SubscriptionID) == "" {
+		return errors.New("subscription_id is required")
+	}
+	if r.AmountCents <= 0 {
+		return errors.New("amount_cents must be greater than zero")
+	}
+	if strings.TrimSpace(r.Reason) == "" {
+		return errors.New("reason is required")
+	}
+	return nil
+}
