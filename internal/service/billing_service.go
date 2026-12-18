@@ -35,6 +35,8 @@ type BillingService interface {
 	CreateAdjustment(req model.CreateBillingAdjustmentRequest) (*model.BillingCreditAdjustment, error)
 	ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error)
 	DeleteAdjustment(id string) error
+
+	GetAnalytics(workspaceID string) (*model.BillingAnalytics, error)
 }
 
 type billingService struct {
@@ -357,4 +359,11 @@ func (s *billingService) ListAdjustments(filter model.BillingAdjustmentFilter) (
 
 func (s *billingService) DeleteAdjustment(id string) error {
 	return s.repo.DeleteAdjustment(id)
+}
+
+func (s *billingService) GetAnalytics(workspaceID string) (*model.BillingAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetBillingAnalytics(workspaceID)
 }
