@@ -5422,6 +5422,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	billingSubscriptionsQuery := `
+	CREATE TABLE IF NOT EXISTS billing_subscriptions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		plan_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
+		billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+		seats_allocated INTEGER NOT NULL DEFAULT 1,
+		status TEXT NOT NULL DEFAULT 'active',
+		current_period_start DATETIME NOT NULL,
+		current_period_end DATETIME NOT NULL,
+		canceled_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (plan_id) REFERENCES billing_plans(id) ON DELETE RESTRICT
+	);`
+
+	_, err = db.Exec(billingSubscriptionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
