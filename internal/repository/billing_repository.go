@@ -597,3 +597,55 @@ func (r *sqliteBillingRepository) DeleteAdjustment(id string) error {
 	}
 	return nil
 }
+
+func (r *sqliteBillingRepository) computeActiveMRRCents(workspaceID string) int64 {
+	query := `
+		SELECT s.billing_cycle, p.monthly_price_cents, p.annual_price_cents
+		FROM billing_subscriptions s
+		JOIN billing_plans p ON s.plan_id = p.id
+		WHERE s.workspace_id = ? AND s.status = 'active'
+	`
+	rows, err := r.db.Query(query, workspaceID)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+
+	var mrr int64
+	for rows.Next() {
+		var cycle string
+		var monthly, annual int64
+		if scanErr := rows.Scan(&cycle, &monthly, &annual); scanErr == nil {
+			if cycle == string(model.BillingCycleAnnual) && annual > 0 {
+				mrr += annual / 12
+			} else {
+				mrr += monthly
+			}
+		}
+	}
+	return mrr
+}
+
+func (r *sqliteBillingRepository) getPlanTierBreakdown(workspaceID string) map[string]int {
+	m := make(map[string]int)
+	query := `
+		SELECT p.tier, COUNT(*)
+		FROM billing_subscriptions s
+		JOIN billing_plans p ON s.plan_id = p.id
+		WHERE s.workspace_id = ?
+		GROUP BY p.tier
+	`
+	rows, err := r.db.Query(query, workspaceID)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tier string
+		var cnt int
+		if scanErr := rows.Scan(&tier, &cnt); scanErr == nil {
+			m[tier] = cnt
+		}
+	}
+	return m
+}
