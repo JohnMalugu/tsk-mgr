@@ -302,3 +302,24 @@ type BillingAdjustmentFilter struct {
 	Limit          int
 	Offset         int
 }
+
+// BillingAnalytics summarizes multi-tenant SaaS revenue, metering, and subscription health
+type BillingAnalytics struct {
+	WorkspaceID           string         `json:"workspace_id"`
+	TotalPlans            int            `json:"total_plans"`
+	TotalSubscriptions    int            `json:"total_subscriptions"`
+	ActiveSubscriptions   int            `json:"active_subscriptions"`
+	TrialingSubscriptions int            `json:"trialing_subscriptions"`
+	PastDueSubscriptions  int            `json:"past_due_subscriptions"`
+	CanceledSubscriptions int            `json:"canceled_subscriptions"`
+	MRRCents              int64          `json:"mrr_cents"`
+	ARRCents              int64          `json:"arr_cents"`
+	TotalUsageEvents      int            `json:"total_usage_events"`
+	MeteredRevenueCents   int64          `json:"metered_revenue_cents"`
+	TotalCreditsCents     int64          `json:"total_credits_cents"`
+	TotalOveragesCents    int64          `json:"total_overages_cents"`
+	ChurnRatePct          float64        `json:"churn_rate_pct"`
+	PlanTierBreakdown     map[string]int `json:"plan_tier_breakdown"`
+	RevenueHealthIndex    float64        `json:"revenue_health_index"`
+	EvaluatedAt           time.Time      `json:"evaluated_at"`
+}
