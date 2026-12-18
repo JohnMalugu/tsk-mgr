@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 )
@@ -15,6 +16,12 @@ type BillingRepository interface {
 	GetPlanByID(id string) (*model.BillingPlan, error)
 	ListPlans(filter model.BillingPlanFilter) ([]model.BillingPlan, int, error)
 	DeletePlan(id string) error
+
+	CreateSubscription(sub *model.TenantSubscription) error
+	GetSubscriptionByID(id string) (*model.TenantSubscription, error)
+	ListSubscriptions(filter model.SubscriptionFilter) ([]model.TenantSubscription, int, error)
+	UpdateSubscription(sub *model.TenantSubscription) error
+	DeleteSubscription(id string) error
 }
 
 type sqliteBillingRepository struct {
@@ -136,6 +143,147 @@ func (r *sqliteBillingRepository) DeletePlan(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("billing plan not found: %s", id)
+	}
+	return nil
+}
+
+func scanTenantSubscription(row interface{ Scan(...any) error }) (*model.TenantSubscription, error) {
+	var s model.TenantSubscription
+	var canceled sql.NullTime
+	err := row.Scan(
+		&s.ID, &s.WorkspaceID, &s.PlanID, &s.TenantID, &s.BillingCycle,
+		&s.SeatsAllocated, &s.Status, &s.CurrentPeriodStart, &s.CurrentPeriodEnd,
+		&canceled, &s.CreatedAt, &s.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if canceled.Valid {
+		t := canceled.Time
+		s.CanceledAt = &t
+	}
+	return &s, nil
+}
+
+func (r *sqliteBillingRepository) CreateSubscription(sub *model.TenantSubscription) error {
+	query := `
+		INSERT INTO billing_subscriptions (
+			id, workspace_id, plan_id, tenant_id, billing_cycle, seats_allocated, status,
+			current_period_start, current_period_end, canceled_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		sub.ID, sub.WorkspaceID, sub.PlanID, sub.TenantID, sub.BillingCycle, sub.SeatsAllocated,
+		sub.Status, sub.CurrentPeriodStart, sub.CurrentPeriodEnd, sub.CanceledAt, sub.CreatedAt, sub.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBillingRepository) GetSubscriptionByID(id string) (*model.TenantSubscription, error) {
+	query := `
+		SELECT id, workspace_id, plan_id, tenant_id, billing_cycle, seats_allocated, status,
+		       current_period_start, current_period_end, canceled_at, created_at, updated_at
+		FROM billing_subscriptions WHERE id = ?
+	`
+	s, err := scanTenantSubscription(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("subscription not found: %s", id)
+	}
+	return s, err
+}
+
+func (r *sqliteBillingRepository) ListSubscriptions(filter model.SubscriptionFilter) ([]model.TenantSubscription, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PlanID != "" {
+		conds = append(conds, "plan_id = ?")
+		args = append(args, filter.PlanID)
+	}
+	if filter.TenantID != "" {
+		conds = append(conds, "tenant_id = ?")
+		args = append(args, filter.TenantID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM billing_subscriptions "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, plan_id, tenant_id, billing_cycle, seats_allocated, status,
+		       current_period_start, current_period_end, canceled_at, created_at, updated_at
+		FROM billing_subscriptions %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	subs := make([]model.TenantSubscription, 0)
+	for rows.Next() {
+		s, err := scanTenantSubscription(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		subs = append(subs, *s)
+	}
+	return subs, total, rows.Err()
+}
+
+func (r *sqliteBillingRepository) UpdateSubscription(sub *model.TenantSubscription) error {
+	sub.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE billing_subscriptions
+		SET seats_allocated = ?, status = ?, canceled_at = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, sub.SeatsAllocated, sub.Status, sub.CanceledAt, sub.UpdatedAt, sub.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("subscription not found: %s", sub.ID)
+	}
+	return nil
+}
+
+func (r *sqliteBillingRepository) DeleteSubscription(id string) error {
+	res, err := r.db.Exec("DELETE FROM billing_subscriptions WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("subscription not found: %s", id)
 	}
 	return nil
 }
