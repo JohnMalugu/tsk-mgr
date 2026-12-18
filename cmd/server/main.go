@@ -307,6 +307,10 @@ func main() {
 	drSvc := service.NewDRService(drRepo)
 	handler.InitDRHandler(drSvc)
 
+	billingRepo := repository.NewBillingRepository(sqliteDB)
+	billingSvc := service.NewBillingService(billingRepo)
+	handler.InitBillingHandler(billingSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
