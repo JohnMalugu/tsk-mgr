@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -15,6 +16,13 @@ type BillingService interface {
 	GetPlan(id string) (*model.BillingPlan, error)
 	ListPlans(filter model.BillingPlanFilter) ([]model.BillingPlan, int, error)
 	DeletePlan(id string) error
+
+	CreateSubscription(req model.CreateSubscriptionRequest) (*model.TenantSubscription, error)
+	GetSubscription(id string) (*model.TenantSubscription, error)
+	ListSubscriptions(filter model.SubscriptionFilter) ([]model.TenantSubscription, int, error)
+	UpdateSubscription(id string, req model.UpdateSubscriptionRequest) (*model.TenantSubscription, error)
+	CancelSubscription(id string) (*model.TenantSubscription, error)
+	DeleteSubscription(id string) error
 }
 
 type billingService struct {
@@ -84,4 +92,103 @@ func (s *billingService) ListPlans(filter model.BillingPlanFilter) ([]model.Bill
 
 func (s *billingService) DeletePlan(id string) error {
 	return s.repo.DeletePlan(id)
+}
+
+func (s *billingService) CreateSubscription(req model.CreateSubscriptionRequest) (*model.TenantSubscription, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanByID(req.PlanID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = plan.WorkspaceID
+	}
+	cycle := req.BillingCycle
+	if cycle == "" {
+		cycle = model.BillingCycleMonthly
+	}
+	seats := req.SeatsAllocated
+	if seats == 0 {
+		seats = plan.IncludedSeats
+	}
+
+	status := model.SubStatusActive
+	periodEnd := now.AddDate(0, 1, 0)
+	if cycle == model.BillingCycleAnnual {
+		periodEnd = now.AddDate(1, 0, 0)
+	}
+	if req.TrialDays > 0 {
+		status = model.SubStatusTrialing
+		periodEnd = now.AddDate(0, 0, req.TrialDays)
+	}
+
+	sub := &model.TenantSubscription{
+		ID:                 "sub_" + uuid.New().String(),
+		WorkspaceID:        ws,
+		PlanID:             plan.ID,
+		TenantID:           strings.TrimSpace(req.TenantID),
+		BillingCycle:       cycle,
+		SeatsAllocated:     seats,
+		Status:             status,
+		CurrentPeriodStart: now,
+		CurrentPeriodEnd:   periodEnd,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+
+	if err := s.repo.CreateSubscription(sub); err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
+func (s *billingService) GetSubscription(id string) (*model.TenantSubscription, error) {
+	return s.repo.GetSubscriptionByID(id)
+}
+
+func (s *billingService) ListSubscriptions(filter model.SubscriptionFilter) ([]model.TenantSubscription, int, error) {
+	return s.repo.ListSubscriptions(filter)
+}
+
+func (s *billingService) UpdateSubscription(id string, req model.UpdateSubscriptionRequest) (*model.TenantSubscription, error) {
+	sub, err := s.repo.GetSubscriptionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.SeatsAllocated != nil {
+		if *req.SeatsAllocated < 1 {
+			return nil, fmt.Errorf("seats_allocated must be at least 1")
+		}
+		sub.SeatsAllocated = *req.SeatsAllocated
+	}
+	if req.Status != nil {
+		sub.Status = *req.Status
+	}
+	if err := s.repo.UpdateSubscription(sub); err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
+func (s *billingService) CancelSubscription(id string) (*model.TenantSubscription, error) {
+	sub, err := s.repo.GetSubscriptionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	sub.Status = model.SubStatusCanceled
+	sub.CanceledAt = &now
+	if err := s.repo.UpdateSubscription(sub); err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
+func (s *billingService) DeleteSubscription(id string) error {
+	return s.repo.DeleteSubscription(id)
 }
