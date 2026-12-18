@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -112,6 +113,100 @@ func (h *BillingHandler) HandleGetPlan(w http.ResponseWriter, r *http.Request, i
 // HandleDeletePlan handles DELETE /v2/billing/plans/{id}
 func (h *BillingHandler) HandleDeletePlan(w http.ResponseWriter, r *http.Request, id string) {
 	if err := h.svc.DeletePlan(id); err != nil {
+		writeBillError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// HandleCreateSubscription handles POST /v2/billing/subscriptions
+func (h *BillingHandler) HandleCreateSubscription(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSubscriptionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getBillWorkspaceID(r)
+	}
+	sub, err := h.svc.CreateSubscription(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusCreated, sub)
+}
+
+// HandleListSubscriptions handles GET /v2/billing/subscriptions
+func (h *BillingHandler) HandleListSubscriptions(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseBillPagination(r)
+	filter := model.SubscriptionFilter{
+		WorkspaceID: getBillWorkspaceID(r),
+		PlanID:      r.URL.Query().Get("plan_id"),
+		TenantID:    r.URL.Query().Get("tenant_id"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	subs, total, err := h.svc.ListSubscriptions(filter)
+	if err != nil {
+		writeBillError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, map[string]any{
+		"subscriptions": subs,
+		"total":         total,
+		"limit":         limit,
+		"offset":        offset,
+	})
+}
+
+// HandleGetSubscription handles GET /v2/billing/subscriptions/{id}
+func (h *BillingHandler) HandleGetSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	sub, err := h.svc.GetSubscription(id)
+	if err != nil {
+		writeBillError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, sub)
+}
+
+// HandleUpdateSubscription handles PUT /v2/billing/subscriptions/{id}
+func (h *BillingHandler) HandleUpdateSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateSubscriptionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBillError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	sub, err := h.svc.UpdateSubscription(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeBillError(w, status, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, sub)
+}
+
+// HandleCancelSubscription handles POST /v2/billing/subscriptions/{id}/cancel
+func (h *BillingHandler) HandleCancelSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	sub, err := h.svc.CancelSubscription(id)
+	if err != nil {
+		writeBillError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeBillJSON(w, http.StatusOK, sub)
+}
+
+// HandleDeleteSubscription handles DELETE /v2/billing/subscriptions/{id}
+func (h *BillingHandler) HandleDeleteSubscription(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSubscription(id); err != nil {
 		writeBillError(w, http.StatusNotFound, err.Error())
 		return
 	}
