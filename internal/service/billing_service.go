@@ -26,6 +26,11 @@ type BillingService interface {
 
 	RecordUsage(req model.RecordUsageMeterRequest) (*model.UsageMeterEvent, error)
 	ListUsage(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error)
+
+	CreateEntitlement(req model.CreateEntitlementRequest) (*model.TenantEntitlement, error)
+	ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error)
+	ConsumeEntitlement(id string, req model.ConsumeEntitlementRequest) (*model.TenantEntitlement, error)
+	DeleteEntitlement(id string) error
 }
 
 type billingService struct {
@@ -237,4 +242,69 @@ func (s *billingService) RecordUsage(req model.RecordUsageMeterRequest) (*model.
 
 func (s *billingService) ListUsage(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error) {
 	return s.repo.ListUsageEvents(filter)
+}
+
+func (s *billingService) CreateEntitlement(req model.CreateEntitlementRequest) (*model.TenantEntitlement, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	sub, err := s.repo.GetSubscriptionByID(req.SubscriptionID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = sub.WorkspaceID
+	}
+	en := true
+	if req.Enabled != nil {
+		en = *req.Enabled
+	}
+
+	e := &model.TenantEntitlement{
+		ID:             "ent_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		SubscriptionID: sub.ID,
+		FeatureKey:     strings.TrimSpace(req.FeatureKey),
+		LimitValue:     req.LimitValue,
+		UsedValue:      0,
+		Enabled:        en,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	if err := s.repo.CreateEntitlement(e); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+func (s *billingService) ListEntitlements(filter model.EntitlementFilter) ([]model.TenantEntitlement, int, error) {
+	return s.repo.ListEntitlements(filter)
+}
+
+func (s *billingService) ConsumeEntitlement(id string, req model.ConsumeEntitlementRequest) (*model.TenantEntitlement, error) {
+	if req.Units <= 0 {
+		return nil, fmt.Errorf("units must be greater than zero")
+	}
+	e, err := s.repo.GetEntitlementByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if !e.Enabled {
+		return nil, fmt.Errorf("entitlement %s is disabled", e.FeatureKey)
+	}
+	if e.LimitValue > 0 && e.UsedValue+req.Units > e.LimitValue {
+		return nil, fmt.Errorf("entitlement quota exceeded for %s (%d/%d)", e.FeatureKey, e.UsedValue+req.Units, e.LimitValue)
+	}
+	newUsed := e.UsedValue + req.Units
+	if err := s.repo.UpdateEntitlementUsage(e.ID, newUsed); err != nil {
+		return nil, err
+	}
+	return s.repo.GetEntitlementByID(e.ID)
+}
+
+func (s *billingService) DeleteEntitlement(id string) error {
+	return s.repo.DeleteEntitlement(id)
 }
