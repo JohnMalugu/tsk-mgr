@@ -256,3 +256,49 @@ func (r *CreateBillingAdjustmentRequest) Validate() error {
 	}
 	return nil
 }
+
+// BillingPlanFilter filters billing plan queries
+type BillingPlanFilter struct {
+	WorkspaceID string
+	Tier        string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// SubscriptionFilter filters tenant subscription queries
+type SubscriptionFilter struct {
+	WorkspaceID string
+	PlanID      string
+	TenantID    string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// UsageMeterFilter filters usage metering event queries
+type UsageMeterFilter struct {
+	WorkspaceID    string
+	SubscriptionID string
+	MetricKey      string
+	Limit          int
+	Offset         int
+}
+
+// EntitlementFilter filters tenant entitlement queries
+type EntitlementFilter struct {
+	WorkspaceID    string
+	SubscriptionID string
+	FeatureKey     string
+	Limit          int
+	Offset         int
+}
+
+// BillingAdjustmentFilter filters billing adjustment queries
+type BillingAdjustmentFilter struct {
+	WorkspaceID    string
+	SubscriptionID string
+	AdjustmentType string
+	Limit          int
+	Offset         int
+}
