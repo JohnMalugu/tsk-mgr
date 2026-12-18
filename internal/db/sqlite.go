@@ -5444,6 +5444,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	billingUsageEventsQuery := `
+	CREATE TABLE IF NOT EXISTS billing_usage_events (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		subscription_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
+		metric_key TEXT NOT NULL,
+		quantity REAL NOT NULL DEFAULT 0,
+		unit_price_cents REAL NOT NULL DEFAULT 0,
+		idempotency_key TEXT NOT NULL UNIQUE,
+		recorded_at DATETIME NOT NULL,
+		FOREIGN KEY (subscription_id) REFERENCES billing_subscriptions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(billingUsageEventsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
