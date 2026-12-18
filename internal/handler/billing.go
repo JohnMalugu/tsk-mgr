@@ -396,3 +396,122 @@ func (h *BillingHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Reque
 	}
 	writeBillJSON(w, http.StatusOK, analytics)
 }
+
+// ServeHTTP dispatches /v2/billing/* routes
+func (h *BillingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/billing")
+	path = strings.TrimRight(path, "/")
+
+	switch {
+	case path == "/analytics" && r.Method == http.MethodGet:
+		h.HandleGetAnalytics(w, r)
+		return
+
+	case path == "/plans":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListPlans(w, r)
+		case http.MethodPost:
+			h.HandleCreatePlan(w, r)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/plans/"):
+		id := strings.TrimPrefix(path, "/plans/")
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetPlan(w, r, id)
+		case http.MethodDelete:
+			h.HandleDeletePlan(w, r, id)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/subscriptions":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListSubscriptions(w, r)
+		case http.MethodPost:
+			h.HandleCreateSubscription(w, r)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/subscriptions/"):
+		rest := strings.TrimPrefix(path, "/subscriptions/")
+		if strings.HasSuffix(rest, "/cancel") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/cancel")
+			h.HandleCancelSubscription(w, r, id)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSubscription(w, r, rest)
+		case http.MethodPut:
+			h.HandleUpdateSubscription(w, r, rest)
+		case http.MethodDelete:
+			h.HandleDeleteSubscription(w, r, rest)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/usage":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListUsage(w, r)
+		case http.MethodPost:
+			h.HandleRecordUsage(w, r)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case path == "/entitlements":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListEntitlements(w, r)
+		case http.MethodPost:
+			h.HandleCreateEntitlement(w, r)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/entitlements/"):
+		rest := strings.TrimPrefix(path, "/entitlements/")
+		if strings.HasSuffix(rest, "/consume") && r.Method == http.MethodPost {
+			id := strings.TrimSuffix(rest, "/consume")
+			h.HandleConsumeEntitlement(w, r, id)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteEntitlement(w, r, rest)
+			return
+		}
+		writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+
+	case path == "/adjustments":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleListAdjustments(w, r)
+		case http.MethodPost:
+			h.HandleCreateAdjustment(w, r)
+		default:
+			writeBillError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+
+	case strings.HasPrefix(path, "/adjustments/") && r.Method == http.MethodDelete:
+		id := strings.TrimPrefix(path, "/adjustments/")
+		h.HandleDeleteAdjustment(w, r, id)
+		return
+	}
+
+	writeBillError(w, http.StatusNotFound, "billing route not found")
+}
