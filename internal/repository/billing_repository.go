@@ -35,6 +35,8 @@ type BillingRepository interface {
 	CreateAdjustment(adj *model.BillingCreditAdjustment) error
 	ListAdjustments(filter model.BillingAdjustmentFilter) ([]model.BillingCreditAdjustment, int, error)
 	DeleteAdjustment(id string) error
+
+	GetBillingAnalytics(workspaceID string) (*model.BillingAnalytics, error)
 }
 
 type sqliteBillingRepository struct {
@@ -648,4 +650,59 @@ func (r *sqliteBillingRepository) getPlanTierBreakdown(workspaceID string) map[s
 		}
 	}
 	return m
+}
+
+func (r *sqliteBillingRepository) GetBillingAnalytics(workspaceID string) (*model.BillingAnalytics, error) {
+	mrr := r.computeActiveMRRCents(workspaceID)
+	a := &model.BillingAnalytics{
+		WorkspaceID:       workspaceID,
+		MRRCents:          mrr,
+		ARRCents:          mrr * 12,
+		PlanTierBreakdown: r.getPlanTierBreakdown(workspaceID),
+		EvaluatedAt:       time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_plans WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPlans)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_subscriptions WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSubscriptions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_subscriptions WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActiveSubscriptions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_subscriptions WHERE workspace_id = ? AND status = 'trialing'`, workspaceID).Scan(&a.TrialingSubscriptions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_subscriptions WHERE workspace_id = ? AND status = 'past_due'`, workspaceID).Scan(&a.PastDueSubscriptions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_subscriptions WHERE workspace_id = ? AND status = 'canceled'`, workspaceID).Scan(&a.CanceledSubscriptions)
+
+	if a.TotalSubscriptions > 0 {
+		a.ChurnRatePct = (float64(a.CanceledSubscriptions) / float64(a.TotalSubscriptions)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM billing_usage_events WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalUsageEvents)
+	var meteredRev sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT SUM(quantity * unit_price_cents) FROM billing_usage_events WHERE workspace_id = ?`, workspaceID).Scan(&meteredRev)
+	if meteredRev.Valid {
+		a.MeteredRevenueCents = int64(meteredRev.Float64)
+	}
+
+	var credits, overages sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(amount_cents) FROM billing_adjustments WHERE workspace_id = ? AND adjustment_type IN ('promo_credit','sla_credit','refund')`, workspaceID).Scan(&credits)
+	if credits.Valid {
+		a.TotalCreditsCents = credits.Int64
+	}
+	_ = r.db.QueryRow(`SELECT SUM(amount_cents) FROM billing_adjustments WHERE workspace_id = ? AND adjustment_type = 'overage_charge'`, workspaceID).Scan(&overages)
+	if overages.Valid {
+		a.TotalOveragesCents = overages.Int64
+	}
+
+	// Composite RevenueHealthIndex (0-100): penalizes churn and past-due ratio
+	score := 100.0 - a.ChurnRatePct
+	if a.TotalSubscriptions > 0 {
+		pastDuePct := (float64(a.PastDueSubscriptions) / float64(a.TotalSubscriptions)) * 100.0
+		score -= pastDuePct * 1.5
+	}
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.RevenueHealthIndex = score
+
+	return a, nil
 }
