@@ -5400,6 +5400,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	billingPlansQuery := `
+	CREATE TABLE IF NOT EXISTS billing_plans (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		tier TEXT NOT NULL DEFAULT 'starter',
+		monthly_price_cents INTEGER NOT NULL DEFAULT 0,
+		annual_price_cents INTEGER NOT NULL DEFAULT 0,
+		currency TEXT NOT NULL DEFAULT 'USD',
+		included_seats INTEGER NOT NULL DEFAULT 5,
+		api_quota_monthly INTEGER NOT NULL DEFAULT 100000,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(billingPlansQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
