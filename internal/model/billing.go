@@ -67,3 +67,67 @@ func (r *CreateBillingPlanRequest) Validate() error {
 	}
 	return nil
 }
+
+// BillingCycle represents the subscription billing interval
+type BillingCycle string
+
+const (
+	BillingCycleMonthly BillingCycle = "monthly"
+	BillingCycleAnnual  BillingCycle = "annual"
+)
+
+// SubscriptionStatus represents the lifecycle state of a tenant subscription
+type SubscriptionStatus string
+
+const (
+	SubStatusTrialing SubscriptionStatus = "trialing"
+	SubStatusActive   SubscriptionStatus = "active"
+	SubStatusPastDue  SubscriptionStatus = "past_due"
+	SubStatusCanceled SubscriptionStatus = "canceled"
+)
+
+// TenantSubscription represents a tenant's active or historical subscription to a plan
+type TenantSubscription struct {
+	ID                 string             `json:"id"`
+	WorkspaceID        string             `json:"workspace_id"`
+	PlanID             string             `json:"plan_id"`
+	TenantID           string             `json:"tenant_id"`
+	BillingCycle       BillingCycle       `json:"billing_cycle"`
+	SeatsAllocated     int                `json:"seats_allocated"`
+	Status             SubscriptionStatus `json:"status"`
+	CurrentPeriodStart time.Time          `json:"current_period_start"`
+	CurrentPeriodEnd   time.Time          `json:"current_period_end"`
+	CanceledAt         *time.Time         `json:"canceled_at,omitempty"`
+	CreatedAt          time.Time          `json:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at"`
+}
+
+// CreateSubscriptionRequest enrolls a tenant into a billing plan
+type CreateSubscriptionRequest struct {
+	WorkspaceID    string       `json:"workspace_id"`
+	PlanID         string       `json:"plan_id"`
+	TenantID       string       `json:"tenant_id"`
+	BillingCycle   BillingCycle `json:"billing_cycle"`
+	SeatsAllocated int          `json:"seats_allocated"`
+	TrialDays      int          `json:"trial_days,omitempty"`
+}
+
+// Validate checks CreateSubscriptionRequest fields
+func (r *CreateSubscriptionRequest) Validate() error {
+	if strings.TrimSpace(r.PlanID) == "" {
+		return errors.New("plan_id is required")
+	}
+	if strings.TrimSpace(r.TenantID) == "" {
+		return errors.New("tenant_id is required")
+	}
+	if r.SeatsAllocated < 0 {
+		return errors.New("seats_allocated cannot be negative")
+	}
+	return nil
+}
+
+// UpdateSubscriptionRequest updates seat allocation or billing status
+type UpdateSubscriptionRequest struct {
+	SeatsAllocated *int                `json:"seats_allocated,omitempty"`
+	Status         *SubscriptionStatus `json:"status,omitempty"`
+}
