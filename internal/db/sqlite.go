@@ -5483,6 +5483,24 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	billingAdjustmentsQuery := `
+	CREATE TABLE IF NOT EXISTS billing_adjustments (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		subscription_id TEXT NOT NULL,
+		adjustment_type TEXT NOT NULL DEFAULT 'promo_credit',
+		amount_cents INTEGER NOT NULL DEFAULT 0,
+		reason TEXT NOT NULL,
+		applied_by TEXT,
+		applied_at DATETIME NOT NULL,
+		FOREIGN KEY (subscription_id) REFERENCES billing_subscriptions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(billingAdjustmentsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
