@@ -22,6 +22,9 @@ type BillingRepository interface {
 	ListSubscriptions(filter model.SubscriptionFilter) ([]model.TenantSubscription, int, error)
 	UpdateSubscription(sub *model.TenantSubscription) error
 	DeleteSubscription(id string) error
+
+	RecordUsageEvent(ev *model.UsageMeterEvent) error
+	ListUsageEvents(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error)
 }
 
 type sqliteBillingRepository struct {
@@ -286,4 +289,83 @@ func (r *sqliteBillingRepository) DeleteSubscription(id string) error {
 		return fmt.Errorf("subscription not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteBillingRepository) RecordUsageEvent(ev *model.UsageMeterEvent) error {
+	query := `
+		INSERT INTO billing_usage_events (
+			id, workspace_id, subscription_id, tenant_id, metric_key, quantity,
+			unit_price_cents, idempotency_key, recorded_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		ev.ID, ev.WorkspaceID, ev.SubscriptionID, ev.TenantID, ev.MetricKey,
+		ev.Quantity, ev.UnitPriceCents, ev.IdempotencyKey, ev.RecordedAt,
+	)
+	return err
+}
+
+func (r *sqliteBillingRepository) ListUsageEvents(filter model.UsageMeterFilter) ([]model.UsageMeterEvent, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SubscriptionID != "" {
+		conds = append(conds, "subscription_id = ?")
+		args = append(args, filter.SubscriptionID)
+	}
+	if filter.MetricKey != "" {
+		conds = append(conds, "metric_key = ?")
+		args = append(args, filter.MetricKey)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM billing_usage_events "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, subscription_id, tenant_id, metric_key, quantity,
+		       unit_price_cents, idempotency_key, recorded_at
+		FROM billing_usage_events %s
+		ORDER BY recorded_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	events := make([]model.UsageMeterEvent, 0)
+	for rows.Next() {
+		var ev model.UsageMeterEvent
+		if err := rows.Scan(
+			&ev.ID, &ev.WorkspaceID, &ev.SubscriptionID, &ev.TenantID, &ev.MetricKey,
+			&ev.Quantity, &ev.UnitPriceCents, &ev.IdempotencyKey, &ev.RecordedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		events = append(events, ev)
+	}
+	return events, total, rows.Err()
 }
