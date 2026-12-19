@@ -5501,6 +5501,54 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	postmortemsQuery := `
+	CREATE TABLE IF NOT EXISTS postmortems (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		incident_ref TEXT,
+		title TEXT NOT NULL,
+		severity TEXT NOT NULL DEFAULT 'sev2',
+		impact_summary TEXT,
+		root_cause TEXT NOT NULL,
+		contributing_factors TEXT,
+		detection_minutes REAL NOT NULL DEFAULT 0,
+		mitigation_minutes REAL NOT NULL DEFAULT 0,
+		customer_impact_minutes REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'draft',
+		author TEXT,
+		published_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(postmortemsQuery)
+	if err != nil {
+		return err
+	}
+
+	postmortemActionsQuery := `
+	CREATE TABLE IF NOT EXISTS postmortem_action_items (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		postmortem_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'prevention',
+		priority TEXT NOT NULL DEFAULT 'p1',
+		owner TEXT,
+		status TEXT NOT NULL DEFAULT 'open',
+		due_date DATETIME,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (postmortem_id) REFERENCES postmortems(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(postmortemActionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -6031,6 +6079,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_bill_usage_sub ON billing_usage_events(subscription_id, recorded_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_bill_ent_sub ON billing_entitlements(subscription_id);
 	CREATE INDEX IF NOT EXISTS idx_bill_adj_sub ON billing_adjustments(subscription_id);
+	CREATE INDEX IF NOT EXISTS idx_pm_ws_status ON postmortems(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_pm_ws_sev ON postmortems(workspace_id, severity);
+	CREATE INDEX IF NOT EXISTS idx_pm_act_pm ON postmortem_action_items(postmortem_id);
+	CREATE INDEX IF NOT EXISTS idx_pm_act_ws_status ON postmortem_action_items(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
