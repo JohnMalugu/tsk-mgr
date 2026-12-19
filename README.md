@@ -663,6 +663,9 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/billing/entitlements`, `DELETE /v2/billing/entitlements/{id}`, and `POST /v2/billing/entitlements/{id}/consume` to enforce per-tenant feature quotas with HTTP 429 quota-exceeded protection
 - `GET|POST /v2/billing/adjustments` and `DELETE /v2/billing/adjustments/{id}` to apply promo credits, SLA credits, refunds, and overage charges
 - `GET /v2/billing/analytics?workspace_id={id}` for executive Multi-Tenant Billing posture reporting, MRR/ARR (cents), metered revenue, credits/overages, churn rate %, plan tier breakdown, and composite Revenue Health Index (0–100)
+- `GET|POST /v2/postmortems/reports`, `GET|DELETE /v2/postmortems/reports/{id}`, and `POST /v2/postmortems/reports/{id}/publish` to author and publish blameless incident postmortems with root cause, TTD/TTM metrics, and customer impact minutes
+- `GET|POST /v2/postmortems/actions`, `DELETE /v2/postmortems/actions/{id}`, and `POST /v2/postmortems/actions/{id}/complete` to track and complete prioritized follow-up remediation action items (`detection`, `mitigation`, `prevention`, `process`, `documentation`)
+- `GET /v2/postmortems/analytics?workspace_id={id}` for executive Incident Learning posture reporting, published postmortems, average TTD/TTM, action item completion rate %, severity breakdown, and composite Learning Culture Score (0–100)
 
 ## Current limitations
 
