@@ -311,6 +311,10 @@ func main() {
 	billingSvc := service.NewBillingService(billingRepo)
 	handler.InitBillingHandler(billingSvc)
 
+	pmRepo := repository.NewPostmortemRepository(sqliteDB)
+	pmSvc := service.NewPostmortemService(pmRepo)
+	handler.InitPostmortemHandler(pmSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

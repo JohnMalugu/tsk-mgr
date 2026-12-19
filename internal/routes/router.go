@@ -580,6 +580,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Incident Postmortems, Action Items & Blameless Retrospectives
+	if strings.HasPrefix(r.URL.Path, "/v2/postmortems") {
+		if handler.GlobalPostmortemHandler == nil {
+			http.Error(w, "Postmortem handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalPostmortemHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
