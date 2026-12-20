@@ -6191,6 +6191,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_ops_rb_ws_svc ON ops_runbooks(workspace_id, service_name);
 	CREATE INDEX IF NOT EXISTS idx_ops_rb_exec_rb ON ops_runbook_executions(runbook_id, started_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_ops_rb_exec_ws_status ON ops_runbook_executions(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_steps_rb ON ops_runbook_steps(runbook_id, step_order ASC);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_sched_rb ON ops_runbook_schedules(runbook_id);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_app_exec ON ops_runbook_approvals(execution_id);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_app_ws_status ON ops_runbook_approvals(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
