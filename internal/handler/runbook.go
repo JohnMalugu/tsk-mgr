@@ -135,3 +135,46 @@ func (h *RunbookHandler) HandleDeletePlaybook(w http.ResponseWriter, r *http.Req
 	}
 	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleAddStep handles POST /v2/runbooks/playbooks/{id}/steps
+func (h *RunbookHandler) HandleAddStep(w http.ResponseWriter, r *http.Request, runbookID string) {
+	var req model.CreateOpsRunbookStepRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.RunbookID == "" {
+		req.RunbookID = runbookID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getRBWorkspaceID(r)
+	}
+	step, err := h.svc.AddStep(req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusCreated, step)
+}
+
+// HandleListSteps handles GET /v2/runbooks/playbooks/{id}/steps
+func (h *RunbookHandler) HandleListSteps(w http.ResponseWriter, r *http.Request, runbookID string) {
+	steps, err := h.svc.ListSteps(runbookID)
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]any{
+		"runbook_id": runbookID,
+		"steps":      steps,
+	})
+}
+
+// HandleDeleteStep handles DELETE /v2/runbooks/steps/{id}
+func (h *RunbookHandler) HandleDeleteStep(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteStep(id); err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
