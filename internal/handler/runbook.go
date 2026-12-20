@@ -1,0 +1,137 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// RunbookHandler exposes HTTP endpoints for Enterprise Runbook Automation, Playbooks, Approval Gates & Schedules
+type RunbookHandler struct {
+	svc service.RunbookService
+}
+
+// GlobalRunbookHandler is the singleton handler instance
+var GlobalRunbookHandler *RunbookHandler
+
+// InitRunbookHandler initializes the global RunbookHandler singleton
+func InitRunbookHandler(svc service.RunbookService) {
+	GlobalRunbookHandler = &RunbookHandler{svc: svc}
+}
+
+func getRBWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeRBJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeRBError(w http.ResponseWriter, status int, msg string) {
+	writeRBJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseRBPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreatePlaybook handles POST /v2/runbooks/playbooks
+func (h *RunbookHandler) HandleCreatePlaybook(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateOpsRunbookRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getRBWorkspaceID(r)
+	}
+	rb, err := h.svc.CreateRunbook(req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusCreated, rb)
+}
+
+// HandleListPlaybooks handles GET /v2/runbooks/playbooks
+func (h *RunbookHandler) HandleListPlaybooks(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseRBPagination(r)
+	q := r.URL.Query()
+	filter := model.RunbookFilter{
+		WorkspaceID:     getRBWorkspaceID(r),
+		Category:        q.Get("category"),
+		ServiceName:     q.Get("service_name"),
+		AutomationLevel: q.Get("automation_level"),
+		Search:          q.Get("search"),
+		Limit:           limit,
+		Offset:          offset,
+	}
+	items, total, err := h.svc.ListRunbooks(filter)
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]any{
+		"playbooks": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetPlaybook handles GET /v2/runbooks/playbooks/{id}
+func (h *RunbookHandler) HandleGetPlaybook(w http.ResponseWriter, r *http.Request, id string) {
+	rb, err := h.svc.GetRunbook(id)
+	if err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, rb)
+}
+
+// HandleUpdatePlaybook handles PUT/PATCH /v2/runbooks/playbooks/{id}
+func (h *RunbookHandler) HandleUpdatePlaybook(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateOpsRunbookRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	rb, err := h.svc.UpdateRunbook(id, req)
+	if err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, rb)
+}
+
+// HandleDeletePlaybook handles DELETE /v2/runbooks/playbooks/{id}
+func (h *RunbookHandler) HandleDeletePlaybook(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteRunbook(id); err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
