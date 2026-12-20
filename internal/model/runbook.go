@@ -281,3 +281,30 @@ type DecideRunbookApprovalRequest struct {
 	Status   OpsRunbookApprovalStatus `json:"status"`
 	Comment  string                   `json:"comment,omitempty"`
 }
+
+// UpdateOpsRunbookRequest updates an operational runbook's metadata or automation level
+type UpdateOpsRunbookRequest struct {
+	Title            *string                 `json:"title,omitempty"`
+	AutomationLevel  *RunbookAutomationLevel `json:"automation_level,omitempty"`
+	EstimatedMinutes *int                    `json:"estimated_minutes,omitempty"`
+	StepsMarkdown    *string                 `json:"steps_markdown,omitempty"`
+	Status           *string                 `json:"status,omitempty"`
+}
+
+// OpsRunbookScheduleFilter filters runbook schedule queries
+type OpsRunbookScheduleFilter struct {
+	WorkspaceID string
+	RunbookID   string
+	Enabled     *bool
+	Limit       int
+	Offset      int
+}
+
+// OpsRunbookApprovalFilter filters runbook approval gate queries
+type OpsRunbookApprovalFilter struct {
+	WorkspaceID string
+	ExecutionID string
+	Status      string
+	Limit       int
+	Offset      int
+}
