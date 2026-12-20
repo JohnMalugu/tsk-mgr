@@ -22,6 +22,12 @@ type RunbookRepository interface {
 	CreateStep(step *model.OpsRunbookStep) error
 	ListStepsByRunbook(runbookID string) ([]model.OpsRunbookStep, error)
 	DeleteStep(id string) error
+
+	CreateExecution(ex *model.OpsRunbookExecution) error
+	GetExecutionByID(id string) (*model.OpsRunbookExecution, error)
+	ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error)
+	UpdateExecution(ex *model.OpsRunbookExecution) error
+	DeleteExecution(id string) error
 }
 
 type sqliteRunbookRepository struct {
@@ -245,6 +251,144 @@ func (r *sqliteRunbookRepository) DeleteStep(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("runbook step not found: %s", id)
+	}
+	return nil
+}
+
+func scanOpsRunbookExecution(row interface{ Scan(...any) error }) (*model.OpsRunbookExecution, error) {
+	var ex model.OpsRunbookExecution
+	var trigBy, out sql.NullString
+	var comp sql.NullTime
+	err := row.Scan(
+		&ex.ID, &ex.WorkspaceID, &ex.RunbookID, &trigBy, &ex.TriggerSource,
+		&ex.Environment, &ex.Status, &ex.DurationSeconds, &out, &ex.StartedAt, &comp,
+	)
+	if err != nil {
+		return nil, err
+	}
+	ex.TriggeredBy = trigBy.String
+	ex.OutputSummary = out.String
+	if comp.Valid {
+		t := comp.Time
+		ex.CompletedAt = &t
+	}
+	return &ex, nil
+}
+
+func (r *sqliteRunbookRepository) CreateExecution(ex *model.OpsRunbookExecution) error {
+	query := `
+		INSERT INTO ops_runbook_executions (
+			id, workspace_id, runbook_id, triggered_by, trigger_source, environment,
+			status, duration_seconds, output_summary, started_at, completed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		ex.ID, ex.WorkspaceID, ex.RunbookID, ex.TriggeredBy, ex.TriggerSource,
+		ex.Environment, ex.Status, ex.DurationSeconds, ex.OutputSummary, ex.StartedAt, ex.CompletedAt,
+	)
+	return err
+}
+
+func (r *sqliteRunbookRepository) GetExecutionByID(id string) (*model.OpsRunbookExecution, error) {
+	query := `
+		SELECT id, workspace_id, runbook_id, triggered_by, trigger_source, environment,
+		       status, duration_seconds, output_summary, started_at, completed_at
+		FROM ops_runbook_executions WHERE id = ?
+	`
+	ex, err := scanOpsRunbookExecution(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("runbook execution not found: %s", id)
+	}
+	return ex, err
+}
+
+func (r *sqliteRunbookRepository) ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.RunbookID != "" {
+		conds = append(conds, "runbook_id = ?")
+		args = append(args, filter.RunbookID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM ops_runbook_executions "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, runbook_id, triggered_by, trigger_source, environment,
+		       status, duration_seconds, output_summary, started_at, completed_at
+		FROM ops_runbook_executions %s
+		ORDER BY started_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.OpsRunbookExecution, 0)
+	for rows.Next() {
+		ex, err := scanOpsRunbookExecution(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *ex)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteRunbookRepository) UpdateExecution(ex *model.OpsRunbookExecution) error {
+	query := `
+		UPDATE ops_runbook_executions
+		SET status = ?, duration_seconds = ?, output_summary = ?, completed_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(query, ex.Status, ex.DurationSeconds, ex.OutputSummary, ex.CompletedAt, ex.ID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook execution not found: %s", ex.ID)
+	}
+	return nil
+}
+
+func (r *sqliteRunbookRepository) DeleteExecution(id string) error {
+	res, err := r.db.Exec("DELETE FROM ops_runbook_executions WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook execution not found: %s", id)
 	}
 	return nil
 }
