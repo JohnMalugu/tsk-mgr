@@ -590,6 +590,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Runbook Automation, Playbooks, Approval Gates & Schedules
+	if strings.HasPrefix(r.URL.Path, "/v2/runbooks") {
+		if handler.GlobalRunbookHandler == nil {
+			http.Error(w, "Runbook handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalRunbookHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
