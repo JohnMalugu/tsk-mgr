@@ -32,6 +32,12 @@ type RunbookRepository interface {
 	CreateSchedule(sc *model.OpsRunbookSchedule) error
 	ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error)
 	DeleteSchedule(id string) error
+
+	CreateApproval(app *model.OpsRunbookApproval) error
+	GetApprovalByID(id string) (*model.OpsRunbookApproval, error)
+	ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error)
+	DecideApproval(id, approver string, status model.OpsRunbookApprovalStatus, comment string, at time.Time) error
+	DeleteApproval(id string) error
 }
 
 type sqliteRunbookRepository struct {
@@ -504,6 +510,139 @@ func (r *sqliteRunbookRepository) DeleteSchedule(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("runbook schedule not found: %s", id)
+	}
+	return nil
+}
+
+func scanOpsRunbookApproval(row interface{ Scan(...any) error }) (*model.OpsRunbookApproval, error) {
+	var a model.OpsRunbookApproval
+	var reqBy, appr, comm sql.NullString
+	var decided sql.NullTime
+	err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.ExecutionID, &reqBy, &appr, &a.Status, &comm, &decided, &a.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	a.RequestedBy = reqBy.String
+	a.Approver = appr.String
+	a.Comment = comm.String
+	if decided.Valid {
+		t := decided.Time
+		a.DecidedAt = &t
+	}
+	return &a, nil
+}
+
+func (r *sqliteRunbookRepository) CreateApproval(app *model.OpsRunbookApproval) error {
+	query := `
+		INSERT INTO ops_runbook_approvals (
+			id, workspace_id, execution_id, requested_by, approver, status, comment, decided_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		app.ID, app.WorkspaceID, app.ExecutionID, app.RequestedBy, app.Approver,
+		app.Status, app.Comment, app.DecidedAt, app.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteRunbookRepository) GetApprovalByID(id string) (*model.OpsRunbookApproval, error) {
+	query := `
+		SELECT id, workspace_id, execution_id, requested_by, approver, status, comment, decided_at, created_at
+		FROM ops_runbook_approvals WHERE id = ?
+	`
+	a, err := scanOpsRunbookApproval(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("runbook approval not found: %s", id)
+	}
+	return a, err
+}
+
+func (r *sqliteRunbookRepository) ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ExecutionID != "" {
+		conds = append(conds, "execution_id = ?")
+		args = append(args, filter.ExecutionID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM ops_runbook_approvals "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, execution_id, requested_by, approver, status, comment, decided_at, created_at
+		FROM ops_runbook_approvals %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.OpsRunbookApproval, 0)
+	for rows.Next() {
+		a, err := scanOpsRunbookApproval(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *a)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteRunbookRepository) DecideApproval(id, approver string, status model.OpsRunbookApprovalStatus, comment string, at time.Time) error {
+	res, err := r.db.Exec(
+		`UPDATE ops_runbook_approvals SET approver = ?, status = ?, comment = ?, decided_at = ? WHERE id = ?`,
+		approver, status, comment, at, id,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook approval not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteRunbookRepository) DeleteApproval(id string) error {
+	res, err := r.db.Exec("DELETE FROM ops_runbook_approvals WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook approval not found: %s", id)
 	}
 	return nil
 }
