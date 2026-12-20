@@ -5593,6 +5593,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	opsRunbookStepsQuery := `
+	CREATE TABLE IF NOT EXISTS ops_runbook_steps (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		runbook_id TEXT NOT NULL,
+		step_order INTEGER NOT NULL DEFAULT 1,
+		title TEXT NOT NULL,
+		step_type TEXT NOT NULL DEFAULT 'shell',
+		command_or_url TEXT,
+		timeout_seconds INTEGER NOT NULL DEFAULT 120,
+		continue_on_error INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (runbook_id) REFERENCES ops_runbooks(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(opsRunbookStepsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
