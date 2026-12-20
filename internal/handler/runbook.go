@@ -178,3 +178,79 @@ func (h *RunbookHandler) HandleDeleteStep(w http.ResponseWriter, r *http.Request
 	}
 	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleTriggerExecution handles POST /v2/runbooks/executions
+func (h *RunbookHandler) HandleTriggerExecution(w http.ResponseWriter, r *http.Request) {
+	var req model.TriggerRunbookRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getRBWorkspaceID(r)
+	}
+	ex, err := h.svc.TriggerExecution(req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusCreated, ex)
+}
+
+// HandleListExecutions handles GET /v2/runbooks/executions
+func (h *RunbookHandler) HandleListExecutions(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseRBPagination(r)
+	q := r.URL.Query()
+	filter := model.RunbookExecutionFilter{
+		WorkspaceID: getRBWorkspaceID(r),
+		RunbookID:   q.Get("runbook_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListExecutions(filter)
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]any{
+		"executions": items,
+		"total":      total,
+		"limit":      limit,
+		"offset":     offset,
+	})
+}
+
+// HandleGetExecution handles GET /v2/runbooks/executions/{id}
+func (h *RunbookHandler) HandleGetExecution(w http.ResponseWriter, r *http.Request, id string) {
+	ex, err := h.svc.GetExecution(id)
+	if err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, ex)
+}
+
+// HandleCompleteExecution handles POST /v2/runbooks/executions/{id}/complete
+func (h *RunbookHandler) HandleCompleteExecution(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.CompleteRunbookExecutionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	ex, err := h.svc.CompleteExecution(id, req)
+	if err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, ex)
+}
+
+// HandleDeleteExecution handles DELETE /v2/runbooks/executions/{id}
+func (h *RunbookHandler) HandleDeleteExecution(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteExecution(id); err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
