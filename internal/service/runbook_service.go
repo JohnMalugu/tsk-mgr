@@ -20,6 +20,12 @@ type RunbookService interface {
 	AddStep(req model.CreateOpsRunbookStepRequest) (*model.OpsRunbookStep, error)
 	ListSteps(runbookID string) ([]model.OpsRunbookStep, error)
 	DeleteStep(id string) error
+
+	TriggerExecution(req model.TriggerRunbookRequest) (*model.OpsRunbookExecution, error)
+	GetExecution(id string) (*model.OpsRunbookExecution, error)
+	ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error)
+	CompleteExecution(id string, req model.CompleteRunbookExecutionRequest) (*model.OpsRunbookExecution, error)
+	DeleteExecution(id string) error
 }
 
 type runbookService struct {
@@ -164,4 +170,79 @@ func (s *runbookService) ListSteps(runbookID string) ([]model.OpsRunbookStep, er
 
 func (s *runbookService) DeleteStep(id string) error {
 	return s.repo.DeleteStep(id)
+}
+
+func (s *runbookService) TriggerExecution(req model.TriggerRunbookRequest) (*model.OpsRunbookExecution, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	rb, err := s.repo.GetRunbookByID(req.RunbookID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = rb.WorkspaceID
+	}
+	src := strings.TrimSpace(req.TriggerSource)
+	if src == "" {
+		src = "manual"
+	}
+	env := strings.TrimSpace(req.Environment)
+	if env == "" {
+		env = "prod"
+	}
+	trigBy := strings.TrimSpace(req.TriggeredBy)
+	if trigBy == "" {
+		trigBy = "system"
+	}
+
+	ex := &model.OpsRunbookExecution{
+		ID:            "rbx_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		RunbookID:     rb.ID,
+		TriggeredBy:   trigBy,
+		TriggerSource: src,
+		Environment:   env,
+		Status:        model.RunbookExecRunning,
+		StartedAt:     time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateExecution(ex); err != nil {
+		return nil, err
+	}
+	_ = s.repo.IncrementRunbookExecutions(rb.ID)
+	return ex, nil
+}
+
+func (s *runbookService) GetExecution(id string) (*model.OpsRunbookExecution, error) {
+	return s.repo.GetExecutionByID(id)
+}
+
+func (s *runbookService) ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error) {
+	return s.repo.ListExecutions(filter)
+}
+
+func (s *runbookService) CompleteExecution(id string, req model.CompleteRunbookExecutionRequest) (*model.OpsRunbookExecution, error) {
+	ex, err := s.repo.GetExecutionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	st := req.Status
+	if st == "" {
+		st = model.RunbookExecSucceeded
+	}
+	ex.Status = st
+	ex.DurationSeconds = req.DurationSeconds
+	ex.OutputSummary = strings.TrimSpace(req.OutputSummary)
+	ex.CompletedAt = &now
+	if err := s.repo.UpdateExecution(ex); err != nil {
+		return nil, err
+	}
+	return ex, nil
+}
+
+func (s *runbookService) DeleteExecution(id string) error {
+	return s.repo.DeleteExecution(id)
 }
