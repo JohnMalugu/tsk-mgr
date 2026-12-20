@@ -5613,6 +5613,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	opsRunbookSchedulesQuery := `
+	CREATE TABLE IF NOT EXISTS ops_runbook_schedules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		runbook_id TEXT NOT NULL,
+		cron_expr TEXT NOT NULL,
+		environment TEXT NOT NULL DEFAULT 'prod',
+		enabled INTEGER NOT NULL DEFAULT 1,
+		last_run_at DATETIME,
+		next_run_at DATETIME,
+		created_by TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (runbook_id) REFERENCES ops_runbooks(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(opsRunbookSchedulesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
