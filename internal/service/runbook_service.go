@@ -16,6 +16,10 @@ type RunbookService interface {
 	ListRunbooks(filter model.RunbookFilter) ([]model.OpsRunbook, int, error)
 	UpdateRunbook(id string, req model.UpdateOpsRunbookRequest) (*model.OpsRunbook, error)
 	DeleteRunbook(id string) error
+
+	AddStep(req model.CreateOpsRunbookStepRequest) (*model.OpsRunbookStep, error)
+	ListSteps(runbookID string) ([]model.OpsRunbookStep, error)
+	DeleteStep(id string) error
 }
 
 type runbookService struct {
@@ -108,4 +112,56 @@ func (s *runbookService) UpdateRunbook(id string, req model.UpdateOpsRunbookRequ
 
 func (s *runbookService) DeleteRunbook(id string) error {
 	return s.repo.DeleteRunbook(id)
+}
+
+func (s *runbookService) AddStep(req model.CreateOpsRunbookStepRequest) (*model.OpsRunbookStep, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	rb, err := s.repo.GetRunbookByID(req.RunbookID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = rb.WorkspaceID
+	}
+	order := req.StepOrder
+	if order <= 0 {
+		order = 1
+	}
+	st := req.StepType
+	if st == "" {
+		st = model.RunbookStepShell
+	}
+	timeout := req.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = 120
+	}
+
+	step := &model.OpsRunbookStep{
+		ID:              "rbs_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		RunbookID:       rb.ID,
+		StepOrder:       order,
+		Title:           strings.TrimSpace(req.Title),
+		StepType:        st,
+		CommandOrURL:    req.CommandOrURL,
+		TimeoutSeconds:  timeout,
+		ContinueOnError: req.ContinueOnError,
+		CreatedAt:       time.Now().UTC(),
+	}
+
+	if err := s.repo.CreateStep(step); err != nil {
+		return nil, err
+	}
+	return step, nil
+}
+
+func (s *runbookService) ListSteps(runbookID string) ([]model.OpsRunbookStep, error) {
+	return s.repo.ListStepsByRunbook(runbookID)
+}
+
+func (s *runbookService) DeleteStep(id string) error {
+	return s.repo.DeleteStep(id)
 }
