@@ -5634,6 +5634,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	opsRunbookApprovalsQuery := `
+	CREATE TABLE IF NOT EXISTS ops_runbook_approvals (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		execution_id TEXT NOT NULL,
+		requested_by TEXT,
+		approver TEXT,
+		status TEXT NOT NULL DEFAULT 'pending',
+		comment TEXT,
+		decided_at DATETIME,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (execution_id) REFERENCES ops_runbook_executions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(opsRunbookApprovalsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
