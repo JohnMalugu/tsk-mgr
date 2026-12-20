@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -384,4 +385,130 @@ func (h *RunbookHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeRBJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/runbooks/* requests
+func (h *RunbookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/runbooks")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "playbooks":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreatePlaybook(w, r)
+		case http.MethodGet:
+			h.HandleListPlaybooks(w, r)
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "playbooks":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetPlaybook(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdatePlaybook(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeletePlaybook(w, r, parts[1])
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "playbooks" && parts[2] == "steps":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleAddStep(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListSteps(w, r, parts[1])
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "steps":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteStep(w, r, parts[1])
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "executions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleTriggerExecution(w, r)
+		case http.MethodGet:
+			h.HandleListExecutions(w, r)
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "executions":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetExecution(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteExecution(w, r, parts[1])
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "executions" && parts[2] == "complete":
+		if r.Method == http.MethodPost {
+			h.HandleCompleteExecution(w, r, parts[1])
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "schedules":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateSchedule(w, r)
+		case http.MethodGet:
+			h.HandleListSchedules(w, r)
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "schedules":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteSchedule(w, r, parts[1])
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "approvals":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRequestApproval(w, r)
+		case http.MethodGet:
+			h.HandleListApprovals(w, r)
+		default:
+			writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "approvals":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteApproval(w, r, parts[1])
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "approvals" && parts[2] == "decide":
+		if r.Method == http.MethodPost {
+			h.HandleDecideApproval(w, r, parts[1])
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeRBError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeRBError(w, http.StatusNotFound, "runbook endpoint not found")
+	}
 }
