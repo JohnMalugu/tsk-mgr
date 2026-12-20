@@ -152,3 +152,51 @@ type RunbookAnalytics struct {
 	OperationalAutomationIndex float64        `json:"operational_automation_index"`
 	EvaluatedAt                time.Time      `json:"evaluated_at"`
 }
+
+// RunbookStepType categorizes the action performed by an individual runbook step
+type RunbookStepType string
+
+const (
+	RunbookStepShell       RunbookStepType = "shell"
+	RunbookStepHTTPWebhook RunbookStepType = "http_webhook"
+	RunbookStepManualCheck RunbookStepType = "manual_check"
+	RunbookStepK8sRollout  RunbookStepType = "k8s_rollout"
+	RunbookStepDBQuery     RunbookStepType = "db_query"
+)
+
+// OpsRunbookStep represents a single ordered step within an operational runbook
+type OpsRunbookStep struct {
+	ID              string          `json:"id"`
+	WorkspaceID     string          `json:"workspace_id"`
+	RunbookID       string          `json:"runbook_id"`
+	StepOrder       int             `json:"step_order"`
+	Title           string          `json:"title"`
+	StepType        RunbookStepType `json:"step_type"`
+	CommandOrURL    string          `json:"command_or_url,omitempty"`
+	TimeoutSeconds  int             `json:"timeout_seconds"`
+	ContinueOnError bool            `json:"continue_on_error"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+// CreateOpsRunbookStepRequest attaches an ordered step to a runbook
+type CreateOpsRunbookStepRequest struct {
+	WorkspaceID     string          `json:"workspace_id"`
+	RunbookID       string          `json:"runbook_id"`
+	StepOrder       int             `json:"step_order"`
+	Title           string          `json:"title"`
+	StepType        RunbookStepType `json:"step_type"`
+	CommandOrURL    string          `json:"command_or_url,omitempty"`
+	TimeoutSeconds  int             `json:"timeout_seconds"`
+	ContinueOnError bool            `json:"continue_on_error"`
+}
+
+// Validate checks CreateOpsRunbookStepRequest fields
+func (r *CreateOpsRunbookStepRequest) Validate() error {
+	if strings.TrimSpace(r.RunbookID) == "" {
+		return errors.New("runbook_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("step title is required")
+	}
+	return nil
+}
