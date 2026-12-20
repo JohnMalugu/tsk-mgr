@@ -18,6 +18,10 @@ type RunbookRepository interface {
 	UpdateRunbook(rb *model.OpsRunbook) error
 	IncrementRunbookExecutions(id string) error
 	DeleteRunbook(id string) error
+
+	CreateStep(step *model.OpsRunbookStep) error
+	ListStepsByRunbook(runbookID string) ([]model.OpsRunbookStep, error)
+	DeleteStep(id string) error
 }
 
 type sqliteRunbookRepository struct {
@@ -178,6 +182,69 @@ func (r *sqliteRunbookRepository) DeleteRunbook(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("runbook not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteRunbookRepository) CreateStep(step *model.OpsRunbookStep) error {
+	contInt := 0
+	if step.ContinueOnError {
+		contInt = 1
+	}
+	query := `
+		INSERT INTO ops_runbook_steps (
+			id, workspace_id, runbook_id, step_order, title, step_type,
+			command_or_url, timeout_seconds, continue_on_error, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		step.ID, step.WorkspaceID, step.RunbookID, step.StepOrder, step.Title,
+		step.StepType, step.CommandOrURL, step.TimeoutSeconds, contInt, step.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteRunbookRepository) ListStepsByRunbook(runbookID string) ([]model.OpsRunbookStep, error) {
+	query := `
+		SELECT id, workspace_id, runbook_id, step_order, title, step_type,
+		       command_or_url, timeout_seconds, continue_on_error, created_at
+		FROM ops_runbook_steps
+		WHERE runbook_id = ?
+		ORDER BY step_order ASC, created_at ASC
+	`
+	rows, err := r.db.Query(query, runbookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	steps := make([]model.OpsRunbookStep, 0)
+	for rows.Next() {
+		var st model.OpsRunbookStep
+		var cmd sql.NullString
+		var contInt int
+		if err := rows.Scan(
+			&st.ID, &st.WorkspaceID, &st.RunbookID, &st.StepOrder, &st.Title,
+			&st.StepType, &cmd, &st.TimeoutSeconds, &contInt, &st.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		st.CommandOrURL = cmd.String
+		st.ContinueOnError = contInt != 0
+		steps = append(steps, st)
+	}
+	return steps, rows.Err()
+}
+
+func (r *sqliteRunbookRepository) DeleteStep(id string) error {
+	res, err := r.db.Exec("DELETE FROM ops_runbook_steps WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook step not found: %s", id)
 	}
 	return nil
 }
