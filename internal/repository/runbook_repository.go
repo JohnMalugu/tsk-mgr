@@ -38,6 +38,8 @@ type RunbookRepository interface {
 	ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error)
 	DecideApproval(id, approver string, status model.OpsRunbookApprovalStatus, comment string, at time.Time) error
 	DeleteApproval(id string) error
+
+	GetRunbookAnalytics(workspaceID string) (*model.RunbookAnalytics, error)
 }
 
 type sqliteRunbookRepository struct {
@@ -645,4 +647,61 @@ func (r *sqliteRunbookRepository) DeleteApproval(id string) error {
 		return fmt.Errorf("runbook approval not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteRunbookRepository) GetRunbookAnalytics(workspaceID string) (*model.RunbookAnalytics, error) {
+	a := &model.RunbookAnalytics{
+		WorkspaceID:       workspaceID,
+		CategoryBreakdown: make(map[string]int),
+		EvaluatedAt:       time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM ops_runbooks WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalRunbooks)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM ops_runbooks WHERE workspace_id = ? AND automation_level IN ('semi_automated','fully_automated')`, workspaceID).Scan(&a.AutomatedRunbooks)
+	if a.TotalRunbooks > 0 {
+		a.AutomationCoveragePct = (float64(a.AutomatedRunbooks) / float64(a.TotalRunbooks)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM ops_runbook_executions WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalExecutions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM ops_runbook_executions WHERE workspace_id = ? AND status = 'succeeded'`, workspaceID).Scan(&a.SucceededExecutions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM ops_runbook_executions WHERE workspace_id = ? AND status = 'failed'`, workspaceID).Scan(&a.FailedExecutions)
+
+	finished := a.SucceededExecutions + a.FailedExecutions
+	if finished > 0 {
+		a.ExecutionSuccessRatePct = (float64(a.SucceededExecutions) / float64(finished)) * 100.0
+	}
+
+	var avgDur sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(duration_seconds) FROM ops_runbook_executions WHERE workspace_id = ? AND status = 'succeeded'`, workspaceID).Scan(&avgDur)
+	if avgDur.Valid {
+		a.AvgDurationSeconds = avgDur.Float64
+	}
+
+	rows, err := r.db.Query(`SELECT category, COUNT(*) FROM ops_runbooks WHERE workspace_id = ? GROUP BY category`, workspaceID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var k string
+			var v int
+			if scanErr := rows.Scan(&k, &v); scanErr == nil {
+				a.CategoryBreakdown[k] = v
+			}
+		}
+	}
+
+	// Composite OperationalAutomationIndex (0-100): automation coverage (50%) + execution success rate (50%)
+	succ := a.ExecutionSuccessRatePct
+	if finished == 0 {
+		succ = 100.0
+	}
+	idx := (a.AutomationCoveragePct * 0.5) + (succ * 0.5)
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > 100 {
+		idx = 100
+	}
+	a.OperationalAutomationIndex = idx
+
+	return a, nil
 }
