@@ -375,3 +375,13 @@ func (h *RunbookHandler) HandleDeleteApproval(w http.ResponseWriter, r *http.Req
 	}
 	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGetAnalytics handles GET /v2/runbooks/analytics
+func (h *RunbookHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getRBWorkspaceID(r))
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, analytics)
+}
