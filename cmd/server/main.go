@@ -315,6 +315,10 @@ func main() {
 	pmSvc := service.NewPostmortemService(pmRepo)
 	handler.InitPostmortemHandler(pmSvc)
 
+	runbookRepo := repository.NewRunbookRepository(sqliteDB)
+	runbookSvc := service.NewRunbookService(runbookRepo)
+	handler.InitRunbookHandler(runbookSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
