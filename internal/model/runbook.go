@@ -236,3 +236,48 @@ func (r *CreateOpsRunbookScheduleRequest) Validate() error {
 	}
 	return nil
 }
+
+// OpsRunbookApprovalStatus represents the decision state of an execution approval gate
+type OpsRunbookApprovalStatus string
+
+const (
+	RunbookApprovalPending  OpsRunbookApprovalStatus = "pending"
+	RunbookApprovalApproved OpsRunbookApprovalStatus = "approved"
+	RunbookApprovalRejected OpsRunbookApprovalStatus = "rejected"
+)
+
+// OpsRunbookApproval records a peer-approval gate for a high-risk runbook execution
+type OpsRunbookApproval struct {
+	ID          string                   `json:"id"`
+	WorkspaceID string                   `json:"workspace_id"`
+	ExecutionID string                   `json:"execution_id"`
+	RequestedBy string                   `json:"requested_by"`
+	Approver    string                   `json:"approver,omitempty"`
+	Status      OpsRunbookApprovalStatus `json:"status"`
+	Comment     string                   `json:"comment,omitempty"`
+	DecidedAt   *time.Time               `json:"decided_at,omitempty"`
+	CreatedAt   time.Time                `json:"created_at"`
+}
+
+// RequestRunbookApprovalRequest creates a pending approval gate for an execution
+type RequestRunbookApprovalRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	ExecutionID string `json:"execution_id"`
+	RequestedBy string `json:"requested_by"`
+	Comment     string `json:"comment,omitempty"`
+}
+
+// Validate checks RequestRunbookApprovalRequest fields
+func (r *RequestRunbookApprovalRequest) Validate() error {
+	if strings.TrimSpace(r.ExecutionID) == "" {
+		return errors.New("execution_id is required")
+	}
+	return nil
+}
+
+// DecideRunbookApprovalRequest approves or rejects a pending execution gate
+type DecideRunbookApprovalRequest struct {
+	Approver string                   `json:"approver"`
+	Status   OpsRunbookApprovalStatus `json:"status"`
+	Comment  string                   `json:"comment,omitempty"`
+}
