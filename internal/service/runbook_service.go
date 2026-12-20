@@ -36,6 +36,8 @@ type RunbookService interface {
 	ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error)
 	DecideApproval(id string, req model.DecideRunbookApprovalRequest) (*model.OpsRunbookApproval, error)
 	DeleteApproval(id string) error
+
+	GetAnalytics(workspaceID string) (*model.RunbookAnalytics, error)
 }
 
 type runbookService struct {
@@ -359,4 +361,11 @@ func (s *runbookService) DecideApproval(id string, req model.DecideRunbookApprov
 
 func (s *runbookService) DeleteApproval(id string) error {
 	return s.repo.DeleteApproval(id)
+}
+
+func (s *runbookService) GetAnalytics(workspaceID string) (*model.RunbookAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetRunbookAnalytics(workspaceID)
 }
