@@ -5549,6 +5549,50 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	opsRunbooksQuery := `
+	CREATE TABLE IF NOT EXISTS ops_runbooks (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		title TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'incident_response',
+		service_name TEXT NOT NULL,
+		automation_level TEXT NOT NULL DEFAULT 'semi_automated',
+		estimated_minutes INTEGER NOT NULL DEFAULT 15,
+		steps_markdown TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		owner TEXT,
+		execution_count INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(opsRunbooksQuery)
+	if err != nil {
+		return err
+	}
+
+	opsRunbookExecutionsQuery := `
+	CREATE TABLE IF NOT EXISTS ops_runbook_executions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		runbook_id TEXT NOT NULL,
+		triggered_by TEXT,
+		trigger_source TEXT NOT NULL DEFAULT 'manual',
+		environment TEXT NOT NULL DEFAULT 'prod',
+		status TEXT NOT NULL DEFAULT 'running',
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		output_summary TEXT,
+		started_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		FOREIGN KEY (runbook_id) REFERENCES ops_runbooks(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(opsRunbookExecutionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -6083,6 +6127,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_pm_ws_sev ON postmortems(workspace_id, severity);
 	CREATE INDEX IF NOT EXISTS idx_pm_act_pm ON postmortem_action_items(postmortem_id);
 	CREATE INDEX IF NOT EXISTS idx_pm_act_ws_status ON postmortem_action_items(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_ws_cat ON ops_runbooks(workspace_id, category);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_ws_svc ON ops_runbooks(workspace_id, service_name);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_exec_rb ON ops_runbook_executions(runbook_id, started_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_ops_rb_exec_ws_status ON ops_runbook_executions(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
