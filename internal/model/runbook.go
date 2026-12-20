@@ -200,3 +200,39 @@ func (r *CreateOpsRunbookStepRequest) Validate() error {
 	}
 	return nil
 }
+
+// OpsRunbookSchedule represents a recurring cron schedule for an automated runbook
+type OpsRunbookSchedule struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	RunbookID   string     `json:"runbook_id"`
+	CronExpr    string     `json:"cron_expr"`
+	Environment string     `json:"environment"`
+	Enabled     bool       `json:"enabled"`
+	LastRunAt   *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt   *time.Time `json:"next_run_at,omitempty"`
+	CreatedBy   string     `json:"created_by,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// CreateOpsRunbookScheduleRequest configures a recurring runbook schedule
+type CreateOpsRunbookScheduleRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	RunbookID   string `json:"runbook_id"`
+	CronExpr    string `json:"cron_expr"`
+	Environment string `json:"environment,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	CreatedBy   string `json:"created_by,omitempty"`
+}
+
+// Validate checks CreateOpsRunbookScheduleRequest fields
+func (r *CreateOpsRunbookScheduleRequest) Validate() error {
+	if strings.TrimSpace(r.RunbookID) == "" {
+		return errors.New("runbook_id is required")
+	}
+	if strings.TrimSpace(r.CronExpr) == "" {
+		return errors.New("cron_expr is required")
+	}
+	return nil
+}
