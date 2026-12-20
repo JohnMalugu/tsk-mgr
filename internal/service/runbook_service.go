@@ -26,6 +26,10 @@ type RunbookService interface {
 	ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error)
 	CompleteExecution(id string, req model.CompleteRunbookExecutionRequest) (*model.OpsRunbookExecution, error)
 	DeleteExecution(id string) error
+
+	CreateSchedule(req model.CreateOpsRunbookScheduleRequest) (*model.OpsRunbookSchedule, error)
+	ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error)
+	DeleteSchedule(id string) error
 }
 
 type runbookService struct {
@@ -245,4 +249,53 @@ func (s *runbookService) CompleteExecution(id string, req model.CompleteRunbookE
 
 func (s *runbookService) DeleteExecution(id string) error {
 	return s.repo.DeleteExecution(id)
+}
+
+func (s *runbookService) CreateSchedule(req model.CreateOpsRunbookScheduleRequest) (*model.OpsRunbookSchedule, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	rb, err := s.repo.GetRunbookByID(req.RunbookID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = rb.WorkspaceID
+	}
+	env := strings.TrimSpace(req.Environment)
+	if env == "" {
+		env = "prod"
+	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	now := time.Now().UTC()
+	nextRun := now.Add(24 * time.Hour)
+
+	sc := &model.OpsRunbookSchedule{
+		ID:          "rbc_" + uuid.New().String(),
+		WorkspaceID: ws,
+		RunbookID:   rb.ID,
+		CronExpr:    strings.TrimSpace(req.CronExpr),
+		Environment: env,
+		Enabled:     enabled,
+		NextRunAt:   &nextRun,
+		CreatedBy:   strings.TrimSpace(req.CreatedBy),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.repo.CreateSchedule(sc); err != nil {
+		return nil, err
+	}
+	return sc, nil
+}
+
+func (s *runbookService) ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error) {
+	return s.repo.ListSchedules(filter)
+}
+
+func (s *runbookService) DeleteSchedule(id string) error {
+	return s.repo.DeleteSchedule(id)
 }
