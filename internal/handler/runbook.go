@@ -254,3 +254,124 @@ func (h *RunbookHandler) HandleDeleteExecution(w http.ResponseWriter, r *http.Re
 	}
 	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateSchedule handles POST /v2/runbooks/schedules
+func (h *RunbookHandler) HandleCreateSchedule(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateOpsRunbookScheduleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getRBWorkspaceID(r)
+	}
+	sc, err := h.svc.CreateSchedule(req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusCreated, sc)
+}
+
+// HandleListSchedules handles GET /v2/runbooks/schedules
+func (h *RunbookHandler) HandleListSchedules(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseRBPagination(r)
+	q := r.URL.Query()
+	filter := model.OpsRunbookScheduleFilter{
+		WorkspaceID: getRBWorkspaceID(r),
+		RunbookID:   q.Get("runbook_id"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	if en := q.Get("enabled"); en != "" {
+		if b, err := strconv.ParseBool(en); err == nil {
+			filter.Enabled = &b
+		}
+	}
+	items, total, err := h.svc.ListSchedules(filter)
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]any{
+		"schedules": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleDeleteSchedule handles DELETE /v2/runbooks/schedules/{id}
+func (h *RunbookHandler) HandleDeleteSchedule(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSchedule(id); err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleRequestApproval handles POST /v2/runbooks/approvals
+func (h *RunbookHandler) HandleRequestApproval(w http.ResponseWriter, r *http.Request) {
+	var req model.RequestRunbookApprovalRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getRBWorkspaceID(r)
+	}
+	app, err := h.svc.RequestApproval(req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusCreated, app)
+}
+
+// HandleListApprovals handles GET /v2/runbooks/approvals
+func (h *RunbookHandler) HandleListApprovals(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseRBPagination(r)
+	q := r.URL.Query()
+	filter := model.OpsRunbookApprovalFilter{
+		WorkspaceID: getRBWorkspaceID(r),
+		ExecutionID: q.Get("execution_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListApprovals(filter)
+	if err != nil {
+		writeRBError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]any{
+		"approvals": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleDecideApproval handles POST /v2/runbooks/approvals/{id}/decide
+func (h *RunbookHandler) HandleDecideApproval(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.DecideRunbookApprovalRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRBError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	app, err := h.svc.DecideApproval(id, req)
+	if err != nil {
+		writeRBError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, app)
+}
+
+// HandleDeleteApproval handles DELETE /v2/runbooks/approvals/{id}
+func (h *RunbookHandler) HandleDeleteApproval(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteApproval(id); err != nil {
+		writeRBError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeRBJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
