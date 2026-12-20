@@ -1,0 +1,183 @@
+package repository
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// RunbookRepository defines persistence operations for operational runbooks, steps, executions, schedules, and approvals
+type RunbookRepository interface {
+	CreateRunbook(rb *model.OpsRunbook) error
+	GetRunbookByID(id string) (*model.OpsRunbook, error)
+	ListRunbooks(filter model.RunbookFilter) ([]model.OpsRunbook, int, error)
+	UpdateRunbook(rb *model.OpsRunbook) error
+	IncrementRunbookExecutions(id string) error
+	DeleteRunbook(id string) error
+}
+
+type sqliteRunbookRepository struct {
+	db *sql.DB
+}
+
+// NewRunbookRepository creates a new SQLite-backed RunbookRepository
+func NewRunbookRepository(db *sql.DB) RunbookRepository {
+	return &sqliteRunbookRepository{db: db}
+}
+
+func scanOpsRunbook(row interface{ Scan(...any) error }) (*model.OpsRunbook, error) {
+	var rb model.OpsRunbook
+	var steps, owner sql.NullString
+	err := row.Scan(
+		&rb.ID, &rb.WorkspaceID, &rb.Code, &rb.Title, &rb.Category, &rb.ServiceName,
+		&rb.AutomationLevel, &rb.EstimatedMinutes, &steps, &rb.Status, &owner,
+		&rb.ExecutionCount, &rb.CreatedAt, &rb.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	rb.StepsMarkdown = steps.String
+	rb.Owner = owner.String
+	return &rb, nil
+}
+
+func (r *sqliteRunbookRepository) CreateRunbook(rb *model.OpsRunbook) error {
+	query := `
+		INSERT INTO ops_runbooks (
+			id, workspace_id, code, title, category, service_name, automation_level,
+			estimated_minutes, steps_markdown, status, owner, execution_count, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		rb.ID, rb.WorkspaceID, rb.Code, rb.Title, rb.Category, rb.ServiceName,
+		rb.AutomationLevel, rb.EstimatedMinutes, rb.StepsMarkdown, rb.Status,
+		rb.Owner, rb.ExecutionCount, rb.CreatedAt, rb.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteRunbookRepository) GetRunbookByID(id string) (*model.OpsRunbook, error) {
+	query := `
+		SELECT id, workspace_id, code, title, category, service_name, automation_level,
+		       estimated_minutes, steps_markdown, status, owner, execution_count, created_at, updated_at
+		FROM ops_runbooks WHERE id = ?
+	`
+	rb, err := scanOpsRunbook(r.db.QueryRow(query, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("runbook not found: %s", id)
+	}
+	return rb, err
+}
+
+func (r *sqliteRunbookRepository) ListRunbooks(filter model.RunbookFilter) ([]model.OpsRunbook, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Category != "" {
+		conds = append(conds, "category = ?")
+		args = append(args, filter.Category)
+	}
+	if filter.ServiceName != "" {
+		conds = append(conds, "service_name = ?")
+		args = append(args, filter.ServiceName)
+	}
+	if filter.AutomationLevel != "" {
+		conds = append(conds, "automation_level = ?")
+		args = append(args, filter.AutomationLevel)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(title LIKE ? OR code LIKE ? OR service_name LIKE ?)")
+		like := "%" + filter.Search + "%"
+		args = append(args, like, like, like)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM ops_runbooks "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, title, category, service_name, automation_level,
+		       estimated_minutes, steps_markdown, status, owner, execution_count, created_at, updated_at
+		FROM ops_runbooks %s
+		ORDER BY execution_count DESC, updated_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.OpsRunbook, 0)
+	for rows.Next() {
+		rb, err := scanOpsRunbook(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *rb)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteRunbookRepository) UpdateRunbook(rb *model.OpsRunbook) error {
+	rb.UpdatedAt = time.Now().UTC()
+	query := `
+		UPDATE ops_runbooks
+		SET title = ?, automation_level = ?, estimated_minutes = ?, steps_markdown = ?, status = ?, updated_at = ?
+		WHERE id = ?
+	`
+	res, err := r.db.Exec(
+		query,
+		rb.Title, rb.AutomationLevel, rb.EstimatedMinutes, rb.StepsMarkdown, rb.Status, rb.UpdatedAt, rb.ID,
+	)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook not found: %s", rb.ID)
+	}
+	return nil
+}
+
+func (r *sqliteRunbookRepository) IncrementRunbookExecutions(id string) error {
+	_, err := r.db.Exec(`UPDATE ops_runbooks SET execution_count = execution_count + 1, updated_at = ? WHERE id = ?`, time.Now().UTC(), id)
+	return err
+}
+
+func (r *sqliteRunbookRepository) DeleteRunbook(id string) error {
+	res, err := r.db.Exec("DELETE FROM ops_runbooks WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook not found: %s", id)
+	}
+	return nil
+}
