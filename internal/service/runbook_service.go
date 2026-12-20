@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -30,6 +31,11 @@ type RunbookService interface {
 	CreateSchedule(req model.CreateOpsRunbookScheduleRequest) (*model.OpsRunbookSchedule, error)
 	ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error)
 	DeleteSchedule(id string) error
+
+	RequestApproval(req model.RequestRunbookApprovalRequest) (*model.OpsRunbookApproval, error)
+	ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error)
+	DecideApproval(id string, req model.DecideRunbookApprovalRequest) (*model.OpsRunbookApproval, error)
+	DeleteApproval(id string) error
 }
 
 type runbookService struct {
@@ -298,4 +304,59 @@ func (s *runbookService) ListSchedules(filter model.OpsRunbookScheduleFilter) ([
 
 func (s *runbookService) DeleteSchedule(id string) error {
 	return s.repo.DeleteSchedule(id)
+}
+
+func (s *runbookService) RequestApproval(req model.RequestRunbookApprovalRequest) (*model.OpsRunbookApproval, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ex, err := s.repo.GetExecutionByID(req.ExecutionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = ex.WorkspaceID
+	}
+	reqBy := strings.TrimSpace(req.RequestedBy)
+	if reqBy == "" {
+		reqBy = "system"
+	}
+
+	app := &model.OpsRunbookApproval{
+		ID:          "rba_" + uuid.New().String(),
+		WorkspaceID: ws,
+		ExecutionID: ex.ID,
+		RequestedBy: reqBy,
+		Status:      model.RunbookApprovalPending,
+		Comment:     strings.TrimSpace(req.Comment),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateApproval(app); err != nil {
+		return nil, err
+	}
+	return app, nil
+}
+
+func (s *runbookService) ListApprovals(filter model.OpsRunbookApprovalFilter) ([]model.OpsRunbookApproval, int, error) {
+	return s.repo.ListApprovals(filter)
+}
+
+func (s *runbookService) DecideApproval(id string, req model.DecideRunbookApprovalRequest) (*model.OpsRunbookApproval, error) {
+	if req.Status != model.RunbookApprovalApproved && req.Status != model.RunbookApprovalRejected {
+		return nil, errors.New("status must be approved or rejected")
+	}
+	approver := strings.TrimSpace(req.Approver)
+	if approver == "" {
+		return nil, errors.New("approver is required")
+	}
+	now := time.Now().UTC()
+	if err := s.repo.DecideApproval(id, approver, req.Status, strings.TrimSpace(req.Comment), now); err != nil {
+		return nil, err
+	}
+	return s.repo.GetApprovalByID(id)
+}
+
+func (s *runbookService) DeleteApproval(id string) error {
+	return s.repo.DeleteApproval(id)
 }
