@@ -666,6 +666,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/postmortems/reports`, `GET|DELETE /v2/postmortems/reports/{id}`, and `POST /v2/postmortems/reports/{id}/publish` to author and publish blameless incident postmortems with root cause, TTD/TTM metrics, and customer impact minutes
 - `GET|POST /v2/postmortems/actions`, `DELETE /v2/postmortems/actions/{id}`, and `POST /v2/postmortems/actions/{id}/complete` to track and complete prioritized follow-up remediation action items (`detection`, `mitigation`, `prevention`, `process`, `documentation`)
 - `GET /v2/postmortems/analytics?workspace_id={id}` for executive Incident Learning posture reporting, published postmortems, average TTD/TTM, action item completion rate %, severity breakdown, and composite Learning Culture Score (0–100)
+- `GET|POST /v2/runbooks/playbooks` and `GET|PUT|PATCH|DELETE /v2/runbooks/playbooks/{id}` to author and manage operational runbooks (`incident_response`, `maintenance`, `deployment`, `rollback`, `scaling`, `security`) and automation levels (`manual`, `semi_automated`, `fully_automated`)
+- `GET|POST /v2/runbooks/playbooks/{id}/steps` and `DELETE /v2/runbooks/steps/{id}` to attach ordered execution steps (`shell`, `http_webhook`, `manual_check`, `k8s_rollout`, `db_query`) with timeouts and error-handling flags
+- `GET|POST /v2/runbooks/executions`, `GET|DELETE /v2/runbooks/executions/{id}`, and `POST /v2/runbooks/executions/{id}/complete` to trigger, audit, and complete runbook executions across environments
+- `GET|POST /v2/runbooks/schedules` and `DELETE /v2/runbooks/schedules/{id}` to configure recurring cron schedules for automated playbooks
+- `GET|POST /v2/runbooks/approvals`, `DELETE /v2/runbooks/approvals/{id}`, and `POST /v2/runbooks/approvals/{id}/decide` to enforce peer-approval gates (`pending`, `approved`, `rejected`) on high-risk executions
+- `GET /v2/runbooks/analytics?workspace_id={id}` for executive Operational Automation posture reporting, automation coverage %, execution success rate %, average duration, category breakdown, and composite Operational Automation Index (0–100)
 
 ## Current limitations
 
