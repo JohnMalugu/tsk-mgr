@@ -28,6 +28,10 @@ type RunbookRepository interface {
 	ListExecutions(filter model.RunbookExecutionFilter) ([]model.OpsRunbookExecution, int, error)
 	UpdateExecution(ex *model.OpsRunbookExecution) error
 	DeleteExecution(id string) error
+
+	CreateSchedule(sc *model.OpsRunbookSchedule) error
+	ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error)
+	DeleteSchedule(id string) error
 }
 
 type sqliteRunbookRepository struct {
@@ -389,6 +393,117 @@ func (r *sqliteRunbookRepository) DeleteExecution(id string) error {
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
 		return fmt.Errorf("runbook execution not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteRunbookRepository) CreateSchedule(sc *model.OpsRunbookSchedule) error {
+	enInt := 0
+	if sc.Enabled {
+		enInt = 1
+	}
+	query := `
+		INSERT INTO ops_runbook_schedules (
+			id, workspace_id, runbook_id, cron_expr, environment, enabled,
+			last_run_at, next_run_at, created_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(
+		query,
+		sc.ID, sc.WorkspaceID, sc.RunbookID, sc.CronExpr, sc.Environment, enInt,
+		sc.LastRunAt, sc.NextRunAt, sc.CreatedBy, sc.CreatedAt, sc.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteRunbookRepository) ListSchedules(filter model.OpsRunbookScheduleFilter) ([]model.OpsRunbookSchedule, int, error) {
+	var conds []string
+	var args []any
+
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.RunbookID != "" {
+		conds = append(conds, "runbook_id = ?")
+		args = append(args, filter.RunbookID)
+	}
+	if filter.Enabled != nil {
+		if *filter.Enabled {
+			conds = append(conds, "enabled = 1")
+		} else {
+			conds = append(conds, "enabled = 0")
+		}
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM ops_runbook_schedules "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, runbook_id, cron_expr, environment, enabled,
+		       last_run_at, next_run_at, created_by, created_at, updated_at
+		FROM ops_runbook_schedules %s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, where)
+
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.OpsRunbookSchedule, 0)
+	for rows.Next() {
+		var sc model.OpsRunbookSchedule
+		var enInt int
+		var lastRun, nextRun sql.NullTime
+		var createdBy sql.NullString
+		if err := rows.Scan(
+			&sc.ID, &sc.WorkspaceID, &sc.RunbookID, &sc.CronExpr, &sc.Environment, &enInt,
+			&lastRun, &nextRun, &createdBy, &sc.CreatedAt, &sc.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		sc.Enabled = enInt != 0
+		sc.CreatedBy = createdBy.String
+		if lastRun.Valid {
+			t := lastRun.Time
+			sc.LastRunAt = &t
+		}
+		if nextRun.Valid {
+			t := nextRun.Time
+			sc.NextRunAt = &t
+		}
+		items = append(items, sc)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteRunbookRepository) DeleteSchedule(id string) error {
+	res, err := r.db.Exec("DELETE FROM ops_runbook_schedules WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("runbook schedule not found: %s", id)
 	}
 	return nil
 }
