@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -320,4 +321,106 @@ func (h *DataPipelineHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.
 		return
 	}
 	writeDPJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/pipelines/* requests
+func (h *DataPipelineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/pipelines")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "jobs":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreatePipeline(w, r)
+		case http.MethodGet:
+			h.HandleListPipelines(w, r)
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "jobs":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetPipeline(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdatePipeline(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeletePipeline(w, r, parts[1])
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case path == "runs":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleTriggerRun(w, r)
+		case http.MethodGet:
+			h.HandleListRuns(w, r)
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "runs":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetRun(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteRun(w, r, parts[1])
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "complete":
+		if r.Method == http.MethodPost {
+			h.HandleCompleteRun(w, r, parts[1])
+			return
+		}
+		writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "quality-checks":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRecordQualityCheck(w, r)
+		case http.MethodGet:
+			h.HandleListQualityChecks(w, r)
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "quality-checks":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteQualityCheck(w, r, parts[1])
+			return
+		}
+		writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "contracts":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateSchemaContract(w, r)
+		case http.MethodGet:
+			h.HandleListSchemaContracts(w, r)
+		default:
+			writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "contracts":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteSchemaContract(w, r, parts[1])
+			return
+		}
+		writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeDPError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeDPError(w, http.StatusNotFound, "pipeline endpoint not found")
+	}
 }
