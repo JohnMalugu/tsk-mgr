@@ -672,6 +672,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/runbooks/schedules` and `DELETE /v2/runbooks/schedules/{id}` to configure recurring cron schedules for automated playbooks
 - `GET|POST /v2/runbooks/approvals`, `DELETE /v2/runbooks/approvals/{id}`, and `POST /v2/runbooks/approvals/{id}/decide` to enforce peer-approval gates (`pending`, `approved`, `rejected`) on high-risk executions
 - `GET /v2/runbooks/analytics?workspace_id={id}` for executive Operational Automation posture reporting, automation coverage %, execution success rate %, average duration, category breakdown, and composite Operational Automation Index (0–100)
+- `GET|POST /v2/pipelines/jobs` and `GET|PUT|PATCH|DELETE /v2/pipelines/jobs/{id}` to register and manage enterprise ETL/ELT and streaming data pipelines (`spark`, `airflow`, `dbt`, `flink`, `bigquery`, `custom`) with SLA commitments and cron schedules
+- `GET|POST /v2/pipelines/runs`, `GET|DELETE /v2/pipelines/runs/{id}`, and `POST /v2/pipelines/runs/{id}/complete` to trigger, track, and complete pipeline runs with rows/bytes processed and duration telemetry
+- `GET|POST /v2/pipelines/quality-checks` and `DELETE /v2/pipelines/quality-checks/{id}` to log and audit data quality assertions (`passed`, `warned`, `failed`) across completeness, timeliness, and accuracy dimensions
+- `GET|POST /v2/pipelines/contracts` and `DELETE /v2/pipelines/contracts/{id}` to enforce versioned dataset schema contracts (`avro`, `protobuf`, `json_schema`) with breaking-change detection
+- `GET /v2/pipelines/analytics?workspace_id={id}` for executive Data Pipeline posture reporting, run success rate %, total rows processed, quality pass rate %, breaking schema contracts, engine breakdown, and composite Data Reliability Score (0–100)
 
 ## Current limitations
 
