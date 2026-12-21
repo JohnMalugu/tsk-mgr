@@ -217,3 +217,60 @@ func (r *CreateSchemaContractRequest) Validate() error {
 	}
 	return nil
 }
+
+// DataPipelineFilter filters data pipeline listing queries
+type DataPipelineFilter struct {
+	WorkspaceID string
+	Engine      string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// DataPipelineRunFilter filters pipeline run queries
+type DataPipelineRunFilter struct {
+	WorkspaceID string
+	PipelineID  string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// QualityCheckFilter filters data quality check queries
+type QualityCheckFilter struct {
+	WorkspaceID string
+	PipelineID  string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// SchemaContractFilter filters schema contract queries
+type SchemaContractFilter struct {
+	WorkspaceID string
+	PipelineID  string
+	Limit       int
+	Offset      int
+}
+
+// DataPipelineAnalytics summarizes workspace ETL pipeline health, quality, and contract integrity
+type DataPipelineAnalytics struct {
+	WorkspaceID          string         `json:"workspace_id"`
+	TotalPipelines       int            `json:"total_pipelines"`
+	ActivePipelines      int            `json:"active_pipelines"`
+	TotalRuns            int            `json:"total_runs"`
+	SucceededRuns        int            `json:"succeeded_runs"`
+	FailedRuns           int            `json:"failed_runs"`
+	RunSuccessRatePct    float64        `json:"run_success_rate_pct"`
+	TotalRowsProcessed   int64          `json:"total_rows_processed"`
+	AvgDurationSeconds   float64        `json:"avg_duration_seconds"`
+	QualityChecksTotal   int            `json:"quality_checks_total"`
+	QualityChecksPassed  int            `json:"quality_checks_passed"`
+	QualityPassRatePct   float64        `json:"quality_pass_rate_pct"`
+	TotalSchemaContracts int            `json:"total_schema_contracts"`
+	BreakingContracts    int            `json:"breaking_contracts"`
+	EngineBreakdown      map[string]int `json:"engine_breakdown"`
+	DataReliabilityScore float64        `json:"data_reliability_score"`
+	EvaluatedAt          time.Time      `json:"evaluated_at"`
+}
