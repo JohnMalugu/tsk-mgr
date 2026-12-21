@@ -26,6 +26,10 @@ type DataPipelineService interface {
 	RecordQualityCheck(req model.RecordQualityCheckRequest) (*model.PipelineQualityCheck, error)
 	ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error)
 	DeleteQualityCheck(id string) error
+
+	CreateSchemaContract(req model.CreateSchemaContractRequest) (*model.SchemaContract, error)
+	ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error)
+	DeleteSchemaContract(id string) error
 }
 
 type dataPipelineService struct {
@@ -232,4 +236,53 @@ func (s *dataPipelineService) ListQualityChecks(filter model.QualityCheckFilter)
 
 func (s *dataPipelineService) DeleteQualityCheck(id string) error {
 	return s.repo.DeleteQualityCheck(id)
+}
+
+func (s *dataPipelineService) CreateSchemaContract(req model.CreateSchemaContractRequest) (*model.SchemaContract, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetPipelineByID(req.PipelineID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = p.WorkspaceID
+	}
+	format := strings.TrimSpace(req.Format)
+	if format == "" {
+		format = "avro"
+	}
+	compat := strings.TrimSpace(req.Compatibility)
+	if compat == "" {
+		compat = "backward"
+	}
+	now := time.Now().UTC()
+
+	sc := &model.SchemaContract{
+		ID:               "dsc_" + uuid.New().String(),
+		WorkspaceID:      ws,
+		PipelineID:       p.ID,
+		DatasetName:      strings.TrimSpace(req.DatasetName),
+		Version:          strings.TrimSpace(req.Version),
+		Format:           format,
+		Compatibility:    compat,
+		BreakingDetected: req.BreakingDetected,
+		Owner:            strings.TrimSpace(req.Owner),
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := s.repo.CreateSchemaContract(sc); err != nil {
+		return nil, err
+	}
+	return sc, nil
+}
+
+func (s *dataPipelineService) ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error) {
+	return s.repo.ListSchemaContracts(filter)
+}
+
+func (s *dataPipelineService) DeleteSchemaContract(id string) error {
+	return s.repo.DeleteSchemaContract(id)
 }
