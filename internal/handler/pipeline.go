@@ -1,0 +1,136 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// DataPipelineHandler exposes HTTP endpoints for Enterprise Data Pipelines, ETL Runs, Quality Checks & Schema Contracts
+type DataPipelineHandler struct {
+	svc service.DataPipelineService
+}
+
+// GlobalDataPipelineHandler is the singleton handler instance
+var GlobalDataPipelineHandler *DataPipelineHandler
+
+// InitDataPipelineHandler initializes the global DataPipelineHandler singleton
+func InitDataPipelineHandler(svc service.DataPipelineService) {
+	GlobalDataPipelineHandler = &DataPipelineHandler{svc: svc}
+}
+
+func getDPWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeDPJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeDPError(w http.ResponseWriter, status int, msg string) {
+	writeDPJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseDPPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreatePipeline handles POST /v2/pipelines/jobs
+func (h *DataPipelineHandler) HandleCreatePipeline(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateDataPipelineRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getDPWorkspaceID(r)
+	}
+	p, err := h.svc.CreatePipeline(req)
+	if err != nil {
+		writeDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusCreated, p)
+}
+
+// HandleListPipelines handles GET /v2/pipelines/jobs
+func (h *DataPipelineHandler) HandleListPipelines(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseDPPagination(r)
+	q := r.URL.Query()
+	filter := model.DataPipelineFilter{
+		WorkspaceID: getDPWorkspaceID(r),
+		Engine:      q.Get("engine"),
+		Status:      q.Get("status"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListPipelines(filter)
+	if err != nil {
+		writeDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]any{
+		"pipelines": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleGetPipeline handles GET /v2/pipelines/jobs/{id}
+func (h *DataPipelineHandler) HandleGetPipeline(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.svc.GetPipeline(id)
+	if err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, p)
+}
+
+// HandleUpdatePipeline handles PUT/PATCH /v2/pipelines/jobs/{id}
+func (h *DataPipelineHandler) HandleUpdatePipeline(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateDataPipelineRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	p, err := h.svc.UpdatePipeline(id, req)
+	if err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, p)
+}
+
+// HandleDeletePipeline handles DELETE /v2/pipelines/jobs/{id}
+func (h *DataPipelineHandler) HandleDeletePipeline(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePipeline(id); err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
