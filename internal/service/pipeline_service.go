@@ -30,6 +30,8 @@ type DataPipelineService interface {
 	CreateSchemaContract(req model.CreateSchemaContractRequest) (*model.SchemaContract, error)
 	ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error)
 	DeleteSchemaContract(id string) error
+
+	GetAnalytics(workspaceID string) (*model.DataPipelineAnalytics, error)
 }
 
 type dataPipelineService struct {
@@ -285,4 +287,11 @@ func (s *dataPipelineService) ListSchemaContracts(filter model.SchemaContractFil
 
 func (s *dataPipelineService) DeleteSchemaContract(id string) error {
 	return s.repo.DeleteSchemaContract(id)
+}
+
+func (s *dataPipelineService) GetAnalytics(workspaceID string) (*model.DataPipelineAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetPipelineAnalytics(workspaceID)
 }
