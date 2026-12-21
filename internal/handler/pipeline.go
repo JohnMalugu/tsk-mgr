@@ -134,3 +134,79 @@ func (h *DataPipelineHandler) HandleDeletePipeline(w http.ResponseWriter, r *htt
 	}
 	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleTriggerRun handles POST /v2/pipelines/runs
+func (h *DataPipelineHandler) HandleTriggerRun(w http.ResponseWriter, r *http.Request) {
+	var req model.TriggerPipelineRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getDPWorkspaceID(r)
+	}
+	run, err := h.svc.TriggerRun(req)
+	if err != nil {
+		writeDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusCreated, run)
+}
+
+// HandleListRuns handles GET /v2/pipelines/runs
+func (h *DataPipelineHandler) HandleListRuns(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseDPPagination(r)
+	q := r.URL.Query()
+	filter := model.DataPipelineRunFilter{
+		WorkspaceID: getDPWorkspaceID(r),
+		PipelineID:  q.Get("pipeline_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListRuns(filter)
+	if err != nil {
+		writeDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]any{
+		"runs":   items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetRun handles GET /v2/pipelines/runs/{id}
+func (h *DataPipelineHandler) HandleGetRun(w http.ResponseWriter, r *http.Request, id string) {
+	run, err := h.svc.GetRun(id)
+	if err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, run)
+}
+
+// HandleCompleteRun handles POST /v2/pipelines/runs/{id}/complete
+func (h *DataPipelineHandler) HandleCompleteRun(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.CompletePipelineRunRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	run, err := h.svc.CompleteRun(id, req)
+	if err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, run)
+}
+
+// HandleDeleteRun handles DELETE /v2/pipelines/runs/{id}
+func (h *DataPipelineHandler) HandleDeleteRun(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteRun(id); err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
