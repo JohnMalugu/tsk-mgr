@@ -5698,6 +5698,47 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	dataPipelineQualityQuery := `
+	CREATE TABLE IF NOT EXISTS data_pipeline_quality_checks (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		pipeline_id TEXT NOT NULL,
+		run_id TEXT,
+		check_name TEXT NOT NULL,
+		dimension TEXT NOT NULL DEFAULT 'completeness',
+		status TEXT NOT NULL DEFAULT 'passed',
+		failed_rows INTEGER NOT NULL DEFAULT 0,
+		details TEXT,
+		evaluated_at DATETIME NOT NULL,
+		FOREIGN KEY (pipeline_id) REFERENCES data_pipelines(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(dataPipelineQualityQuery)
+	if err != nil {
+		return err
+	}
+
+	dataPipelineContractsQuery := `
+	CREATE TABLE IF NOT EXISTS data_pipeline_schema_contracts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		pipeline_id TEXT NOT NULL,
+		dataset_name TEXT NOT NULL,
+		version TEXT NOT NULL,
+		format TEXT NOT NULL DEFAULT 'avro',
+		compatibility TEXT NOT NULL DEFAULT 'backward',
+		breaking_detected BOOLEAN NOT NULL DEFAULT 0,
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (pipeline_id) REFERENCES data_pipelines(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(dataPipelineContractsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
