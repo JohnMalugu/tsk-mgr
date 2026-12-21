@@ -5653,6 +5653,29 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	dataPipelinesQuery := `
+	CREATE TABLE IF NOT EXISTS data_pipelines (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		engine TEXT NOT NULL,
+		source_system TEXT NOT NULL,
+		target_system TEXT NOT NULL,
+		schedule_cron TEXT,
+		owner TEXT,
+		sla_commit_mins INTEGER NOT NULL DEFAULT 60,
+		status TEXT NOT NULL DEFAULT 'active',
+		run_count INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(dataPipelinesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
