@@ -17,6 +17,12 @@ type DataPipelineRepository interface {
 	UpdatePipeline(p *model.DataPipeline) error
 	IncrementPipelineRuns(id string) error
 	DeletePipeline(id string) error
+
+	CreateRun(run *model.DataPipelineRun) error
+	GetRunByID(id string) (*model.DataPipelineRun, error)
+	ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error)
+	UpdateRun(run *model.DataPipelineRun) error
+	DeleteRun(id string) error
 }
 
 type sqliteDataPipelineRepository struct {
@@ -162,6 +168,138 @@ func (r *sqliteDataPipelineRepository) DeletePipeline(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("data pipeline not found: %s", id)
+	}
+	return nil
+}
+
+func scanDataPipelineRun(row interface{ Scan(...any) error }) (*model.DataPipelineRun, error) {
+	var run model.DataPipelineRun
+	var trigBy, errMsg sql.NullString
+	var compAt sql.NullTime
+	err := row.Scan(
+		&run.ID, &run.WorkspaceID, &run.PipelineID, &trigBy, &run.TriggerType,
+		&run.Status, &run.RowsProcessed, &run.BytesProcessed, &run.DurationSeconds,
+		&errMsg, &run.StartedAt, &compAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if trigBy.Valid {
+		run.TriggeredBy = trigBy.String
+	}
+	if errMsg.Valid {
+		run.ErrorMessage = errMsg.String
+	}
+	if compAt.Valid {
+		t := compAt.Time
+		run.CompletedAt = &t
+	}
+	return &run, nil
+}
+
+func (r *sqliteDataPipelineRepository) CreateRun(run *model.DataPipelineRun) error {
+	_, err := r.db.Exec(`
+		INSERT INTO data_pipeline_runs (
+			id, workspace_id, pipeline_id, triggered_by, trigger_type, status,
+			rows_processed, bytes_processed, duration_seconds, error_message, started_at, completed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		run.ID, run.WorkspaceID, run.PipelineID, run.TriggeredBy, run.TriggerType, run.Status,
+		run.RowsProcessed, run.BytesProcessed, run.DurationSeconds, run.ErrorMessage, run.StartedAt, run.CompletedAt,
+	)
+	return err
+}
+
+func (r *sqliteDataPipelineRepository) GetRunByID(id string) (*model.DataPipelineRun, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, pipeline_id, triggered_by, trigger_type, status,
+		       rows_processed, bytes_processed, duration_seconds, error_message, started_at, completed_at
+		FROM data_pipeline_runs WHERE id = ?`, id)
+	run, err := scanDataPipelineRun(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("pipeline run not found: %s", id)
+		}
+		return nil, err
+	}
+	return run, nil
+}
+
+func (r *sqliteDataPipelineRepository) ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PipelineID != "" {
+		conds = append(conds, "pipeline_id = ?")
+		args = append(args, filter.PipelineID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM data_pipeline_runs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, pipeline_id, triggered_by, trigger_type, status,
+		       rows_processed, bytes_processed, duration_seconds, error_message, started_at, completed_at
+		FROM data_pipeline_runs %s
+		ORDER BY started_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.DataPipelineRun, 0)
+	for rows.Next() {
+		run, err := scanDataPipelineRun(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *run)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteDataPipelineRepository) UpdateRun(run *model.DataPipelineRun) error {
+	res, err := r.db.Exec(`
+		UPDATE data_pipeline_runs
+		SET status = ?, rows_processed = ?, bytes_processed = ?, duration_seconds = ?, error_message = ?, completed_at = ?
+		WHERE id = ?`,
+		run.Status, run.RowsProcessed, run.BytesProcessed, run.DurationSeconds, run.ErrorMessage, run.CompletedAt, run.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("pipeline run not found: %s", run.ID)
+	}
+	return nil
+}
+
+func (r *sqliteDataPipelineRepository) DeleteRun(id string) error {
+	res, err := r.db.Exec("DELETE FROM data_pipeline_runs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("pipeline run not found: %s", id)
 	}
 	return nil
 }
