@@ -22,6 +22,10 @@ type DataPipelineService interface {
 	ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error)
 	CompleteRun(id string, req model.CompletePipelineRunRequest) (*model.DataPipelineRun, error)
 	DeleteRun(id string) error
+
+	RecordQualityCheck(req model.RecordQualityCheckRequest) (*model.PipelineQualityCheck, error)
+	ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error)
+	DeleteQualityCheck(id string) error
 }
 
 type dataPipelineService struct {
@@ -181,4 +185,51 @@ func (s *dataPipelineService) CompleteRun(id string, req model.CompletePipelineR
 
 func (s *dataPipelineService) DeleteRun(id string) error {
 	return s.repo.DeleteRun(id)
+}
+
+func (s *dataPipelineService) RecordQualityCheck(req model.RecordQualityCheckRequest) (*model.PipelineQualityCheck, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetPipelineByID(req.PipelineID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = p.WorkspaceID
+	}
+	dim := strings.TrimSpace(req.Dimension)
+	if dim == "" {
+		dim = "completeness"
+	}
+	st := req.Status
+	if st == "" {
+		st = model.QualityCheckPassed
+	}
+
+	qc := &model.PipelineQualityCheck{
+		ID:          "dqc_" + uuid.New().String(),
+		WorkspaceID: ws,
+		PipelineID:  p.ID,
+		RunID:       strings.TrimSpace(req.RunID),
+		CheckName:   strings.TrimSpace(req.CheckName),
+		Dimension:   dim,
+		Status:      st,
+		FailedRows:  req.FailedRows,
+		Details:     strings.TrimSpace(req.Details),
+		EvaluatedAt: time.Now().UTC(),
+	}
+	if err := s.repo.CreateQualityCheck(qc); err != nil {
+		return nil, err
+	}
+	return qc, nil
+}
+
+func (s *dataPipelineService) ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error) {
+	return s.repo.ListQualityChecks(filter)
+}
+
+func (s *dataPipelineService) DeleteQualityCheck(id string) error {
+	return s.repo.DeleteQualityCheck(id)
 }
