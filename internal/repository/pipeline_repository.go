@@ -31,6 +31,8 @@ type DataPipelineRepository interface {
 	CreateSchemaContract(sc *model.SchemaContract) error
 	ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error)
 	DeleteSchemaContract(id string) error
+
+	GetPipelineAnalytics(workspaceID string) (*model.DataPipelineAnalytics, error)
 }
 
 type sqliteDataPipelineRepository struct {
@@ -475,4 +477,72 @@ func (r *sqliteDataPipelineRepository) DeleteSchemaContract(id string) error {
 		return fmt.Errorf("schema contract not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteDataPipelineRepository) GetPipelineAnalytics(workspaceID string) (*model.DataPipelineAnalytics, error) {
+	a := &model.DataPipelineAnalytics{
+		WorkspaceID:     workspaceID,
+		EngineBreakdown: make(map[string]int),
+		EvaluatedAt:     time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipelines WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPipelines)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipelines WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActivePipelines)
+
+	engRows, err := r.db.Query(`SELECT engine, COUNT(*) FROM data_pipelines WHERE workspace_id = ? GROUP BY engine`, workspaceID)
+	if err == nil {
+		defer engRows.Close()
+		for engRows.Next() {
+			var eng string
+			var cnt int
+			if err := engRows.Scan(&eng, &cnt); err == nil {
+				a.EngineBreakdown[eng] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_runs WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalRuns)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_runs WHERE workspace_id = ? AND status = 'succeeded'`, workspaceID).Scan(&a.SucceededRuns)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_runs WHERE workspace_id = ? AND status = 'failed'`, workspaceID).Scan(&a.FailedRuns)
+
+	var sumRows sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(rows_processed) FROM data_pipeline_runs WHERE workspace_id = ?`, workspaceID).Scan(&sumRows)
+	if sumRows.Valid {
+		a.TotalRowsProcessed = sumRows.Int64
+	}
+	var avgDur sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(duration_seconds) FROM data_pipeline_runs WHERE workspace_id = ? AND duration_seconds > 0`, workspaceID).Scan(&avgDur)
+	if avgDur.Valid {
+		a.AvgDurationSeconds = avgDur.Float64
+	}
+	if a.TotalRuns > 0 {
+		a.RunSuccessRatePct = (float64(a.SucceededRuns) / float64(a.TotalRuns)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_quality_checks WHERE workspace_id = ?`, workspaceID).Scan(&a.QualityChecksTotal)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_quality_checks WHERE workspace_id = ? AND status = 'passed'`, workspaceID).Scan(&a.QualityChecksPassed)
+	if a.QualityChecksTotal > 0 {
+		a.QualityPassRatePct = (float64(a.QualityChecksPassed) / float64(a.QualityChecksTotal)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_schema_contracts WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSchemaContracts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM data_pipeline_schema_contracts WHERE workspace_id = ? AND breaking_detected = 1`, workspaceID).Scan(&a.BreakingContracts)
+
+	// Composite Data Reliability Score (0-100)
+	score := 100.0
+	if a.TotalRuns > 0 {
+		score = 0.5*a.RunSuccessRatePct + 0.5*100.0
+	}
+	if a.QualityChecksTotal > 0 {
+		score = 0.5*score + 0.5*a.QualityPassRatePct
+	}
+	score -= float64(a.BreakingContracts) * 10.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.DataReliabilityScore = score
+	return a, nil
 }
