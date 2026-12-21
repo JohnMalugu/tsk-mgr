@@ -600,6 +600,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Data Pipelines, ETL Runs, Quality Checks & Schema Contracts
+	if strings.HasPrefix(r.URL.Path, "/v2/pipelines") {
+		if handler.GlobalDataPipelineHandler == nil {
+			http.Error(w, "Data pipeline handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalDataPipelineHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
