@@ -79,3 +79,54 @@ type UpdateDataPipelineRequest struct {
 	SLACommitMins *int                `json:"sla_commit_mins,omitempty"`
 	Status        *DataPipelineStatus `json:"status,omitempty"`
 }
+
+// DataPipelineRunStatus represents the outcome of a data pipeline run
+type DataPipelineRunStatus string
+
+const (
+	DataPipelineRunRunning   DataPipelineRunStatus = "running"
+	DataPipelineRunSucceeded DataPipelineRunStatus = "succeeded"
+	DataPipelineRunFailed    DataPipelineRunStatus = "failed"
+	DataPipelineRunCancelled DataPipelineRunStatus = "cancelled"
+)
+
+// DataPipelineRun records a single execution of a data pipeline
+type DataPipelineRun struct {
+	ID              string                `json:"id"`
+	WorkspaceID     string                `json:"workspace_id"`
+	PipelineID      string                `json:"pipeline_id"`
+	TriggeredBy     string                `json:"triggered_by"`
+	TriggerType     string                `json:"trigger_type"`
+	Status          DataPipelineRunStatus `json:"status"`
+	RowsProcessed   int64                 `json:"rows_processed"`
+	BytesProcessed  int64                 `json:"bytes_processed"`
+	DurationSeconds int                   `json:"duration_seconds"`
+	ErrorMessage    string                `json:"error_message,omitempty"`
+	StartedAt       time.Time             `json:"started_at"`
+	CompletedAt     *time.Time            `json:"completed_at,omitempty"`
+}
+
+// TriggerPipelineRunRequest starts a new data pipeline run
+type TriggerPipelineRunRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	PipelineID  string `json:"pipeline_id"`
+	TriggeredBy string `json:"triggered_by"`
+	TriggerType string `json:"trigger_type,omitempty"`
+}
+
+// Validate checks TriggerPipelineRunRequest fields
+func (r *TriggerPipelineRunRequest) Validate() error {
+	if strings.TrimSpace(r.PipelineID) == "" {
+		return errors.New("pipeline_id is required")
+	}
+	return nil
+}
+
+// CompletePipelineRunRequest finishes a running data pipeline execution
+type CompletePipelineRunRequest struct {
+	Status          DataPipelineRunStatus `json:"status"`
+	RowsProcessed   int64                 `json:"rows_processed"`
+	BytesProcessed  int64                 `json:"bytes_processed"`
+	DurationSeconds int                   `json:"duration_seconds"`
+	ErrorMessage    string                `json:"error_message,omitempty"`
+}
