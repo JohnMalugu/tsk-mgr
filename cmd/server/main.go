@@ -319,6 +319,10 @@ func main() {
 	runbookSvc := service.NewRunbookService(runbookRepo)
 	handler.InitRunbookHandler(runbookSvc)
 
+	pipelineRepo := repository.NewDataPipelineRepository(sqliteDB)
+	pipelineSvc := service.NewDataPipelineService(pipelineRepo)
+	handler.InitDataPipelineHandler(pipelineSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
