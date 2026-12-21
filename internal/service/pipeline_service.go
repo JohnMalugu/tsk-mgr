@@ -16,6 +16,12 @@ type DataPipelineService interface {
 	ListPipelines(filter model.DataPipelineFilter) ([]model.DataPipeline, int, error)
 	UpdatePipeline(id string, req model.UpdateDataPipelineRequest) (*model.DataPipeline, error)
 	DeletePipeline(id string) error
+
+	TriggerRun(req model.TriggerPipelineRunRequest) (*model.DataPipelineRun, error)
+	GetRun(id string) (*model.DataPipelineRun, error)
+	ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error)
+	CompleteRun(id string, req model.CompletePipelineRunRequest) (*model.DataPipelineRun, error)
+	DeleteRun(id string) error
 }
 
 type dataPipelineService struct {
@@ -104,4 +110,75 @@ func (s *dataPipelineService) UpdatePipeline(id string, req model.UpdateDataPipe
 
 func (s *dataPipelineService) DeletePipeline(id string) error {
 	return s.repo.DeletePipeline(id)
+}
+
+func (s *dataPipelineService) TriggerRun(req model.TriggerPipelineRunRequest) (*model.DataPipelineRun, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.GetPipelineByID(req.PipelineID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = p.WorkspaceID
+	}
+	trigBy := strings.TrimSpace(req.TriggeredBy)
+	if trigBy == "" {
+		trigBy = "scheduler"
+	}
+	trigType := strings.TrimSpace(req.TriggerType)
+	if trigType == "" {
+		trigType = "scheduled"
+	}
+
+	run := &model.DataPipelineRun{
+		ID:          "dpr_" + uuid.New().String(),
+		WorkspaceID: ws,
+		PipelineID:  p.ID,
+		TriggeredBy: trigBy,
+		TriggerType: trigType,
+		Status:      model.DataPipelineRunRunning,
+		StartedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateRun(run); err != nil {
+		return nil, err
+	}
+	_ = s.repo.IncrementPipelineRuns(p.ID)
+	return run, nil
+}
+
+func (s *dataPipelineService) GetRun(id string) (*model.DataPipelineRun, error) {
+	return s.repo.GetRunByID(id)
+}
+
+func (s *dataPipelineService) ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error) {
+	return s.repo.ListRuns(filter)
+}
+
+func (s *dataPipelineService) CompleteRun(id string, req model.CompletePipelineRunRequest) (*model.DataPipelineRun, error) {
+	run, err := s.repo.GetRunByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	st := req.Status
+	if st == "" {
+		st = model.DataPipelineRunSucceeded
+	}
+	run.Status = st
+	run.RowsProcessed = req.RowsProcessed
+	run.BytesProcessed = req.BytesProcessed
+	run.DurationSeconds = req.DurationSeconds
+	run.ErrorMessage = strings.TrimSpace(req.ErrorMessage)
+	run.CompletedAt = &now
+	if err := s.repo.UpdateRun(run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+func (s *dataPipelineService) DeleteRun(id string) error {
+	return s.repo.DeleteRun(id)
 }
