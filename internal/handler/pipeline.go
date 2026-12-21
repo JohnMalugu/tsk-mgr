@@ -210,3 +210,114 @@ func (h *DataPipelineHandler) HandleDeleteRun(w http.ResponseWriter, r *http.Req
 	}
 	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleRecordQualityCheck handles POST /v2/pipelines/quality-checks
+func (h *DataPipelineHandler) HandleRecordQualityCheck(w http.ResponseWriter, r *http.Request) {
+	var req model.RecordQualityCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getDPWorkspaceID(r)
+	}
+	qc, err := h.svc.RecordQualityCheck(req)
+	if err != nil {
+		writeDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusCreated, qc)
+}
+
+// HandleListQualityChecks handles GET /v2/pipelines/quality-checks
+func (h *DataPipelineHandler) HandleListQualityChecks(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseDPPagination(r)
+	q := r.URL.Query()
+	filter := model.QualityCheckFilter{
+		WorkspaceID: getDPWorkspaceID(r),
+		PipelineID:  q.Get("pipeline_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListQualityChecks(filter)
+	if err != nil {
+		writeDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]any{
+		"quality_checks": items,
+		"total":          total,
+		"limit":          limit,
+		"offset":         offset,
+	})
+}
+
+// HandleDeleteQualityCheck handles DELETE /v2/pipelines/quality-checks/{id}
+func (h *DataPipelineHandler) HandleDeleteQualityCheck(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteQualityCheck(id); err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleCreateSchemaContract handles POST /v2/pipelines/contracts
+func (h *DataPipelineHandler) HandleCreateSchemaContract(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSchemaContractRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDPError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getDPWorkspaceID(r)
+	}
+	sc, err := h.svc.CreateSchemaContract(req)
+	if err != nil {
+		writeDPError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusCreated, sc)
+}
+
+// HandleListSchemaContracts handles GET /v2/pipelines/contracts
+func (h *DataPipelineHandler) HandleListSchemaContracts(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseDPPagination(r)
+	q := r.URL.Query()
+	filter := model.SchemaContractFilter{
+		WorkspaceID: getDPWorkspaceID(r),
+		PipelineID:  q.Get("pipeline_id"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListSchemaContracts(filter)
+	if err != nil {
+		writeDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]any{
+		"contracts": items,
+		"total":     total,
+		"limit":     limit,
+		"offset":    offset,
+	})
+}
+
+// HandleDeleteSchemaContract handles DELETE /v2/pipelines/contracts/{id}
+func (h *DataPipelineHandler) HandleDeleteSchemaContract(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSchemaContract(id); err != nil {
+		writeDPError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleGetAnalytics handles GET /v2/pipelines/analytics
+func (h *DataPipelineHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getDPWorkspaceID(r))
+	if err != nil {
+		writeDPError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeDPJSON(w, http.StatusOK, analytics)
+}
