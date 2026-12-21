@@ -5676,6 +5676,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	dataPipelineRunsQuery := `
+	CREATE TABLE IF NOT EXISTS data_pipeline_runs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		pipeline_id TEXT NOT NULL,
+		triggered_by TEXT,
+		trigger_type TEXT NOT NULL DEFAULT 'scheduled',
+		status TEXT NOT NULL DEFAULT 'running',
+		rows_processed INTEGER NOT NULL DEFAULT 0,
+		bytes_processed INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		error_message TEXT,
+		started_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		FOREIGN KEY (pipeline_id) REFERENCES data_pipelines(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(dataPipelineRunsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
