@@ -27,6 +27,10 @@ type DataPipelineRepository interface {
 	CreateQualityCheck(qc *model.PipelineQualityCheck) error
 	ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error)
 	DeleteQualityCheck(id string) error
+
+	CreateSchemaContract(sc *model.SchemaContract) error
+	ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error)
+	DeleteSchemaContract(id string) error
 }
 
 type sqliteDataPipelineRepository struct {
@@ -390,6 +394,85 @@ func (r *sqliteDataPipelineRepository) DeleteQualityCheck(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("quality check not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteDataPipelineRepository) CreateSchemaContract(sc *model.SchemaContract) error {
+	_, err := r.db.Exec(`
+		INSERT INTO data_pipeline_schema_contracts (
+			id, workspace_id, pipeline_id, dataset_name, version, format,
+			compatibility, breaking_detected, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sc.ID, sc.WorkspaceID, sc.PipelineID, sc.DatasetName, sc.Version, sc.Format,
+		sc.Compatibility, sc.BreakingDetected, sc.Owner, sc.CreatedAt, sc.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteDataPipelineRepository) ListSchemaContracts(filter model.SchemaContractFilter) ([]model.SchemaContract, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PipelineID != "" {
+		conds = append(conds, "pipeline_id = ?")
+		args = append(args, filter.PipelineID)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM data_pipeline_schema_contracts "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, pipeline_id, dataset_name, version, format,
+		       compatibility, breaking_detected, owner, created_at, updated_at
+		FROM data_pipeline_schema_contracts %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SchemaContract, 0)
+	for rows.Next() {
+		var sc model.SchemaContract
+		var owner sql.NullString
+		if err := rows.Scan(
+			&sc.ID, &sc.WorkspaceID, &sc.PipelineID, &sc.DatasetName, &sc.Version,
+			&sc.Format, &sc.Compatibility, &sc.BreakingDetected, &owner, &sc.CreatedAt, &sc.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		if owner.Valid {
+			sc.Owner = owner.String
+		}
+		items = append(items, sc)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteDataPipelineRepository) DeleteSchemaContract(id string) error {
+	res, err := r.db.Exec("DELETE FROM data_pipeline_schema_contracts WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("schema contract not found: %s", id)
 	}
 	return nil
 }
