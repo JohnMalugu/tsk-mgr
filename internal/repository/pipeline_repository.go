@@ -23,6 +23,10 @@ type DataPipelineRepository interface {
 	ListRuns(filter model.DataPipelineRunFilter) ([]model.DataPipelineRun, int, error)
 	UpdateRun(run *model.DataPipelineRun) error
 	DeleteRun(id string) error
+
+	CreateQualityCheck(qc *model.PipelineQualityCheck) error
+	ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error)
+	DeleteQualityCheck(id string) error
 }
 
 type sqliteDataPipelineRepository struct {
@@ -300,6 +304,92 @@ func (r *sqliteDataPipelineRepository) DeleteRun(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("pipeline run not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteDataPipelineRepository) CreateQualityCheck(qc *model.PipelineQualityCheck) error {
+	_, err := r.db.Exec(`
+		INSERT INTO data_pipeline_quality_checks (
+			id, workspace_id, pipeline_id, run_id, check_name, dimension,
+			status, failed_rows, details, evaluated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		qc.ID, qc.WorkspaceID, qc.PipelineID, qc.RunID, qc.CheckName, qc.Dimension,
+		qc.Status, qc.FailedRows, qc.Details, qc.EvaluatedAt,
+	)
+	return err
+}
+
+func (r *sqliteDataPipelineRepository) ListQualityChecks(filter model.QualityCheckFilter) ([]model.PipelineQualityCheck, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.PipelineID != "" {
+		conds = append(conds, "pipeline_id = ?")
+		args = append(args, filter.PipelineID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM data_pipeline_quality_checks "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, pipeline_id, run_id, check_name, dimension,
+		       status, failed_rows, details, evaluated_at
+		FROM data_pipeline_quality_checks %s
+		ORDER BY evaluated_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.PipelineQualityCheck, 0)
+	for rows.Next() {
+		var qc model.PipelineQualityCheck
+		var runID, details sql.NullString
+		if err := rows.Scan(
+			&qc.ID, &qc.WorkspaceID, &qc.PipelineID, &runID, &qc.CheckName,
+			&qc.Dimension, &qc.Status, &qc.FailedRows, &details, &qc.EvaluatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		if runID.Valid {
+			qc.RunID = runID.String
+		}
+		if details.Valid {
+			qc.Details = details.String
+		}
+		items = append(items, qc)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteDataPipelineRepository) DeleteQualityCheck(id string) error {
+	res, err := r.db.Exec("DELETE FROM data_pipeline_quality_checks WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("quality check not found: %s", id)
 	}
 	return nil
 }
