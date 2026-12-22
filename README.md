@@ -677,6 +677,10 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/pipelines/quality-checks` and `DELETE /v2/pipelines/quality-checks/{id}` to log and audit data quality assertions (`passed`, `warned`, `failed`) across completeness, timeliness, and accuracy dimensions
 - `GET|POST /v2/pipelines/contracts` and `DELETE /v2/pipelines/contracts/{id}` to enforce versioned dataset schema contracts (`avro`, `protobuf`, `json_schema`) with breaking-change detection
 - `GET /v2/pipelines/analytics?workspace_id={id}` for executive Data Pipeline posture reporting, run success rate %, total rows processed, quality pass rate %, breaking schema contracts, engine breakdown, and composite Data Reliability Score (0–100)
+- `GET|POST /v2/mlops/models`, `GET|DELETE /v2/mlops/models/{id}`, `GET|POST /v2/mlops/models/{id}/versions`, `POST /v2/mlops/versions/{id}/promote`, and `DELETE /v2/mlops/versions/{id}` to register AI/ML models (`pytorch`, `tensorflow`, `jax`, `xgboost`, `onnx`, `transformers`), track versioned artifacts, and promote stages (`development`, `staging`, `production`, `archived`)
+- `GET|POST /v2/mlops/endpoints` and `GET|PUT|PATCH|DELETE /v2/mlops/endpoints/{id}` to deploy, scale, and monitor live GPU/CPU inference endpoints with P95 latency telemetry
+- `GET|POST /v2/mlops/benchmarks` and `DELETE /v2/mlops/benchmarks/{id}` to record automated evaluation benchmark suites with threshold pass/fail gates
+- `GET /v2/mlops/analytics?workspace_id={id}` for executive MLOps posture reporting, production model versions, healthy endpoints, average P95 latency, benchmark pass rate %, framework breakdown, and composite MLOps Readiness Score (0–100)
 
 ## Current limitations
 
