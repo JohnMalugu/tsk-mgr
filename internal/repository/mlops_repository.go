@@ -27,6 +27,10 @@ type MLOpsRepository interface {
 	ListEndpoints(filter model.InferenceEndpointFilter) ([]model.InferenceEndpoint, int, error)
 	UpdateEndpoint(ep *model.InferenceEndpoint) error
 	DeleteEndpoint(id string) error
+
+	CreateBenchmark(b *model.EvalBenchmark) error
+	ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error)
+	DeleteBenchmark(id string) error
 }
 
 type sqliteMLOpsRepository struct {
@@ -346,6 +350,89 @@ func (r *sqliteMLOpsRepository) DeleteEndpoint(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("inference endpoint not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMLOpsRepository) CreateBenchmark(b *model.EvalBenchmark) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mlops_eval_benchmarks (
+			id, workspace_id, model_id, version, suite_name, metric_name,
+			score, threshold, passed, evaluated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.WorkspaceID, b.ModelID, b.Version, b.SuiteName, b.MetricName,
+		b.Score, b.Threshold, b.Passed, b.EvaluatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMLOpsRepository) ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ModelID != "" {
+		conds = append(conds, "model_id = ?")
+		args = append(args, filter.ModelID)
+	}
+	if filter.SuiteName != "" {
+		conds = append(conds, "suite_name = ?")
+		args = append(args, filter.SuiteName)
+	}
+	if filter.Passed != nil {
+		conds = append(conds, "passed = ?")
+		args = append(args, *filter.Passed)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM mlops_eval_benchmarks "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, model_id, version, suite_name, metric_name,
+		       score, threshold, passed, evaluated_at
+		FROM mlops_eval_benchmarks %s
+		ORDER BY evaluated_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EvalBenchmark, 0)
+	for rows.Next() {
+		var b model.EvalBenchmark
+		if err := rows.Scan(
+			&b.ID, &b.WorkspaceID, &b.ModelID, &b.Version, &b.SuiteName,
+			&b.MetricName, &b.Score, &b.Threshold, &b.Passed, &b.EvaluatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, b)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteMLOpsRepository) DeleteBenchmark(id string) error {
+	res, err := r.db.Exec("DELETE FROM mlops_eval_benchmarks WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("eval benchmark not found: %s", id)
 	}
 	return nil
 }
