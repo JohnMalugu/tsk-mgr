@@ -610,6 +610,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise AI Model Registry, Inference Endpoints & Eval Benchmarks
+	if strings.HasPrefix(r.URL.Path, "/v2/mlops") {
+		if handler.GlobalMLOpsHandler == nil {
+			http.Error(w, "MLOps handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalMLOpsHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
