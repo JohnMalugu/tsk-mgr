@@ -27,6 +27,10 @@ type MLOpsService interface {
 	ListEndpoints(filter model.InferenceEndpointFilter) ([]model.InferenceEndpoint, int, error)
 	UpdateEndpoint(id string, req model.UpdateEndpointRequest) (*model.InferenceEndpoint, error)
 	DeleteEndpoint(id string) error
+
+	RecordBenchmark(req model.RecordBenchmarkRequest) (*model.EvalBenchmark, error)
+	ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error)
+	DeleteBenchmark(id string) error
 }
 
 type mlopsService struct {
@@ -216,4 +220,50 @@ func (s *mlopsService) UpdateEndpoint(id string, req model.UpdateEndpointRequest
 
 func (s *mlopsService) DeleteEndpoint(id string) error {
 	return s.repo.DeleteEndpoint(id)
+}
+
+func (s *mlopsService) RecordBenchmark(req model.RecordBenchmarkRequest) (*model.EvalBenchmark, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	m, err := s.repo.GetModelByID(req.ModelID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = m.WorkspaceID
+	}
+	ver := strings.TrimSpace(req.Version)
+	if ver == "" {
+		ver = m.LatestVersion
+		if ver == "" {
+			ver = "v1.0.0"
+		}
+	}
+
+	b := &model.EvalBenchmark{
+		ID:          "mlb_" + uuid.New().String(),
+		WorkspaceID: ws,
+		ModelID:     m.ID,
+		Version:     ver,
+		SuiteName:   strings.TrimSpace(req.SuiteName),
+		MetricName:  strings.TrimSpace(req.MetricName),
+		Score:       req.Score,
+		Threshold:   req.Threshold,
+		Passed:      req.Score >= req.Threshold,
+		EvaluatedAt: time.Now().UTC(),
+	}
+	if err := s.repo.CreateBenchmark(b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *mlopsService) ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error) {
+	return s.repo.ListBenchmarks(filter)
+}
+
+func (s *mlopsService) DeleteBenchmark(id string) error {
+	return s.repo.DeleteBenchmark(id)
 }
