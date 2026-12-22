@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -320,4 +321,106 @@ func (h *MLOpsHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeMLJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/mlops/* requests
+func (h *MLOpsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/mlops")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "models":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateModel(w, r)
+		case http.MethodGet:
+			h.HandleListModels(w, r)
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "models":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetModel(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteModel(w, r, parts[1])
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "models" && parts[2] == "versions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRegisterVersion(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListVersions(w, r, parts[1])
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "versions" && parts[2] == "promote":
+		if r.Method == http.MethodPost {
+			h.HandlePromoteVersion(w, r, parts[1])
+			return
+		}
+		writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 2 && parts[0] == "versions":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteVersion(w, r, parts[1])
+			return
+		}
+		writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "endpoints":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleDeployEndpoint(w, r)
+		case http.MethodGet:
+			h.HandleListEndpoints(w, r)
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "endpoints":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetEndpoint(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateEndpoint(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteEndpoint(w, r, parts[1])
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case path == "benchmarks":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRecordBenchmark(w, r)
+		case http.MethodGet:
+			h.HandleListBenchmarks(w, r)
+		default:
+			writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "benchmarks":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteBenchmark(w, r, parts[1])
+			return
+		}
+		writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeMLError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeMLError(w, http.StatusNotFound, "mlops endpoint not found")
+	}
 }
