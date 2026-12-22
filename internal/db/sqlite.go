@@ -6371,6 +6371,12 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_dp_qc_ws_status ON data_pipeline_quality_checks(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_dp_sc_pipe ON data_pipeline_schema_contracts(pipeline_id);
 	CREATE INDEX IF NOT EXISTS idx_dp_sc_ws ON data_pipeline_schema_contracts(workspace_id);
+	CREATE INDEX IF NOT EXISTS idx_mlops_models_ws_fw ON mlops_models(workspace_id, framework);
+	CREATE INDEX IF NOT EXISTS idx_mlops_ver_model ON mlops_model_versions(model_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_mlops_ep_ws_status ON mlops_inference_endpoints(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_mlops_ep_model ON mlops_inference_endpoints(model_id);
+	CREATE INDEX IF NOT EXISTS idx_mlops_bench_model ON mlops_eval_benchmarks(model_id, evaluated_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_mlops_bench_ws_passed ON mlops_eval_benchmarks(workspace_id, passed);
 	`
 
 	_, err = db.Exec(indexQuery)
