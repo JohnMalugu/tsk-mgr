@@ -5739,6 +5739,46 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	mlopsModelsQuery := `
+	CREATE TABLE IF NOT EXISTS mlops_models (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		framework TEXT NOT NULL,
+		task_type TEXT NOT NULL,
+		owner TEXT,
+		description TEXT,
+		latest_version TEXT,
+		version_count INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(mlopsModelsQuery)
+	if err != nil {
+		return err
+	}
+
+	mlopsVersionsQuery := `
+	CREATE TABLE IF NOT EXISTS mlops_model_versions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		model_id TEXT NOT NULL,
+		version TEXT NOT NULL,
+		stage TEXT NOT NULL DEFAULT 'development',
+		artifact_uri TEXT NOT NULL,
+		param_count_m REAL NOT NULL DEFAULT 0,
+		created_by TEXT,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (model_id) REFERENCES mlops_models(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(mlopsVersionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
