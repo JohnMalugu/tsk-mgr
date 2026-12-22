@@ -16,6 +16,11 @@ type MLOpsRepository interface {
 	ListModels(filter model.MLModelFilter) ([]model.MLModel, int, error)
 	UpdateModelLatestVersion(id, version string) error
 	DeleteModel(id string) error
+
+	CreateVersion(v *model.MLModelVersion) error
+	ListVersionsByModel(modelID string) ([]model.MLModelVersion, error)
+	PromoteVersion(id string, stage model.MLModelStage) error
+	DeleteVersion(id string) error
 }
 
 type sqliteMLOpsRepository struct {
@@ -151,6 +156,65 @@ func (r *sqliteMLOpsRepository) DeleteModel(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("ML model not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMLOpsRepository) CreateVersion(v *model.MLModelVersion) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mlops_model_versions (
+			id, workspace_id, model_id, version, stage, artifact_uri, param_count_m, created_by, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, v.WorkspaceID, v.ModelID, v.Version, v.Stage, v.ArtifactURI, v.ParamCountM, v.CreatedBy, v.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMLOpsRepository) ListVersionsByModel(modelID string) ([]model.MLModelVersion, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, model_id, version, stage, artifact_uri, param_count_m, created_by, created_at
+		FROM mlops_model_versions WHERE model_id = ? ORDER BY created_at DESC`, modelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MLModelVersion, 0)
+	for rows.Next() {
+		var v model.MLModelVersion
+		var createdBy sql.NullString
+		if err := rows.Scan(
+			&v.ID, &v.WorkspaceID, &v.ModelID, &v.Version, &v.Stage,
+			&v.ArtifactURI, &v.ParamCountM, &createdBy, &v.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if createdBy.Valid {
+			v.CreatedBy = createdBy.String
+		}
+		items = append(items, v)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteMLOpsRepository) PromoteVersion(id string, stage model.MLModelStage) error {
+	res, err := r.db.Exec(`UPDATE mlops_model_versions SET stage = ? WHERE id = ?`, stage, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("model version not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMLOpsRepository) DeleteVersion(id string) error {
+	res, err := r.db.Exec("DELETE FROM mlops_model_versions WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("model version not found: %s", id)
 	}
 	return nil
 }
