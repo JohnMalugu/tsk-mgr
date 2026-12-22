@@ -323,6 +323,10 @@ func main() {
 	pipelineSvc := service.NewDataPipelineService(pipelineRepo)
 	handler.InitDataPipelineHandler(pipelineSvc)
 
+	mlopsRepo := repository.NewMLOpsRepository(sqliteDB)
+	mlopsSvc := service.NewMLOpsService(mlopsRepo)
+	handler.InitMLOpsHandler(mlopsSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
