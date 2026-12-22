@@ -197,3 +197,50 @@ func (r *RecordBenchmarkRequest) Validate() error {
 	}
 	return nil
 }
+
+// MLModelFilter filters ML model registry queries
+type MLModelFilter struct {
+	WorkspaceID string
+	Framework   string
+	TaskType    string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// InferenceEndpointFilter filters live inference endpoint queries
+type InferenceEndpointFilter struct {
+	WorkspaceID string
+	ModelID     string
+	Environment string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// EvalBenchmarkFilter filters evaluation benchmark queries
+type EvalBenchmarkFilter struct {
+	WorkspaceID string
+	ModelID     string
+	SuiteName   string
+	Passed      *bool
+	Limit       int
+	Offset      int
+}
+
+// MLOpsAnalytics summarizes workspace AI/ML model registry, serving health, and eval quality
+type MLOpsAnalytics struct {
+	WorkspaceID           string         `json:"workspace_id"`
+	TotalModels           int            `json:"total_models"`
+	TotalVersions         int            `json:"total_versions"`
+	ProductionVersions    int            `json:"production_versions"`
+	TotalEndpoints        int            `json:"total_endpoints"`
+	HealthyEndpoints      int            `json:"healthy_endpoints"`
+	AvgEndpointP95Ms      float64        `json:"avg_endpoint_p95_ms"`
+	TotalBenchmarks       int            `json:"total_benchmarks"`
+	PassedBenchmarks      int            `json:"passed_benchmarks"`
+	BenchmarkPassRatePct  float64        `json:"benchmark_pass_rate_pct"`
+	FrameworkBreakdown    map[string]int `json:"framework_breakdown"`
+	MLOpsReadinessScore   float64        `json:"mlops_readiness_score"`
+	EvaluatedAt           time.Time      `json:"evaluated_at"`
+}
