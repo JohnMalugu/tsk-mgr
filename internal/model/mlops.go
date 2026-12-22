@@ -102,3 +102,98 @@ func (r *CreateMLModelVersionRequest) Validate() error {
 	}
 	return nil
 }
+
+// EndpointStatus represents the live serving state of an inference endpoint
+type EndpointStatus string
+
+const (
+	EndpointStatusDeploying EndpointStatus = "deploying"
+	EndpointStatusHealthy   EndpointStatus = "healthy"
+	EndpointStatusDegraded  EndpointStatus = "degraded"
+	EndpointStatusStopped   EndpointStatus = "stopped"
+)
+
+// InferenceEndpoint represents a live GPU/CPU serving endpoint for a model version
+type InferenceEndpoint struct {
+	ID            string         `json:"id"`
+	WorkspaceID   string         `json:"workspace_id"`
+	ModelID       string         `json:"model_id"`
+	Version       string         `json:"version"`
+	Name          string         `json:"name"`
+	Environment   string         `json:"environment"`
+	Accelerator   string         `json:"accelerator"`
+	Replicas      int            `json:"replicas"`
+	P95LatencyMs  float64        `json:"p95_latency_ms"`
+	Status        EndpointStatus `json:"status"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+// DeployEndpointRequest provisions a new inference endpoint
+type DeployEndpointRequest struct {
+	WorkspaceID  string  `json:"workspace_id"`
+	ModelID      string  `json:"model_id"`
+	Version      string  `json:"version"`
+	Name         string  `json:"name"`
+	Environment  string  `json:"environment,omitempty"`
+	Accelerator  string  `json:"accelerator,omitempty"`
+	Replicas     int     `json:"replicas"`
+	P95LatencyMs float64 `json:"p95_latency_ms"`
+}
+
+// Validate checks DeployEndpointRequest fields
+func (r *DeployEndpointRequest) Validate() error {
+	if strings.TrimSpace(r.ModelID) == "" {
+		return errors.New("model_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("endpoint name is required")
+	}
+	return nil
+}
+
+// UpdateEndpointRequest scales or updates status of an inference endpoint
+type UpdateEndpointRequest struct {
+	Replicas     *int            `json:"replicas,omitempty"`
+	P95LatencyMs *float64        `json:"p95_latency_ms,omitempty"`
+	Status       *EndpointStatus `json:"status,omitempty"`
+}
+
+// EvalBenchmark records an automated evaluation benchmark score for a model version
+type EvalBenchmark struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	ModelID     string    `json:"model_id"`
+	Version     string    `json:"version"`
+	SuiteName   string    `json:"suite_name"`
+	MetricName  string    `json:"metric_name"`
+	Score       float64   `json:"score"`
+	Threshold   float64   `json:"threshold"`
+	Passed      bool      `json:"passed"`
+	EvaluatedAt time.Time `json:"evaluated_at"`
+}
+
+// RecordBenchmarkRequest logs an evaluation benchmark result
+type RecordBenchmarkRequest struct {
+	WorkspaceID string  `json:"workspace_id"`
+	ModelID     string  `json:"model_id"`
+	Version     string  `json:"version"`
+	SuiteName   string  `json:"suite_name"`
+	MetricName  string  `json:"metric_name"`
+	Score       float64 `json:"score"`
+	Threshold   float64 `json:"threshold"`
+}
+
+// Validate checks RecordBenchmarkRequest fields
+func (r *RecordBenchmarkRequest) Validate() error {
+	if strings.TrimSpace(r.ModelID) == "" {
+		return errors.New("model_id is required")
+	}
+	if strings.TrimSpace(r.SuiteName) == "" {
+		return errors.New("suite_name is required")
+	}
+	if strings.TrimSpace(r.MetricName) == "" {
+		return errors.New("metric_name is required")
+	}
+	return nil
+}
