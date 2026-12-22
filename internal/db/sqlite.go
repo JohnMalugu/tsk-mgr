@@ -5779,6 +5779,48 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	mlopsEndpointsQuery := `
+	CREATE TABLE IF NOT EXISTS mlops_inference_endpoints (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		model_id TEXT NOT NULL,
+		version TEXT NOT NULL,
+		name TEXT NOT NULL,
+		environment TEXT NOT NULL DEFAULT 'prod',
+		accelerator TEXT NOT NULL DEFAULT 'gpu-t4',
+		replicas INTEGER NOT NULL DEFAULT 1,
+		p95_latency_ms REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'healthy',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (model_id) REFERENCES mlops_models(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(mlopsEndpointsQuery)
+	if err != nil {
+		return err
+	}
+
+	mlopsBenchmarksQuery := `
+	CREATE TABLE IF NOT EXISTS mlops_eval_benchmarks (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		model_id TEXT NOT NULL,
+		version TEXT NOT NULL,
+		suite_name TEXT NOT NULL,
+		metric_name TEXT NOT NULL,
+		score REAL NOT NULL DEFAULT 0,
+		threshold REAL NOT NULL DEFAULT 0,
+		passed BOOLEAN NOT NULL DEFAULT 0,
+		evaluated_at DATETIME NOT NULL,
+		FOREIGN KEY (model_id) REFERENCES mlops_models(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(mlopsBenchmarksQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
