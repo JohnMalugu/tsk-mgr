@@ -31,6 +31,8 @@ type MLOpsService interface {
 	RecordBenchmark(req model.RecordBenchmarkRequest) (*model.EvalBenchmark, error)
 	ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error)
 	DeleteBenchmark(id string) error
+
+	GetAnalytics(workspaceID string) (*model.MLOpsAnalytics, error)
 }
 
 type mlopsService struct {
@@ -266,4 +268,11 @@ func (s *mlopsService) ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model
 
 func (s *mlopsService) DeleteBenchmark(id string) error {
 	return s.repo.DeleteBenchmark(id)
+}
+
+func (s *mlopsService) GetAnalytics(workspaceID string) (*model.MLOpsAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetMLOpsAnalytics(workspaceID)
 }
