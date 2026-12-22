@@ -31,6 +31,8 @@ type MLOpsRepository interface {
 	CreateBenchmark(b *model.EvalBenchmark) error
 	ListBenchmarks(filter model.EvalBenchmarkFilter) ([]model.EvalBenchmark, int, error)
 	DeleteBenchmark(id string) error
+
+	GetMLOpsAnalytics(workspaceID string) (*model.MLOpsAnalytics, error)
 }
 
 type sqliteMLOpsRepository struct {
@@ -435,4 +437,61 @@ func (r *sqliteMLOpsRepository) DeleteBenchmark(id string) error {
 		return fmt.Errorf("eval benchmark not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteMLOpsRepository) GetMLOpsAnalytics(workspaceID string) (*model.MLOpsAnalytics, error) {
+	a := &model.MLOpsAnalytics{
+		WorkspaceID:        workspaceID,
+		FrameworkBreakdown: make(map[string]int),
+		EvaluatedAt:        time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_models WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalModels)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_model_versions WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalVersions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_model_versions WHERE workspace_id = ? AND stage = 'production'`, workspaceID).Scan(&a.ProductionVersions)
+
+	fwRows, err := r.db.Query(`SELECT framework, COUNT(*) FROM mlops_models WHERE workspace_id = ? GROUP BY framework`, workspaceID)
+	if err == nil {
+		defer fwRows.Close()
+		for fwRows.Next() {
+			var fw string
+			var cnt int
+			if err := fwRows.Scan(&fw, &cnt); err == nil {
+				a.FrameworkBreakdown[fw] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_inference_endpoints WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalEndpoints)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_inference_endpoints WHERE workspace_id = ? AND status = 'healthy'`, workspaceID).Scan(&a.HealthyEndpoints)
+	var avgP95 sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(p95_latency_ms) FROM mlops_inference_endpoints WHERE workspace_id = ? AND p95_latency_ms > 0`, workspaceID).Scan(&avgP95)
+	if avgP95.Valid {
+		a.AvgEndpointP95Ms = avgP95.Float64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_eval_benchmarks WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalBenchmarks)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mlops_eval_benchmarks WHERE workspace_id = ? AND passed = 1`, workspaceID).Scan(&a.PassedBenchmarks)
+	if a.TotalBenchmarks > 0 {
+		a.BenchmarkPassRatePct = (float64(a.PassedBenchmarks) / float64(a.TotalBenchmarks)) * 100.0
+	}
+
+	// Composite MLOps Readiness Score (0-100)
+	endpointHealth := 100.0
+	if a.TotalEndpoints > 0 {
+		endpointHealth = (float64(a.HealthyEndpoints) / float64(a.TotalEndpoints)) * 100.0
+	}
+	evalScore := 100.0
+	if a.TotalBenchmarks > 0 {
+		evalScore = a.BenchmarkPassRatePct
+	}
+	score := 0.5*endpointHealth + 0.5*evalScore
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.MLOpsReadinessScore = score
+	return a, nil
 }
