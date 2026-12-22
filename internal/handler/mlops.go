@@ -1,0 +1,180 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// MLOpsHandler exposes HTTP endpoints for Enterprise AI Model Registry, Inference Endpoints & Eval Benchmarks
+type MLOpsHandler struct {
+	svc service.MLOpsService
+}
+
+// GlobalMLOpsHandler is the singleton handler instance
+var GlobalMLOpsHandler *MLOpsHandler
+
+// InitMLOpsHandler initializes the global MLOpsHandler singleton
+func InitMLOpsHandler(svc service.MLOpsService) {
+	GlobalMLOpsHandler = &MLOpsHandler{svc: svc}
+}
+
+func getMLWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeMLJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeMLError(w http.ResponseWriter, status int, msg string) {
+	writeMLJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseMLPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateModel handles POST /v2/mlops/models
+func (h *MLOpsHandler) HandleCreateModel(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateMLModelRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMLError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMLWorkspaceID(r)
+	}
+	m, err := h.svc.CreateModel(req)
+	if err != nil {
+		writeMLError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusCreated, m)
+}
+
+// HandleListModels handles GET /v2/mlops/models
+func (h *MLOpsHandler) HandleListModels(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseMLPagination(r)
+	q := r.URL.Query()
+	filter := model.MLModelFilter{
+		WorkspaceID: getMLWorkspaceID(r),
+		Framework:   q.Get("framework"),
+		TaskType:    q.Get("task_type"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListModels(filter)
+	if err != nil {
+		writeMLError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, map[string]any{
+		"models": items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetModel handles GET /v2/mlops/models/{id}
+func (h *MLOpsHandler) HandleGetModel(w http.ResponseWriter, r *http.Request, id string) {
+	m, err := h.svc.GetModel(id)
+	if err != nil {
+		writeMLError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, m)
+}
+
+// HandleDeleteModel handles DELETE /v2/mlops/models/{id}
+func (h *MLOpsHandler) HandleDeleteModel(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteModel(id); err != nil {
+		writeMLError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleRegisterVersion handles POST /v2/mlops/models/{id}/versions
+func (h *MLOpsHandler) HandleRegisterVersion(w http.ResponseWriter, r *http.Request, modelID string) {
+	var req model.CreateMLModelVersionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMLError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.ModelID == "" {
+		req.ModelID = modelID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMLWorkspaceID(r)
+	}
+	v, err := h.svc.RegisterVersion(req)
+	if err != nil {
+		writeMLError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusCreated, v)
+}
+
+// HandleListVersions handles GET /v2/mlops/models/{id}/versions
+func (h *MLOpsHandler) HandleListVersions(w http.ResponseWriter, r *http.Request, modelID string) {
+	items, err := h.svc.ListVersions(modelID)
+	if err != nil {
+		writeMLError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, map[string]any{
+		"model_id": modelID,
+		"versions": items,
+	})
+}
+
+// HandlePromoteVersion handles POST /v2/mlops/versions/{id}/promote
+func (h *MLOpsHandler) HandlePromoteVersion(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Stage model.MLModelStage `json:"stage"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeMLError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if err := h.svc.PromoteVersion(id, body.Stage); err != nil {
+		writeMLError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, map[string]any{"status": "promoted", "id": id, "stage": body.Stage})
+}
+
+// HandleDeleteVersion handles DELETE /v2/mlops/versions/{id}
+func (h *MLOpsHandler) HandleDeleteVersion(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteVersion(id); err != nil {
+		writeMLError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMLJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
