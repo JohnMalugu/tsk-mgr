@@ -20,6 +20,12 @@ type MeshRepository interface {
 	CreateTrafficRule(rule *model.MeshTrafficRule) error
 	ListTrafficRulesByNode(nodeID string) ([]model.MeshTrafficRule, error)
 	DeleteTrafficRule(id string) error
+
+	CreateCert(c *model.MeshMTLSCert) error
+	GetCertByID(id string) (*model.MeshMTLSCert, error)
+	ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error)
+	MarkCertRotated(id string, at time.Time) error
+	DeleteCert(id string) error
 }
 
 type sqliteMeshRepository struct {
@@ -208,6 +214,127 @@ func (r *sqliteMeshRepository) DeleteTrafficRule(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("traffic rule not found: %s", id)
+	}
+	return nil
+}
+
+func scanMeshCert(row interface{ Scan(...any) error }) (*model.MeshMTLSCert, error) {
+	var c model.MeshMTLSCert
+	var rotAt sql.NullTime
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.NodeID, &c.SPIFFEID, &c.SerialNumber,
+		&c.Issuer, &c.Status, &c.IssuedAt, &c.ExpiresAt, &rotAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if rotAt.Valid {
+		t := rotAt.Time
+		c.RotatedAt = &t
+	}
+	return &c, nil
+}
+
+func (r *sqliteMeshRepository) CreateCert(c *model.MeshMTLSCert) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mesh_mtls_certs (
+			id, workspace_id, node_id, spiffe_id, serial_number, issuer,
+			status, issued_at, expires_at, rotated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.WorkspaceID, c.NodeID, c.SPIFFEID, c.SerialNumber, c.Issuer,
+		c.Status, c.IssuedAt, c.ExpiresAt, c.RotatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMeshRepository) GetCertByID(id string) (*model.MeshMTLSCert, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, node_id, spiffe_id, serial_number, issuer,
+		       status, issued_at, expires_at, rotated_at
+		FROM mesh_mtls_certs WHERE id = ?`, id)
+	c, err := scanMeshCert(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("mTLS certificate not found: %s", id)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+func (r *sqliteMeshRepository) ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.NodeID != "" {
+		conds = append(conds, "node_id = ?")
+		args = append(args, filter.NodeID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM mesh_mtls_certs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, node_id, spiffe_id, serial_number, issuer,
+		       status, issued_at, expires_at, rotated_at
+		FROM mesh_mtls_certs %s
+		ORDER BY issued_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MeshMTLSCert, 0)
+	for rows.Next() {
+		c, err := scanMeshCert(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *c)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteMeshRepository) MarkCertRotated(id string, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE mesh_mtls_certs SET status = ?, rotated_at = ? WHERE id = ?`,
+		model.MeshCertRotated, at, id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("mTLS certificate not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMeshRepository) DeleteCert(id string) error {
+	res, err := r.db.Exec("DELETE FROM mesh_mtls_certs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("mTLS certificate not found: %s", id)
 	}
 	return nil
 }
