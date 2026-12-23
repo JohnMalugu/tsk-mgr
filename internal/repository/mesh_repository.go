@@ -16,6 +16,10 @@ type MeshRepository interface {
 	ListNodes(filter model.MeshNodeFilter) ([]model.MeshNode, int, error)
 	UpdateNode(n *model.MeshNode) error
 	DeleteNode(id string) error
+
+	CreateTrafficRule(rule *model.MeshTrafficRule) error
+	ListTrafficRulesByNode(nodeID string) ([]model.MeshTrafficRule, error)
+	DeleteTrafficRule(id string) error
 }
 
 type sqliteMeshRepository struct {
@@ -157,6 +161,53 @@ func (r *sqliteMeshRepository) DeleteNode(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("mesh node not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMeshRepository) CreateTrafficRule(rule *model.MeshTrafficRule) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mesh_traffic_rules (
+			id, workspace_id, node_id, name, match_prefix, target_subset,
+			weight_pct, timeout_ms, retry_attempts, enabled, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rule.ID, rule.WorkspaceID, rule.NodeID, rule.Name, rule.MatchPrefix, rule.TargetSubset,
+		rule.WeightPct, rule.TimeoutMs, rule.RetryAttempts, rule.Enabled, rule.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMeshRepository) ListTrafficRulesByNode(nodeID string) ([]model.MeshTrafficRule, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, node_id, name, match_prefix, target_subset,
+		       weight_pct, timeout_ms, retry_attempts, enabled, created_at
+		FROM mesh_traffic_rules WHERE node_id = ? ORDER BY created_at DESC`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MeshTrafficRule, 0)
+	for rows.Next() {
+		var rule model.MeshTrafficRule
+		if err := rows.Scan(
+			&rule.ID, &rule.WorkspaceID, &rule.NodeID, &rule.Name, &rule.MatchPrefix, &rule.TargetSubset,
+			&rule.WeightPct, &rule.TimeoutMs, &rule.RetryAttempts, &rule.Enabled, &rule.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, rule)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteMeshRepository) DeleteTrafficRule(id string) error {
+	res, err := r.db.Exec("DELETE FROM mesh_traffic_rules WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("traffic rule not found: %s", id)
 	}
 	return nil
 }
