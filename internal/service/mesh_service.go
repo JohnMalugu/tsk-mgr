@@ -16,6 +16,10 @@ type MeshService interface {
 	ListNodes(filter model.MeshNodeFilter) ([]model.MeshNode, int, error)
 	UpdateNode(id string, req model.UpdateMeshNodeRequest) (*model.MeshNode, error)
 	DeleteNode(id string) error
+
+	AddTrafficRule(req model.CreateTrafficRuleRequest) (*model.MeshTrafficRule, error)
+	ListTrafficRules(nodeID string) ([]model.MeshTrafficRule, error)
+	DeleteTrafficRule(id string) error
 }
 
 type meshService struct {
@@ -108,4 +112,60 @@ func (s *meshService) UpdateNode(id string, req model.UpdateMeshNodeRequest) (*m
 
 func (s *meshService) DeleteNode(id string) error {
 	return s.repo.DeleteNode(id)
+}
+
+func (s *meshService) AddTrafficRule(req model.CreateTrafficRuleRequest) (*model.MeshTrafficRule, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	node, err := s.repo.GetNodeByID(req.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = node.WorkspaceID
+	}
+	prefix := strings.TrimSpace(req.MatchPrefix)
+	if prefix == "" {
+		prefix = "/"
+	}
+	weight := req.WeightPct
+	if weight <= 0 || weight > 100 {
+		weight = 100
+	}
+	timeout := req.TimeoutMs
+	if timeout <= 0 {
+		timeout = 5000
+	}
+	retries := req.RetryAttempts
+	if retries < 0 {
+		retries = 3
+	}
+
+	rule := &model.MeshTrafficRule{
+		ID:            "mshr_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		NodeID:        node.ID,
+		Name:          strings.TrimSpace(req.Name),
+		MatchPrefix:   prefix,
+		TargetSubset:  strings.TrimSpace(req.TargetSubset),
+		WeightPct:     weight,
+		TimeoutMs:     timeout,
+		RetryAttempts: retries,
+		Enabled:       true,
+		CreatedAt:     time.Now().UTC(),
+	}
+	if err := s.repo.CreateTrafficRule(rule); err != nil {
+		return nil, err
+	}
+	return rule, nil
+}
+
+func (s *meshService) ListTrafficRules(nodeID string) ([]model.MeshTrafficRule, error) {
+	return s.repo.ListTrafficRulesByNode(nodeID)
+}
+
+func (s *meshService) DeleteTrafficRule(id string) error {
+	return s.repo.DeleteTrafficRule(id)
 }
