@@ -149,3 +149,94 @@ func (r *IssueMTLSCertRequest) Validate() error {
 	}
 	return nil
 }
+
+// CircuitBreakerState represents the live state of a mesh circuit breaker
+type CircuitBreakerState string
+
+const (
+	CircuitClosed   CircuitBreakerState = "closed"
+	CircuitOpen     CircuitBreakerState = "open"
+	CircuitHalfOpen CircuitBreakerState = "half_open"
+)
+
+// MeshCircuitBreaker defines outlier detection and circuit-breaking thresholds for a mesh node
+type MeshCircuitBreaker struct {
+	ID                  string              `json:"id"`
+	WorkspaceID         string              `json:"workspace_id"`
+	NodeID              string              `json:"node_id"`
+	MaxConnections      int                 `json:"max_connections"`
+	MaxPendingRequests  int                 `json:"max_pending_requests"`
+	Consecutive5xxLimit int                 `json:"consecutive_5xx_limit"`
+	State               CircuitBreakerState `json:"state"`
+	TripCount           int                 `json:"trip_count"`
+	LastTrippedAt       *time.Time          `json:"last_tripped_at,omitempty"`
+	CreatedAt           time.Time           `json:"created_at"`
+	UpdatedAt           time.Time           `json:"updated_at"`
+}
+
+// CreateCircuitBreakerRequest attaches a circuit breaker policy to a mesh node
+type CreateCircuitBreakerRequest struct {
+	WorkspaceID         string `json:"workspace_id"`
+	NodeID              string `json:"node_id"`
+	MaxConnections      int    `json:"max_connections"`
+	MaxPendingRequests  int    `json:"max_pending_requests"`
+	Consecutive5xxLimit int    `json:"consecutive_5xx_limit"`
+}
+
+// Validate checks CreateCircuitBreakerRequest fields
+func (r *CreateCircuitBreakerRequest) Validate() error {
+	if strings.TrimSpace(r.NodeID) == "" {
+		return errors.New("node_id is required")
+	}
+	return nil
+}
+
+// CanaryRolloutStatus represents the progression state of a mesh canary rollout
+type CanaryRolloutStatus string
+
+const (
+	CanaryProgressing CanaryRolloutStatus = "progressing"
+	CanaryPromoted    CanaryRolloutStatus = "promoted"
+	CanaryRolledBack  CanaryRolloutStatus = "rolled_back"
+)
+
+// MeshCanaryRollout tracks progressive traffic shifting between baseline and canary versions
+type MeshCanaryRollout struct {
+	ID              string              `json:"id"`
+	WorkspaceID     string              `json:"workspace_id"`
+	NodeID          string              `json:"node_id"`
+	BaselineVersion string              `json:"baseline_version"`
+	CanaryVersion   string              `json:"canary_version"`
+	CanaryWeightPct int                 `json:"canary_weight_pct"`
+	ErrorRatePct    float64             `json:"error_rate_pct"`
+	Status          CanaryRolloutStatus `json:"status"`
+	StartedAt       time.Time           `json:"started_at"`
+	CompletedAt     *time.Time          `json:"completed_at,omitempty"`
+}
+
+// CreateCanaryRolloutRequest starts a progressive canary rollout for a mesh node
+type CreateCanaryRolloutRequest struct {
+	WorkspaceID     string `json:"workspace_id"`
+	NodeID          string `json:"node_id"`
+	BaselineVersion string `json:"baseline_version"`
+	CanaryVersion   string `json:"canary_version"`
+	CanaryWeightPct int    `json:"canary_weight_pct"`
+}
+
+// Validate checks CreateCanaryRolloutRequest fields
+func (r *CreateCanaryRolloutRequest) Validate() error {
+	if strings.TrimSpace(r.NodeID) == "" {
+		return errors.New("node_id is required")
+	}
+	if strings.TrimSpace(r.CanaryVersion) == "" {
+		return errors.New("canary_version is required")
+	}
+	return nil
+}
+
+// AdvanceCanaryRequest shifts traffic weight or completes/rolls back a canary rollout
+type AdvanceCanaryRequest struct {
+	CanaryWeightPct int                 `json:"canary_weight_pct"`
+	ErrorRatePct    float64             `json:"error_rate_pct"`
+	Status          CanaryRolloutStatus `json:"status,omitempty"`
+}
