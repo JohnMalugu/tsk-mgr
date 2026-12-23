@@ -5942,6 +5942,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	meshTrafficRulesQuery := `
+	CREATE TABLE IF NOT EXISTS mesh_traffic_rules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		match_prefix TEXT NOT NULL DEFAULT '/',
+		target_subset TEXT NOT NULL,
+		weight_pct INTEGER NOT NULL DEFAULT 100,
+		timeout_ms INTEGER NOT NULL DEFAULT 5000,
+		retry_attempts INTEGER NOT NULL DEFAULT 3,
+		enabled BOOLEAN NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (node_id) REFERENCES mesh_nodes(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(meshTrafficRulesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
