@@ -38,6 +38,8 @@ type IAMService interface {
 	ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error)
 	TerminateSession(id string) (*model.IAMPrivilegedSession, error)
 	DeleteSession(id string) error
+
+	GetAnalytics(workspaceID string) (*model.IAMAnalytics, error)
 }
 
 type iamService struct {
@@ -351,4 +353,11 @@ func (s *iamService) TerminateSession(id string) (*model.IAMPrivilegedSession, e
 
 func (s *iamService) DeleteSession(id string) error {
 	return s.repo.DeleteSession(id)
+}
+
+func (s *iamService) GetAnalytics(workspaceID string) (*model.IAMAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetIAMAnalytics(workspaceID)
 }
