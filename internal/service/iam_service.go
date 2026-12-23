@@ -32,6 +32,12 @@ type IAMService interface {
 	ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error)
 	DecideReview(id string, req model.DecideAccessReviewRequest) (*model.IAMAccessReview, error)
 	DeleteReview(id string) error
+
+	StartSession(req model.StartPrivilegedSessionRequest) (*model.IAMPrivilegedSession, error)
+	GetSession(id string) (*model.IAMPrivilegedSession, error)
+	ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error)
+	TerminateSession(id string) (*model.IAMPrivilegedSession, error)
+	DeleteSession(id string) error
 }
 
 type iamService struct {
@@ -284,4 +290,65 @@ func (s *iamService) DecideReview(id string, req model.DecideAccessReviewRequest
 
 func (s *iamService) DeleteReview(id string) error {
 	return s.repo.DeleteReview(id)
+}
+
+func (s *iamService) StartSession(req model.StartPrivilegedSessionRequest) (*model.IAMPrivilegedSession, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	role, err := s.repo.GetRoleByID(req.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	if role.RequiresMFA && !req.MFAVerified {
+		return nil, errors.New("MFA verification is required for this role")
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = role.WorkspaceID
+	}
+	dur := req.DurationMins
+	if dur <= 0 {
+		dur = 60
+	}
+	if role.MaxSessionHr > 0 && dur > role.MaxSessionHr*60 {
+		dur = role.MaxSessionHr * 60
+	}
+	now := time.Now().UTC()
+
+	sess := &model.IAMPrivilegedSession{
+		ID:            "iams_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		RoleID:        role.ID,
+		Principal:     strings.TrimSpace(req.Principal),
+		Justification: strings.TrimSpace(req.Justification),
+		TicketRef:     strings.TrimSpace(req.TicketRef),
+		MFAVerified:   req.MFAVerified,
+		Status:        model.IAMSessionActive,
+		StartedAt:     now,
+		ExpiresAt:     now.Add(time.Duration(dur) * time.Minute),
+	}
+	if err := s.repo.CreateSession(sess); err != nil {
+		return nil, err
+	}
+	return sess, nil
+}
+
+func (s *iamService) GetSession(id string) (*model.IAMPrivilegedSession, error) {
+	return s.repo.GetSessionByID(id)
+}
+
+func (s *iamService) ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error) {
+	return s.repo.ListSessions(filter)
+}
+
+func (s *iamService) TerminateSession(id string) (*model.IAMPrivilegedSession, error) {
+	if err := s.repo.TerminateSession(id, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetSessionByID(id)
+}
+
+func (s *iamService) DeleteSession(id string) error {
+	return s.repo.DeleteSession(id)
 }
