@@ -5842,6 +5842,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	iamPoliciesQuery := `
+	CREATE TABLE IF NOT EXISTS iam_policies (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		role_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		effect TEXT NOT NULL DEFAULT 'allow',
+		resource TEXT NOT NULL,
+		action TEXT NOT NULL,
+		condition TEXT,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (role_id) REFERENCES iam_roles(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(iamPoliciesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
