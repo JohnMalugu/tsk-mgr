@@ -1,0 +1,162 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// MeshRepository defines persistence operations for service mesh nodes, traffic rules, mTLS certs, circuit breakers, and canaries
+type MeshRepository interface {
+	CreateNode(n *model.MeshNode) error
+	GetNodeByID(id string) (*model.MeshNode, error)
+	ListNodes(filter model.MeshNodeFilter) ([]model.MeshNode, int, error)
+	UpdateNode(n *model.MeshNode) error
+	DeleteNode(id string) error
+}
+
+type sqliteMeshRepository struct {
+	db *sql.DB
+}
+
+// NewMeshRepository creates a new SQLite-backed MeshRepository
+func NewMeshRepository(db *sql.DB) MeshRepository {
+	return &sqliteMeshRepository{db: db}
+}
+
+func scanMeshNode(row interface{ Scan(...any) error }) (*model.MeshNode, error) {
+	var n model.MeshNode
+	var owner sql.NullString
+	err := row.Scan(
+		&n.ID, &n.WorkspaceID, &n.Code, &n.ServiceName, &n.Namespace,
+		&n.Region, &n.Protocol, &n.MTLSMode, &n.SidecarVer, &n.Healthy,
+		&owner, &n.CreatedAt, &n.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Valid {
+		n.Owner = owner.String
+	}
+	return &n, nil
+}
+
+func (r *sqliteMeshRepository) CreateNode(n *model.MeshNode) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mesh_nodes (
+			id, workspace_id, code, service_name, namespace, region, protocol,
+			mtls_mode, sidecar_version, healthy, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.ID, n.WorkspaceID, n.Code, n.ServiceName, n.Namespace, n.Region, n.Protocol,
+		n.MTLSMode, n.SidecarVer, n.Healthy, n.Owner, n.CreatedAt, n.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMeshRepository) GetNodeByID(id string) (*model.MeshNode, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, code, service_name, namespace, region, protocol,
+		       mtls_mode, sidecar_version, healthy, owner, created_at, updated_at
+		FROM mesh_nodes WHERE id = ?`, id)
+	n, err := scanMeshNode(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("mesh node not found: %s", id)
+		}
+		return nil, err
+	}
+	return n, nil
+}
+
+func (r *sqliteMeshRepository) ListNodes(filter model.MeshNodeFilter) ([]model.MeshNode, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Region != "" {
+		conds = append(conds, "region = ?")
+		args = append(args, filter.Region)
+	}
+	if filter.Protocol != "" {
+		conds = append(conds, "protocol = ?")
+		args = append(args, filter.Protocol)
+	}
+	if filter.MTLSMode != "" {
+		conds = append(conds, "mtls_mode = ?")
+		args = append(args, filter.MTLSMode)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(service_name LIKE ? OR code LIKE ? OR namespace LIKE ?)")
+		q := "%" + filter.Search + "%"
+		args = append(args, q, q, q)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM mesh_nodes "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, service_name, namespace, region, protocol,
+		       mtls_mode, sidecar_version, healthy, owner, created_at, updated_at
+		FROM mesh_nodes %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MeshNode, 0)
+	for rows.Next() {
+		n, err := scanMeshNode(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *n)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteMeshRepository) UpdateNode(n *model.MeshNode) error {
+	n.UpdatedAt = time.Now().UTC()
+	res, err := r.db.Exec(`
+		UPDATE mesh_nodes
+		SET mtls_mode = ?, sidecar_version = ?, healthy = ?, updated_at = ?
+		WHERE id = ?`,
+		n.MTLSMode, n.SidecarVer, n.Healthy, n.UpdatedAt, n.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("mesh node not found: %s", n.ID)
+	}
+	return nil
+}
+
+func (r *sqliteMeshRepository) DeleteNode(id string) error {
+	res, err := r.db.Exec("DELETE FROM mesh_nodes WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("mesh node not found: %s", id)
+	}
+	return nil
+}
