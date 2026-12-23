@@ -681,6 +681,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/mlops/endpoints` and `GET|PUT|PATCH|DELETE /v2/mlops/endpoints/{id}` to deploy, scale, and monitor live GPU/CPU inference endpoints with P95 latency telemetry
 - `GET|POST /v2/mlops/benchmarks` and `DELETE /v2/mlops/benchmarks/{id}` to record automated evaluation benchmark suites with threshold pass/fail gates
 - `GET /v2/mlops/analytics?workspace_id={id}` for executive MLOps posture reporting, production model versions, healthy endpoints, average P95 latency, benchmark pass rate %, framework breakdown, and composite MLOps Readiness Score (0–100)
+- `GET|POST /v2/iam/roles`, `GET|PUT|PATCH|DELETE /v2/iam/roles/{id}`, `GET|POST /v2/iam/roles/{id}/policies`, and `DELETE /v2/iam/policies/{id}` to define Zero-Trust RBAC/ABAC roles (`low`, `medium`, `high`, `critical`) with MFA enforcement and least-privilege `allow`/`deny` policy rules
+- `GET|POST /v2/iam/grants`, `GET|DELETE /v2/iam/grants/{id}`, and `POST /v2/iam/grants/{id}/revoke` to issue time-bound role access grants and revoke privileges on demand
+- `GET|POST /v2/iam/reviews`, `DELETE /v2/iam/reviews/{id}`, and `POST /v2/iam/reviews/{id}/decide` to conduct periodic access certifications with automatic grant revocation when rejected
+- `GET|POST /v2/iam/sessions`, `GET|DELETE /v2/iam/sessions/{id}`, and `POST /v2/iam/sessions/{id}/terminate` to manage MFA-gated just-in-time (JIT) privileged break-glass sessions
+- `GET /v2/iam/analytics?workspace_id={id}` for executive Zero-Trust IAM posture reporting, MFA coverage %, active grants, review completion rate %, active break-glass sessions, risk tier breakdown, and composite Zero-Trust Posture Score (0–100)
 
 ## Current limitations
 
