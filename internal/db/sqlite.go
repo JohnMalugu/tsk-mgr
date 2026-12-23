@@ -5983,6 +5983,47 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	meshCircuitBreakersQuery := `
+	CREATE TABLE IF NOT EXISTS mesh_circuit_breakers (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		max_connections INTEGER NOT NULL DEFAULT 100,
+		max_pending_requests INTEGER NOT NULL DEFAULT 50,
+		consecutive_5xx_limit INTEGER NOT NULL DEFAULT 5,
+		state TEXT NOT NULL DEFAULT 'closed',
+		trip_count INTEGER NOT NULL DEFAULT 0,
+		last_tripped_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (node_id) REFERENCES mesh_nodes(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(meshCircuitBreakersQuery)
+	if err != nil {
+		return err
+	}
+
+	meshCanaryRolloutsQuery := `
+	CREATE TABLE IF NOT EXISTS mesh_canary_rollouts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		baseline_version TEXT NOT NULL,
+		canary_version TEXT NOT NULL,
+		canary_weight_pct INTEGER NOT NULL DEFAULT 10,
+		error_rate_pct REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'progressing',
+		started_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		FOREIGN KEY (node_id) REFERENCES mesh_nodes(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(meshCanaryRolloutsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
