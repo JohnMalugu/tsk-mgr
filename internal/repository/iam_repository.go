@@ -33,6 +33,12 @@ type IAMRepository interface {
 	ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error)
 	DecideReview(id string, status model.IAMReviewStatus, notes string, at time.Time) error
 	DeleteReview(id string) error
+
+	CreateSession(sess *model.IAMPrivilegedSession) error
+	GetSessionByID(id string) (*model.IAMPrivilegedSession, error)
+	ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error)
+	TerminateSession(id string, at time.Time) error
+	DeleteSession(id string) error
 }
 
 type sqliteIAMRepository struct {
@@ -484,6 +490,136 @@ func (r *sqliteIAMRepository) DeleteReview(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("access review not found: %s", id)
+	}
+	return nil
+}
+
+func scanIAMPrivilegedSession(row interface{ Scan(...any) error }) (*model.IAMPrivilegedSession, error) {
+	var s model.IAMPrivilegedSession
+	var ticket sql.NullString
+	var endedAt sql.NullTime
+	err := row.Scan(
+		&s.ID, &s.WorkspaceID, &s.RoleID, &s.Principal, &s.Justification,
+		&ticket, &s.MFAVerified, &s.Status, &s.StartedAt, &s.ExpiresAt, &endedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if ticket.Valid {
+		s.TicketRef = ticket.String
+	}
+	if endedAt.Valid {
+		t := endedAt.Time
+		s.EndedAt = &t
+	}
+	return &s, nil
+}
+
+func (r *sqliteIAMRepository) CreateSession(s *model.IAMPrivilegedSession) error {
+	_, err := r.db.Exec(`
+		INSERT INTO iam_privileged_sessions (
+			id, workspace_id, role_id, principal, justification, ticket_ref,
+			mfa_verified, status, started_at, expires_at, ended_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.WorkspaceID, s.RoleID, s.Principal, s.Justification, s.TicketRef,
+		s.MFAVerified, s.Status, s.StartedAt, s.ExpiresAt, s.EndedAt,
+	)
+	return err
+}
+
+func (r *sqliteIAMRepository) GetSessionByID(id string) (*model.IAMPrivilegedSession, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, role_id, principal, justification, ticket_ref,
+		       mfa_verified, status, started_at, expires_at, ended_at
+		FROM iam_privileged_sessions WHERE id = ?`, id)
+	s, err := scanIAMPrivilegedSession(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("privileged session not found: %s", id)
+		}
+		return nil, err
+	}
+	return s, nil
+}
+
+func (r *sqliteIAMRepository) ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.RoleID != "" {
+		conds = append(conds, "role_id = ?")
+		args = append(args, filter.RoleID)
+	}
+	if filter.Principal != "" {
+		conds = append(conds, "principal = ?")
+		args = append(args, filter.Principal)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM iam_privileged_sessions "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, role_id, principal, justification, ticket_ref,
+		       mfa_verified, status, started_at, expires_at, ended_at
+		FROM iam_privileged_sessions %s
+		ORDER BY started_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.IAMPrivilegedSession, 0)
+	for rows.Next() {
+		s, err := scanIAMPrivilegedSession(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *s)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteIAMRepository) TerminateSession(id string, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE iam_privileged_sessions
+		SET status = ?, ended_at = ?
+		WHERE id = ?`, model.IAMSessionTerminated, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("privileged session not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteIAMRepository) DeleteSession(id string) error {
+	res, err := r.db.Exec("DELETE FROM iam_privileged_sessions WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("privileged session not found: %s", id)
 	}
 	return nil
 }
