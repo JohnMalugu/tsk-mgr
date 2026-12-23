@@ -327,6 +327,10 @@ func main() {
 	mlopsSvc := service.NewMLOpsService(mlopsRepo)
 	handler.InitMLOpsHandler(mlopsSvc)
 
+	iamRepo := repository.NewIAMRepository(sqliteDB)
+	iamSvc := service.NewIAMService(iamRepo)
+	handler.InitIAMHandler(iamSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
