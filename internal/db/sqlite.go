@@ -5821,6 +5821,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	iamRolesQuery := `
+	CREATE TABLE IF NOT EXISTS iam_roles (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		risk_tier TEXT NOT NULL DEFAULT 'medium',
+		requires_mfa BOOLEAN NOT NULL DEFAULT 1,
+		max_session_hr INTEGER NOT NULL DEFAULT 8,
+		owner TEXT,
+		grant_count INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(iamRolesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
