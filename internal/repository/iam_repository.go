@@ -17,6 +17,10 @@ type IAMRepository interface {
 	UpdateRole(role *model.IAMRole) error
 	IncrementRoleGrants(id string, delta int) error
 	DeleteRole(id string) error
+
+	CreatePolicy(pol *model.IAMPolicy) error
+	ListPoliciesByRole(roleID string) ([]model.IAMPolicy, error)
+	DeletePolicy(id string) error
 }
 
 type sqliteIAMRepository struct {
@@ -160,6 +164,55 @@ func (r *sqliteIAMRepository) DeleteRole(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("IAM role not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteIAMRepository) CreatePolicy(pol *model.IAMPolicy) error {
+	_, err := r.db.Exec(`
+		INSERT INTO iam_policies (
+			id, workspace_id, role_id, name, effect, resource, action, condition, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		pol.ID, pol.WorkspaceID, pol.RoleID, pol.Name, pol.Effect,
+		pol.Resource, pol.Action, pol.Condition, pol.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIAMRepository) ListPoliciesByRole(roleID string) ([]model.IAMPolicy, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, role_id, name, effect, resource, action, condition, created_at
+		FROM iam_policies WHERE role_id = ? ORDER BY created_at DESC`, roleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.IAMPolicy, 0)
+	for rows.Next() {
+		var pol model.IAMPolicy
+		var cond sql.NullString
+		if err := rows.Scan(
+			&pol.ID, &pol.WorkspaceID, &pol.RoleID, &pol.Name, &pol.Effect,
+			&pol.Resource, &pol.Action, &cond, &pol.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if cond.Valid {
+			pol.Condition = cond.String
+		}
+		items = append(items, pol)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteIAMRepository) DeletePolicy(id string) error {
+	res, err := r.db.Exec("DELETE FROM iam_policies WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("IAM policy not found: %s", id)
 	}
 	return nil
 }
