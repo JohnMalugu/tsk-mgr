@@ -239,3 +239,136 @@ func (h *MeshHandler) HandleDeleteCert(w http.ResponseWriter, r *http.Request, i
 	}
 	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateCircuitBreaker handles POST /v2/mesh/circuit-breakers
+func (h *MeshHandler) HandleCreateCircuitBreaker(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateCircuitBreakerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMeshWorkspaceID(r)
+	}
+	cb, err := h.svc.CreateCircuitBreaker(req)
+	if err != nil {
+		writeMeshError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusCreated, cb)
+}
+
+// HandleListCircuitBreakers handles GET /v2/mesh/circuit-breakers
+func (h *MeshHandler) HandleListCircuitBreakers(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListCircuitBreakers(getMeshWorkspaceID(r), r.URL.Query().Get("node_id"))
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]any{"circuit_breakers": items})
+}
+
+// HandleTripCircuitBreaker handles POST /v2/mesh/circuit-breakers/{id}/trip
+func (h *MeshHandler) HandleTripCircuitBreaker(w http.ResponseWriter, r *http.Request, id string) {
+	cb, err := h.svc.TripCircuitBreaker(id)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, cb)
+}
+
+// HandleResetCircuitBreaker handles POST /v2/mesh/circuit-breakers/{id}/reset
+func (h *MeshHandler) HandleResetCircuitBreaker(w http.ResponseWriter, r *http.Request, id string) {
+	cb, err := h.svc.ResetCircuitBreaker(id)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, cb)
+}
+
+// HandleDeleteCircuitBreaker handles DELETE /v2/mesh/circuit-breakers/{id}
+func (h *MeshHandler) HandleDeleteCircuitBreaker(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCircuitBreaker(id); err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleStartCanary handles POST /v2/mesh/canaries
+func (h *MeshHandler) HandleStartCanary(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateCanaryRolloutRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMeshWorkspaceID(r)
+	}
+	c, err := h.svc.StartCanary(req)
+	if err != nil {
+		writeMeshError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusCreated, c)
+}
+
+// HandleListCanaries handles GET /v2/mesh/canaries
+func (h *MeshHandler) HandleListCanaries(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseMeshPagination(r)
+	q := r.URL.Query()
+	filter := model.MeshCanaryFilter{
+		WorkspaceID: getMeshWorkspaceID(r),
+		NodeID:      q.Get("node_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListCanaries(filter)
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]any{
+		"canaries": items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
+// HandleGetCanary handles GET /v2/mesh/canaries/{id}
+func (h *MeshHandler) HandleGetCanary(w http.ResponseWriter, r *http.Request, id string) {
+	c, err := h.svc.GetCanary(id)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, c)
+}
+
+// HandleAdvanceCanary handles POST /v2/mesh/canaries/{id}/advance
+func (h *MeshHandler) HandleAdvanceCanary(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.AdvanceCanaryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	c, err := h.svc.AdvanceCanary(id, req)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, c)
+}
+
+// HandleDeleteCanary handles DELETE /v2/mesh/canaries/{id}
+func (h *MeshHandler) HandleDeleteCanary(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCanary(id); err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
