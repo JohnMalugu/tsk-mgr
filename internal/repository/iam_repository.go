@@ -27,6 +27,12 @@ type IAMRepository interface {
 	ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error)
 	RevokeGrant(id string, at time.Time) error
 	DeleteGrant(id string) error
+
+	CreateReview(rev *model.IAMAccessReview) error
+	GetReviewByID(id string) (*model.IAMAccessReview, error)
+	ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error)
+	DecideReview(id string, status model.IAMReviewStatus, notes string, at time.Time) error
+	DeleteReview(id string) error
 }
 
 type sqliteIAMRepository struct {
@@ -356,6 +362,128 @@ func (r *sqliteIAMRepository) DeleteGrant(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("access grant not found: %s", id)
+	}
+	return nil
+}
+
+func scanIAMAccessReview(row interface{ Scan(...any) error }) (*model.IAMAccessReview, error) {
+	var rev model.IAMAccessReview
+	var notes sql.NullString
+	var revAt sql.NullTime
+	err := row.Scan(
+		&rev.ID, &rev.WorkspaceID, &rev.GrantID, &rev.Reviewer, &rev.Status,
+		&notes, &revAt, &rev.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if notes.Valid {
+		rev.Notes = notes.String
+	}
+	if revAt.Valid {
+		t := revAt.Time
+		rev.ReviewedAt = &t
+	}
+	return &rev, nil
+}
+
+func (r *sqliteIAMRepository) CreateReview(rev *model.IAMAccessReview) error {
+	_, err := r.db.Exec(`
+		INSERT INTO iam_access_reviews (
+			id, workspace_id, grant_id, reviewer, status, notes, reviewed_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		rev.ID, rev.WorkspaceID, rev.GrantID, rev.Reviewer, rev.Status, rev.Notes, rev.ReviewedAt, rev.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteIAMRepository) GetReviewByID(id string) (*model.IAMAccessReview, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, grant_id, reviewer, status, notes, reviewed_at, created_at
+		FROM iam_access_reviews WHERE id = ?`, id)
+	rev, err := scanIAMAccessReview(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("access review not found: %s", id)
+		}
+		return nil, err
+	}
+	return rev, nil
+}
+
+func (r *sqliteIAMRepository) ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.GrantID != "" {
+		conds = append(conds, "grant_id = ?")
+		args = append(args, filter.GrantID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM iam_access_reviews "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, grant_id, reviewer, status, notes, reviewed_at, created_at
+		FROM iam_access_reviews %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.IAMAccessReview, 0)
+	for rows.Next() {
+		rev, err := scanIAMAccessReview(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *rev)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteIAMRepository) DecideReview(id string, status model.IAMReviewStatus, notes string, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE iam_access_reviews
+		SET status = ?, notes = ?, reviewed_at = ?
+		WHERE id = ?`, status, notes, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("access review not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteIAMRepository) DeleteReview(id string) error {
+	res, err := r.db.Exec("DELETE FROM iam_access_reviews WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("access review not found: %s", id)
 	}
 	return nil
 }
