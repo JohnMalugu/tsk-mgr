@@ -5861,6 +5861,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	iamAccessGrantsQuery := `
+	CREATE TABLE IF NOT EXISTS iam_access_grants (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		role_id TEXT NOT NULL,
+		principal TEXT NOT NULL,
+		granted_by TEXT,
+		reason TEXT,
+		status TEXT NOT NULL DEFAULT 'active',
+		expires_at DATETIME,
+		granted_at DATETIME NOT NULL,
+		revoked_at DATETIME,
+		FOREIGN KEY (role_id) REFERENCES iam_roles(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(iamAccessGrantsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
