@@ -109,3 +109,43 @@ func (r *CreateTrafficRuleRequest) Validate() error {
 	}
 	return nil
 }
+
+// MeshCertStatus represents the lifecycle state of a workload SPIFFE/mTLS certificate
+type MeshCertStatus string
+
+const (
+	MeshCertActive  MeshCertStatus = "active"
+	MeshCertRotated MeshCertStatus = "rotated"
+	MeshCertRevoked MeshCertStatus = "revoked"
+)
+
+// MeshMTLSCert represents an issued X.509 SPIFFE identity certificate for a mesh node
+type MeshMTLSCert struct {
+	ID            string         `json:"id"`
+	WorkspaceID   string         `json:"workspace_id"`
+	NodeID        string         `json:"node_id"`
+	SPIFFEID      string         `json:"spiffe_id"`
+	SerialNumber  string         `json:"serial_number"`
+	Issuer        string         `json:"issuer"`
+	Status        MeshCertStatus `json:"status"`
+	IssuedAt      time.Time      `json:"issued_at"`
+	ExpiresAt     time.Time      `json:"expires_at"`
+	RotatedAt     *time.Time     `json:"rotated_at,omitempty"`
+}
+
+// IssueMTLSCertRequest issues a SPIFFE mTLS certificate for a mesh node
+type IssueMTLSCertRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	NodeID      string `json:"node_id"`
+	SPIFFEID    string `json:"spiffe_id,omitempty"`
+	Issuer      string `json:"issuer,omitempty"`
+	TTLHours    int    `json:"ttl_hours"`
+}
+
+// Validate checks IssueMTLSCertRequest fields
+func (r *IssueMTLSCertRequest) Validate() error {
+	if strings.TrimSpace(r.NodeID) == "" {
+		return errors.New("node_id is required")
+	}
+	return nil
+}
