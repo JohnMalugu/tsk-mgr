@@ -1,0 +1,178 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// IAMHandler exposes HTTP endpoints for Enterprise Zero-Trust IAM, Policies, Access Reviews & Privileged Sessions
+type IAMHandler struct {
+	svc service.IAMService
+}
+
+// GlobalIAMHandler is the singleton handler instance
+var GlobalIAMHandler *IAMHandler
+
+// InitIAMHandler initializes the global IAMHandler singleton
+func InitIAMHandler(svc service.IAMService) {
+	GlobalIAMHandler = &IAMHandler{svc: svc}
+}
+
+func getIAMWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeIAMJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeIAMError(w http.ResponseWriter, status int, msg string) {
+	writeIAMJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseIAMPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateRole handles POST /v2/iam/roles
+func (h *IAMHandler) HandleCreateRole(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateIAMRoleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIAMWorkspaceID(r)
+	}
+	role, err := h.svc.CreateRole(req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusCreated, role)
+}
+
+// HandleListRoles handles GET /v2/iam/roles
+func (h *IAMHandler) HandleListRoles(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIAMPagination(r)
+	q := r.URL.Query()
+	filter := model.IAMRoleFilter{
+		WorkspaceID: getIAMWorkspaceID(r),
+		RiskTier:    q.Get("risk_tier"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListRoles(filter)
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]any{
+		"roles":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetRole handles GET /v2/iam/roles/{id}
+func (h *IAMHandler) HandleGetRole(w http.ResponseWriter, r *http.Request, id string) {
+	role, err := h.svc.GetRole(id)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, role)
+}
+
+// HandleUpdateRole handles PUT/PATCH /v2/iam/roles/{id}
+func (h *IAMHandler) HandleUpdateRole(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateIAMRoleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	role, err := h.svc.UpdateRole(id, req)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, role)
+}
+
+// HandleDeleteRole handles DELETE /v2/iam/roles/{id}
+func (h *IAMHandler) HandleDeleteRole(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteRole(id); err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleAddPolicy handles POST /v2/iam/roles/{id}/policies
+func (h *IAMHandler) HandleAddPolicy(w http.ResponseWriter, r *http.Request, roleID string) {
+	var req model.CreateIAMPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.RoleID == "" {
+		req.RoleID = roleID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIAMWorkspaceID(r)
+	}
+	pol, err := h.svc.AddPolicy(req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusCreated, pol)
+}
+
+// HandleListPolicies handles GET /v2/iam/roles/{id}/policies
+func (h *IAMHandler) HandleListPolicies(w http.ResponseWriter, r *http.Request, roleID string) {
+	items, err := h.svc.ListPolicies(roleID)
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]any{
+		"role_id":  roleID,
+		"policies": items,
+	})
+}
+
+// HandleDeletePolicy handles DELETE /v2/iam/policies/{id}
+func (h *IAMHandler) HandleDeletePolicy(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePolicy(id); err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
