@@ -135,3 +135,46 @@ func (h *MeshHandler) HandleDeleteNode(w http.ResponseWriter, r *http.Request, i
 	}
 	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleAddTrafficRule handles POST /v2/mesh/nodes/{id}/rules
+func (h *MeshHandler) HandleAddTrafficRule(w http.ResponseWriter, r *http.Request, nodeID string) {
+	var req model.CreateTrafficRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.NodeID == "" {
+		req.NodeID = nodeID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMeshWorkspaceID(r)
+	}
+	rule, err := h.svc.AddTrafficRule(req)
+	if err != nil {
+		writeMeshError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusCreated, rule)
+}
+
+// HandleListTrafficRules handles GET /v2/mesh/nodes/{id}/rules
+func (h *MeshHandler) HandleListTrafficRules(w http.ResponseWriter, r *http.Request, nodeID string) {
+	items, err := h.svc.ListTrafficRules(nodeID)
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]any{
+		"node_id": nodeID,
+		"rules":   items,
+	})
+}
+
+// HandleDeleteTrafficRule handles DELETE /v2/mesh/rules/{id}
+func (h *MeshHandler) HandleDeleteTrafficRule(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteTrafficRule(id); err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
