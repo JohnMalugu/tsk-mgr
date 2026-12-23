@@ -5920,6 +5920,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	meshNodesQuery := `
+	CREATE TABLE IF NOT EXISTS mesh_nodes (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		service_name TEXT NOT NULL,
+		namespace TEXT NOT NULL DEFAULT 'default',
+		region TEXT NOT NULL DEFAULT 'us-east-1',
+		protocol TEXT NOT NULL DEFAULT 'http',
+		mtls_mode TEXT NOT NULL DEFAULT 'strict',
+		sidecar_version TEXT NOT NULL DEFAULT '1.22.0',
+		healthy BOOLEAN NOT NULL DEFAULT 1,
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(meshNodesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
