@@ -5963,6 +5963,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	meshMTLSCertsQuery := `
+	CREATE TABLE IF NOT EXISTS mesh_mtls_certs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		node_id TEXT NOT NULL,
+		spiffe_id TEXT NOT NULL,
+		serial_number TEXT NOT NULL,
+		issuer TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'active',
+		issued_at DATETIME NOT NULL,
+		expires_at DATETIME NOT NULL,
+		rotated_at DATETIME,
+		FOREIGN KEY (node_id) REFERENCES mesh_nodes(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(meshMTLSCertsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
