@@ -38,6 +38,8 @@ type MeshRepository interface {
 	ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error)
 	UpdateCanary(c *model.MeshCanaryRollout) error
 	DeleteCanary(id string) error
+
+	GetMeshAnalytics(workspaceID string) (*model.MeshAnalytics, error)
 }
 
 type sqliteMeshRepository struct {
@@ -584,4 +586,58 @@ func (r *sqliteMeshRepository) DeleteCanary(id string) error {
 		return fmt.Errorf("canary rollout not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteMeshRepository) GetMeshAnalytics(workspaceID string) (*model.MeshAnalytics, error) {
+	a := &model.MeshAnalytics{
+		WorkspaceID:     workspaceID,
+		RegionBreakdown: make(map[string]int),
+		EvaluatedAt:     time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_nodes WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalNodes)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_nodes WHERE workspace_id = ? AND healthy = 1`, workspaceID).Scan(&a.HealthyNodes)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_nodes WHERE workspace_id = ? AND mtls_mode = 'strict'`, workspaceID).Scan(&a.StrictMTLSNodes)
+	if a.TotalNodes > 0 {
+		a.MTLSCoveragePct = (float64(a.StrictMTLSNodes) / float64(a.TotalNodes)) * 100.0
+	}
+
+	regRows, err := r.db.Query(`SELECT region, COUNT(*) FROM mesh_nodes WHERE workspace_id = ? GROUP BY region`, workspaceID)
+	if err == nil {
+		defer regRows.Close()
+		for regRows.Next() {
+			var reg string
+			var cnt int
+			if err := regRows.Scan(&reg, &cnt); err == nil {
+				a.RegionBreakdown[reg] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_traffic_rules WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalTrafficRules)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_mtls_certs WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActiveCerts)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_circuit_breakers WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalCircuitBreakers)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_circuit_breakers WHERE workspace_id = ? AND state = 'open'`, workspaceID).Scan(&a.OpenCircuitBreakers)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_canary_rollouts WHERE workspace_id = ? AND status = 'progressing'`, workspaceID).Scan(&a.ActiveCanaries)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_canary_rollouts WHERE workspace_id = ? AND status = 'promoted'`, workspaceID).Scan(&a.PromotedCanaries)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM mesh_canary_rollouts WHERE workspace_id = ? AND status = 'rolled_back'`, workspaceID).Scan(&a.RolledBackCanaries)
+
+	// Composite Mesh Resilience Score (0-100)
+	healthScore := 100.0
+	if a.TotalNodes > 0 {
+		healthScore = (float64(a.HealthyNodes) / float64(a.TotalNodes)) * 100.0
+	}
+	mtlsScore := 100.0
+	if a.TotalNodes > 0 {
+		mtlsScore = a.MTLSCoveragePct
+	}
+	score := 0.5*healthScore + 0.5*mtlsScore - float64(a.OpenCircuitBreakers)*10.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.MeshResilienceScore = score
+	return a, nil
 }
