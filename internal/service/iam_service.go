@@ -16,6 +16,10 @@ type IAMService interface {
 	ListRoles(filter model.IAMRoleFilter) ([]model.IAMRole, int, error)
 	UpdateRole(id string, req model.UpdateIAMRoleRequest) (*model.IAMRole, error)
 	DeleteRole(id string) error
+
+	AddPolicy(req model.CreateIAMPolicyRequest) (*model.IAMPolicy, error)
+	ListPolicies(roleID string) ([]model.IAMPolicy, error)
+	DeletePolicy(id string) error
 }
 
 type iamService struct {
@@ -105,4 +109,46 @@ func (s *iamService) UpdateRole(id string, req model.UpdateIAMRoleRequest) (*mod
 
 func (s *iamService) DeleteRole(id string) error {
 	return s.repo.DeleteRole(id)
+}
+
+func (s *iamService) AddPolicy(req model.CreateIAMPolicyRequest) (*model.IAMPolicy, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	role, err := s.repo.GetRoleByID(req.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = role.WorkspaceID
+	}
+	eff := req.Effect
+	if eff == "" {
+		eff = model.IAMPolicyAllow
+	}
+
+	pol := &model.IAMPolicy{
+		ID:          "iamp_" + uuid.New().String(),
+		WorkspaceID: ws,
+		RoleID:      role.ID,
+		Name:        strings.TrimSpace(req.Name),
+		Effect:      eff,
+		Resource:    strings.TrimSpace(req.Resource),
+		Action:      strings.TrimSpace(req.Action),
+		Condition:   strings.TrimSpace(req.Condition),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreatePolicy(pol); err != nil {
+		return nil, err
+	}
+	return pol, nil
+}
+
+func (s *iamService) ListPolicies(roleID string) ([]model.IAMPolicy, error) {
+	return s.repo.ListPoliciesByRole(roleID)
+}
+
+func (s *iamService) DeletePolicy(id string) error {
+	return s.repo.DeletePolicy(id)
 }
