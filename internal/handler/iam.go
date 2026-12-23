@@ -386,3 +386,13 @@ func (h *IAMHandler) HandleDeleteSession(w http.ResponseWriter, r *http.Request,
 	}
 	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGetAnalytics handles GET /v2/iam/analytics
+func (h *IAMHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getIAMWorkspaceID(r))
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, analytics)
+}
