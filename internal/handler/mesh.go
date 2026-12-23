@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -381,4 +382,144 @@ func (h *MeshHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeMeshJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/mesh/* requests
+func (h *MeshHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/mesh")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "nodes":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRegisterNode(w, r)
+		case http.MethodGet:
+			h.HandleListNodes(w, r)
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "nodes":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetNode(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateNode(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteNode(w, r, parts[1])
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "rules":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleAddTrafficRule(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListTrafficRules(w, r, parts[1])
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "rules":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteTrafficRule(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "certs":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleIssueCert(w, r)
+		case http.MethodGet:
+			h.HandleListCerts(w, r)
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "certs":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteCert(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "certs" && parts[2] == "rotate":
+		if r.Method == http.MethodPost {
+			h.HandleRotateCert(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "circuit-breakers":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateCircuitBreaker(w, r)
+		case http.MethodGet:
+			h.HandleListCircuitBreakers(w, r)
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "circuit-breakers":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteCircuitBreaker(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "circuit-breakers" && parts[2] == "trip":
+		if r.Method == http.MethodPost {
+			h.HandleTripCircuitBreaker(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "circuit-breakers" && parts[2] == "reset":
+		if r.Method == http.MethodPost {
+			h.HandleResetCircuitBreaker(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "canaries":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleStartCanary(w, r)
+		case http.MethodGet:
+			h.HandleListCanaries(w, r)
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "canaries":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetCanary(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteCanary(w, r, parts[1])
+		default:
+			writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "canaries" && parts[2] == "advance":
+		if r.Method == http.MethodPost {
+			h.HandleAdvanceCanary(w, r, parts[1])
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeMeshError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeMeshError(w, http.StatusNotFound, "service mesh endpoint not found")
+	}
 }
