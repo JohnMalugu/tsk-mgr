@@ -176,3 +176,75 @@ func (h *IAMHandler) HandleDeletePolicy(w http.ResponseWriter, r *http.Request, 
 	}
 	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGrantAccess handles POST /v2/iam/grants
+func (h *IAMHandler) HandleGrantAccess(w http.ResponseWriter, r *http.Request) {
+	var req model.GrantAccessRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIAMWorkspaceID(r)
+	}
+	g, err := h.svc.GrantAccess(req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusCreated, g)
+}
+
+// HandleListGrants handles GET /v2/iam/grants
+func (h *IAMHandler) HandleListGrants(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIAMPagination(r)
+	q := r.URL.Query()
+	filter := model.IAMAccessGrantFilter{
+		WorkspaceID: getIAMWorkspaceID(r),
+		RoleID:      q.Get("role_id"),
+		Principal:   q.Get("principal"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListGrants(filter)
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]any{
+		"grants": items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetGrant handles GET /v2/iam/grants/{id}
+func (h *IAMHandler) HandleGetGrant(w http.ResponseWriter, r *http.Request, id string) {
+	g, err := h.svc.GetGrant(id)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, g)
+}
+
+// HandleRevokeGrant handles POST /v2/iam/grants/{id}/revoke
+func (h *IAMHandler) HandleRevokeGrant(w http.ResponseWriter, r *http.Request, id string) {
+	g, err := h.svc.RevokeGrant(id)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, g)
+}
+
+// HandleDeleteGrant handles DELETE /v2/iam/grants/{id}
+func (h *IAMHandler) HandleDeleteGrant(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteGrant(id); err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
