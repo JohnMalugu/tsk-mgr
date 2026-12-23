@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -20,6 +21,11 @@ type MeshService interface {
 	AddTrafficRule(req model.CreateTrafficRuleRequest) (*model.MeshTrafficRule, error)
 	ListTrafficRules(nodeID string) ([]model.MeshTrafficRule, error)
 	DeleteTrafficRule(id string) error
+
+	IssueCert(req model.IssueMTLSCertRequest) (*model.MeshMTLSCert, error)
+	ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error)
+	RotateCert(id string) (*model.MeshMTLSCert, error)
+	DeleteCert(id string) error
 }
 
 type meshService struct {
@@ -168,4 +174,81 @@ func (s *meshService) ListTrafficRules(nodeID string) ([]model.MeshTrafficRule, 
 
 func (s *meshService) DeleteTrafficRule(id string) error {
 	return s.repo.DeleteTrafficRule(id)
+}
+
+func (s *meshService) IssueCert(req model.IssueMTLSCertRequest) (*model.MeshMTLSCert, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	node, err := s.repo.GetNodeByID(req.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = node.WorkspaceID
+	}
+	spiffe := strings.TrimSpace(req.SPIFFEID)
+	if spiffe == "" {
+		spiffe = fmt.Sprintf("spiffe://cluster.local/ns/%s/sa/%s", node.Namespace, node.ServiceName)
+	}
+	issuer := strings.TrimSpace(req.Issuer)
+	if issuer == "" {
+		issuer = "mesh-root-ca"
+	}
+	ttl := req.TTLHours
+	if ttl <= 0 {
+		ttl = 24
+	}
+	now := time.Now().UTC()
+
+	cert := &model.MeshMTLSCert{
+		ID:           "mshc_" + uuid.New().String(),
+		WorkspaceID:  ws,
+		NodeID:       node.ID,
+		SPIFFEID:     spiffe,
+		SerialNumber: strings.ToUpper(strings.ReplaceAll(uuid.New().String(), "-", "")[:16]),
+		Issuer:       issuer,
+		Status:       model.MeshCertActive,
+		IssuedAt:     now,
+		ExpiresAt:    now.Add(time.Duration(ttl) * time.Hour),
+	}
+	if err := s.repo.CreateCert(cert); err != nil {
+		return nil, err
+	}
+	return cert, nil
+}
+
+func (s *meshService) ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error) {
+	return s.repo.ListCerts(filter)
+}
+
+func (s *meshService) RotateCert(id string) (*model.MeshMTLSCert, error) {
+	oldCert, err := s.repo.GetCertByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := s.repo.MarkCertRotated(oldCert.ID, now); err != nil {
+		return nil, err
+	}
+	newCert := &model.MeshMTLSCert{
+		ID:           "mshc_" + uuid.New().String(),
+		WorkspaceID:  oldCert.WorkspaceID,
+		NodeID:       oldCert.NodeID,
+		SPIFFEID:     oldCert.SPIFFEID,
+		SerialNumber: strings.ToUpper(strings.ReplaceAll(uuid.New().String(), "-", "")[:16]),
+		Issuer:       oldCert.Issuer,
+		Status:       model.MeshCertActive,
+		IssuedAt:     now,
+		ExpiresAt:    now.Add(24 * time.Hour),
+	}
+	if err := s.repo.CreateCert(newCert); err != nil {
+		return nil, err
+	}
+	return newCert, nil
+}
+
+func (s *meshService) DeleteCert(id string) error {
+	return s.repo.DeleteCert(id)
 }
