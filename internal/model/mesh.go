@@ -68,3 +68,44 @@ type UpdateMeshNodeRequest struct {
 	SidecarVer *string       `json:"sidecar_version,omitempty"`
 	Healthy    *bool         `json:"healthy,omitempty"`
 }
+
+// MeshTrafficRule defines weighted L7 traffic routing, retries, and timeouts for a mesh node
+type MeshTrafficRule struct {
+	ID            string    `json:"id"`
+	WorkspaceID   string    `json:"workspace_id"`
+	NodeID        string    `json:"node_id"`
+	Name          string    `json:"name"`
+	MatchPrefix   string    `json:"match_prefix"`
+	TargetSubset  string    `json:"target_subset"`
+	WeightPct     int       `json:"weight_pct"`
+	TimeoutMs     int       `json:"timeout_ms"`
+	RetryAttempts int       `json:"retry_attempts"`
+	Enabled       bool      `json:"enabled"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// CreateTrafficRuleRequest configures a weighted L7 traffic rule
+type CreateTrafficRuleRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	NodeID        string `json:"node_id"`
+	Name          string `json:"name"`
+	MatchPrefix   string `json:"match_prefix,omitempty"`
+	TargetSubset  string `json:"target_subset"`
+	WeightPct     int    `json:"weight_pct"`
+	TimeoutMs     int    `json:"timeout_ms"`
+	RetryAttempts int    `json:"retry_attempts"`
+}
+
+// Validate checks CreateTrafficRuleRequest fields
+func (r *CreateTrafficRuleRequest) Validate() error {
+	if strings.TrimSpace(r.NodeID) == "" {
+		return errors.New("node_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("rule name is required")
+	}
+	if strings.TrimSpace(r.TargetSubset) == "" {
+		return errors.New("target_subset is required")
+	}
+	return nil
+}
