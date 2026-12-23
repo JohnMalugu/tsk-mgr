@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -395,4 +396,140 @@ func (h *IAMHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeIAMJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/iam/* requests
+func (h *IAMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/iam")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "roles":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateRole(w, r)
+		case http.MethodGet:
+			h.HandleListRoles(w, r)
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "roles":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetRole(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateRole(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteRole(w, r, parts[1])
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "roles" && parts[2] == "policies":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleAddPolicy(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListPolicies(w, r, parts[1])
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "policies":
+		if r.Method == http.MethodDelete {
+			h.HandleDeletePolicy(w, r, parts[1])
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "grants":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleGrantAccess(w, r)
+		case http.MethodGet:
+			h.HandleListGrants(w, r)
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "grants":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetGrant(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteGrant(w, r, parts[1])
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "grants" && parts[2] == "revoke":
+		if r.Method == http.MethodPost {
+			h.HandleRevokeGrant(w, r, parts[1])
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "reviews":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateReview(w, r)
+		case http.MethodGet:
+			h.HandleListReviews(w, r)
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "reviews":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteReview(w, r, parts[1])
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "reviews" && parts[2] == "decide":
+		if r.Method == http.MethodPost {
+			h.HandleDecideReview(w, r, parts[1])
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "sessions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleStartSession(w, r)
+		case http.MethodGet:
+			h.HandleListSessions(w, r)
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "sessions":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSession(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteSession(w, r, parts[1])
+		default:
+			writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "sessions" && parts[2] == "terminate":
+		if r.Method == http.MethodPost {
+			h.HandleTerminateSession(w, r, parts[1])
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeIAMError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeIAMError(w, http.StatusNotFound, "IAM endpoint not found")
+	}
 }
