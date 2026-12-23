@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -26,6 +27,11 @@ type IAMService interface {
 	ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error)
 	RevokeGrant(id string) (*model.IAMAccessGrant, error)
 	DeleteGrant(id string) error
+
+	CreateReview(req model.CreateAccessReviewRequest) (*model.IAMAccessReview, error)
+	ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error)
+	DecideReview(id string, req model.DecideAccessReviewRequest) (*model.IAMAccessReview, error)
+	DeleteReview(id string) error
 }
 
 type iamService struct {
@@ -225,4 +231,57 @@ func (s *iamService) RevokeGrant(id string) (*model.IAMAccessGrant, error) {
 
 func (s *iamService) DeleteGrant(id string) error {
 	return s.repo.DeleteGrant(id)
+}
+
+func (s *iamService) CreateReview(req model.CreateAccessReviewRequest) (*model.IAMAccessReview, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	g, err := s.repo.GetGrantByID(req.GrantID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = g.WorkspaceID
+	}
+	rev := &model.IAMAccessReview{
+		ID:          "iamv_" + uuid.New().String(),
+		WorkspaceID: ws,
+		GrantID:     g.ID,
+		Reviewer:    strings.TrimSpace(req.Reviewer),
+		Status:      model.IAMReviewPending,
+		Notes:       strings.TrimSpace(req.Notes),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateReview(rev); err != nil {
+		return nil, err
+	}
+	return rev, nil
+}
+
+func (s *iamService) ListReviews(filter model.IAMAccessReviewFilter) ([]model.IAMAccessReview, int, error) {
+	return s.repo.ListReviews(filter)
+}
+
+func (s *iamService) DecideReview(id string, req model.DecideAccessReviewRequest) (*model.IAMAccessReview, error) {
+	if req.Status != model.IAMReviewApproved && req.Status != model.IAMReviewRevoked {
+		return nil, errors.New("status must be approved or revoked")
+	}
+	rev, err := s.repo.GetReviewByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := s.repo.DecideReview(id, req.Status, strings.TrimSpace(req.Notes), now); err != nil {
+		return nil, err
+	}
+	if req.Status == model.IAMReviewRevoked {
+		_, _ = s.RevokeGrant(rev.GrantID)
+	}
+	return s.repo.GetReviewByID(id)
+}
+
+func (s *iamService) DeleteReview(id string) error {
+	return s.repo.DeleteReview(id)
 }
