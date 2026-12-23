@@ -178,3 +178,64 @@ func (h *MeshHandler) HandleDeleteTrafficRule(w http.ResponseWriter, r *http.Req
 	}
 	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleIssueCert handles POST /v2/mesh/certs
+func (h *MeshHandler) HandleIssueCert(w http.ResponseWriter, r *http.Request) {
+	var req model.IssueMTLSCertRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMeshWorkspaceID(r)
+	}
+	cert, err := h.svc.IssueCert(req)
+	if err != nil {
+		writeMeshError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusCreated, cert)
+}
+
+// HandleListCerts handles GET /v2/mesh/certs
+func (h *MeshHandler) HandleListCerts(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseMeshPagination(r)
+	q := r.URL.Query()
+	filter := model.MeshCertFilter{
+		WorkspaceID: getMeshWorkspaceID(r),
+		NodeID:      q.Get("node_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListCerts(filter)
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]any{
+		"certs":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleRotateCert handles POST /v2/mesh/certs/{id}/rotate
+func (h *MeshHandler) HandleRotateCert(w http.ResponseWriter, r *http.Request, id string) {
+	cert, err := h.svc.RotateCert(id)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, cert)
+}
+
+// HandleDeleteCert handles DELETE /v2/mesh/certs/{id}
+func (h *MeshHandler) HandleDeleteCert(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCert(id); err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
