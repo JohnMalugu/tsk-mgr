@@ -372,3 +372,13 @@ func (h *MeshHandler) HandleDeleteCanary(w http.ResponseWriter, r *http.Request,
 	}
 	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGetAnalytics handles GET /v2/mesh/analytics
+func (h *MeshHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getMeshWorkspaceID(r))
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, analytics)
+}
