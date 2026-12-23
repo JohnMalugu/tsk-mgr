@@ -21,6 +21,12 @@ type IAMRepository interface {
 	CreatePolicy(pol *model.IAMPolicy) error
 	ListPoliciesByRole(roleID string) ([]model.IAMPolicy, error)
 	DeletePolicy(id string) error
+
+	CreateGrant(g *model.IAMAccessGrant) error
+	GetGrantByID(id string) (*model.IAMAccessGrant, error)
+	ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error)
+	RevokeGrant(id string, at time.Time) error
+	DeleteGrant(id string) error
 }
 
 type sqliteIAMRepository struct {
@@ -213,6 +219,143 @@ func (r *sqliteIAMRepository) DeletePolicy(id string) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("IAM policy not found: %s", id)
+	}
+	return nil
+}
+
+func scanIAMAccessGrant(row interface{ Scan(...any) error }) (*model.IAMAccessGrant, error) {
+	var g model.IAMAccessGrant
+	var grantedBy, reason sql.NullString
+	var expAt, revAt sql.NullTime
+	err := row.Scan(
+		&g.ID, &g.WorkspaceID, &g.RoleID, &g.Principal, &grantedBy,
+		&reason, &g.Status, &expAt, &g.GrantedAt, &revAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if grantedBy.Valid {
+		g.GrantedBy = grantedBy.String
+	}
+	if reason.Valid {
+		g.Reason = reason.String
+	}
+	if expAt.Valid {
+		t := expAt.Time
+		g.ExpiresAt = &t
+	}
+	if revAt.Valid {
+		t := revAt.Time
+		g.RevokedAt = &t
+	}
+	return &g, nil
+}
+
+func (r *sqliteIAMRepository) CreateGrant(g *model.IAMAccessGrant) error {
+	_, err := r.db.Exec(`
+		INSERT INTO iam_access_grants (
+			id, workspace_id, role_id, principal, granted_by, reason,
+			status, expires_at, granted_at, revoked_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		g.ID, g.WorkspaceID, g.RoleID, g.Principal, g.GrantedBy, g.Reason,
+		g.Status, g.ExpiresAt, g.GrantedAt, g.RevokedAt,
+	)
+	return err
+}
+
+func (r *sqliteIAMRepository) GetGrantByID(id string) (*model.IAMAccessGrant, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, role_id, principal, granted_by, reason,
+		       status, expires_at, granted_at, revoked_at
+		FROM iam_access_grants WHERE id = ?`, id)
+	g, err := scanIAMAccessGrant(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("access grant not found: %s", id)
+		}
+		return nil, err
+	}
+	return g, nil
+}
+
+func (r *sqliteIAMRepository) ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.RoleID != "" {
+		conds = append(conds, "role_id = ?")
+		args = append(args, filter.RoleID)
+	}
+	if filter.Principal != "" {
+		conds = append(conds, "principal = ?")
+		args = append(args, filter.Principal)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM iam_access_grants "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, role_id, principal, granted_by, reason,
+		       status, expires_at, granted_at, revoked_at
+		FROM iam_access_grants %s
+		ORDER BY granted_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.IAMAccessGrant, 0)
+	for rows.Next() {
+		g, err := scanIAMAccessGrant(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *g)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteIAMRepository) RevokeGrant(id string, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE iam_access_grants
+		SET status = ?, revoked_at = ?
+		WHERE id = ?`, model.IAMGrantRevoked, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("access grant not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteIAMRepository) DeleteGrant(id string) error {
+	res, err := r.db.Exec("DELETE FROM iam_access_grants WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("access grant not found: %s", id)
 	}
 	return nil
 }
