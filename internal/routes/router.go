@@ -630,6 +630,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Multi-Region Service Mesh, Traffic Rules, mTLS Certs, Circuit Breakers & Canaries
+	if strings.HasPrefix(r.URL.Path, "/v2/mesh") {
+		if handler.GlobalMeshHandler == nil {
+			http.Error(w, "Service mesh handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalMeshHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
