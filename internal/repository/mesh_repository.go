@@ -32,6 +32,12 @@ type MeshRepository interface {
 	ListCircuitBreakers(workspaceID, nodeID string) ([]model.MeshCircuitBreaker, error)
 	UpdateCircuitBreakerState(id string, state model.CircuitBreakerState, tripDelta int, trippedAt *time.Time) error
 	DeleteCircuitBreaker(id string) error
+
+	CreateCanary(c *model.MeshCanaryRollout) error
+	GetCanaryByID(id string) (*model.MeshCanaryRollout, error)
+	ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error)
+	UpdateCanary(c *model.MeshCanaryRollout) error
+	DeleteCanary(id string) error
 }
 
 type sqliteMeshRepository struct {
@@ -452,6 +458,130 @@ func (r *sqliteMeshRepository) DeleteCircuitBreaker(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("circuit breaker not found: %s", id)
+	}
+	return nil
+}
+
+func scanMeshCanary(row interface{ Scan(...any) error }) (*model.MeshCanaryRollout, error) {
+	var c model.MeshCanaryRollout
+	var compAt sql.NullTime
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.NodeID, &c.BaselineVersion, &c.CanaryVersion,
+		&c.CanaryWeightPct, &c.ErrorRatePct, &c.Status, &c.StartedAt, &compAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if compAt.Valid {
+		t := compAt.Time
+		c.CompletedAt = &t
+	}
+	return &c, nil
+}
+
+func (r *sqliteMeshRepository) CreateCanary(c *model.MeshCanaryRollout) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mesh_canary_rollouts (
+			id, workspace_id, node_id, baseline_version, canary_version,
+			canary_weight_pct, error_rate_pct, status, started_at, completed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.WorkspaceID, c.NodeID, c.BaselineVersion, c.CanaryVersion,
+		c.CanaryWeightPct, c.ErrorRatePct, c.Status, c.StartedAt, c.CompletedAt,
+	)
+	return err
+}
+
+func (r *sqliteMeshRepository) GetCanaryByID(id string) (*model.MeshCanaryRollout, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, node_id, baseline_version, canary_version,
+		       canary_weight_pct, error_rate_pct, status, started_at, completed_at
+		FROM mesh_canary_rollouts WHERE id = ?`, id)
+	c, err := scanMeshCanary(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("canary rollout not found: %s", id)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+func (r *sqliteMeshRepository) ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.NodeID != "" {
+		conds = append(conds, "node_id = ?")
+		args = append(args, filter.NodeID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM mesh_canary_rollouts "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, node_id, baseline_version, canary_version,
+		       canary_weight_pct, error_rate_pct, status, started_at, completed_at
+		FROM mesh_canary_rollouts %s
+		ORDER BY started_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MeshCanaryRollout, 0)
+	for rows.Next() {
+		c, err := scanMeshCanary(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *c)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteMeshRepository) UpdateCanary(c *model.MeshCanaryRollout) error {
+	res, err := r.db.Exec(`
+		UPDATE mesh_canary_rollouts
+		SET canary_weight_pct = ?, error_rate_pct = ?, status = ?, completed_at = ?
+		WHERE id = ?`,
+		c.CanaryWeightPct, c.ErrorRatePct, c.Status, c.CompletedAt, c.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("canary rollout not found: %s", c.ID)
+	}
+	return nil
+}
+
+func (r *sqliteMeshRepository) DeleteCanary(id string) error {
+	res, err := r.db.Exec("DELETE FROM mesh_canary_rollouts WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("canary rollout not found: %s", id)
 	}
 	return nil
 }
