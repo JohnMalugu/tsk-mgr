@@ -26,6 +26,12 @@ type MeshRepository interface {
 	ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error)
 	MarkCertRotated(id string, at time.Time) error
 	DeleteCert(id string) error
+
+	CreateCircuitBreaker(cb *model.MeshCircuitBreaker) error
+	GetCircuitBreakerByID(id string) (*model.MeshCircuitBreaker, error)
+	ListCircuitBreakers(workspaceID, nodeID string) ([]model.MeshCircuitBreaker, error)
+	UpdateCircuitBreakerState(id string, state model.CircuitBreakerState, tripDelta int, trippedAt *time.Time) error
+	DeleteCircuitBreaker(id string) error
 }
 
 type sqliteMeshRepository struct {
@@ -335,6 +341,117 @@ func (r *sqliteMeshRepository) DeleteCert(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("mTLS certificate not found: %s", id)
+	}
+	return nil
+}
+
+func scanMeshCircuitBreaker(row interface{ Scan(...any) error }) (*model.MeshCircuitBreaker, error) {
+	var cb model.MeshCircuitBreaker
+	var lastTrip sql.NullTime
+	err := row.Scan(
+		&cb.ID, &cb.WorkspaceID, &cb.NodeID, &cb.MaxConnections, &cb.MaxPendingRequests,
+		&cb.Consecutive5xxLimit, &cb.State, &cb.TripCount, &lastTrip, &cb.CreatedAt, &cb.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if lastTrip.Valid {
+		t := lastTrip.Time
+		cb.LastTrippedAt = &t
+	}
+	return &cb, nil
+}
+
+func (r *sqliteMeshRepository) CreateCircuitBreaker(cb *model.MeshCircuitBreaker) error {
+	_, err := r.db.Exec(`
+		INSERT INTO mesh_circuit_breakers (
+			id, workspace_id, node_id, max_connections, max_pending_requests,
+			consecutive_5xx_limit, state, trip_count, last_tripped_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cb.ID, cb.WorkspaceID, cb.NodeID, cb.MaxConnections, cb.MaxPendingRequests,
+		cb.Consecutive5xxLimit, cb.State, cb.TripCount, cb.LastTrippedAt, cb.CreatedAt, cb.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteMeshRepository) GetCircuitBreakerByID(id string) (*model.MeshCircuitBreaker, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, node_id, max_connections, max_pending_requests,
+		       consecutive_5xx_limit, state, trip_count, last_tripped_at, created_at, updated_at
+		FROM mesh_circuit_breakers WHERE id = ?`, id)
+	cb, err := scanMeshCircuitBreaker(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("circuit breaker not found: %s", id)
+		}
+		return nil, err
+	}
+	return cb, nil
+}
+
+func (r *sqliteMeshRepository) ListCircuitBreakers(workspaceID, nodeID string) ([]model.MeshCircuitBreaker, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if workspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, workspaceID)
+	}
+	if nodeID != "" {
+		conds = append(conds, "node_id = ?")
+		args = append(args, nodeID)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	rows, err := r.db.Query(fmt.Sprintf(`
+		SELECT id, workspace_id, node_id, max_connections, max_pending_requests,
+		       consecutive_5xx_limit, state, trip_count, last_tripped_at, created_at, updated_at
+		FROM mesh_circuit_breakers %s ORDER BY created_at DESC`, where), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.MeshCircuitBreaker, 0)
+	for rows.Next() {
+		cb, err := scanMeshCircuitBreaker(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *cb)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteMeshRepository) UpdateCircuitBreakerState(id string, state model.CircuitBreakerState, tripDelta int, trippedAt *time.Time) error {
+	now := time.Now().UTC()
+	var res sql.Result
+	var err error
+	if trippedAt != nil {
+		res, err = r.db.Exec(`
+			UPDATE mesh_circuit_breakers
+			SET state = ?, trip_count = trip_count + ?, last_tripped_at = ?, updated_at = ?
+			WHERE id = ?`, state, tripDelta, trippedAt, now, id)
+	} else {
+		res, err = r.db.Exec(`
+			UPDATE mesh_circuit_breakers
+			SET state = ?, updated_at = ?
+			WHERE id = ?`, state, now, id)
+	}
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("circuit breaker not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteMeshRepository) DeleteCircuitBreaker(id string) error {
+	res, err := r.db.Exec("DELETE FROM mesh_circuit_breakers WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("circuit breaker not found: %s", id)
 	}
 	return nil
 }
