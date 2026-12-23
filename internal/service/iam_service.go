@@ -20,6 +20,12 @@ type IAMService interface {
 	AddPolicy(req model.CreateIAMPolicyRequest) (*model.IAMPolicy, error)
 	ListPolicies(roleID string) ([]model.IAMPolicy, error)
 	DeletePolicy(id string) error
+
+	GrantAccess(req model.GrantAccessRequest) (*model.IAMAccessGrant, error)
+	GetGrant(id string) (*model.IAMAccessGrant, error)
+	ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error)
+	RevokeGrant(id string) (*model.IAMAccessGrant, error)
+	DeleteGrant(id string) error
 }
 
 type iamService struct {
@@ -151,4 +157,72 @@ func (s *iamService) ListPolicies(roleID string) ([]model.IAMPolicy, error) {
 
 func (s *iamService) DeletePolicy(id string) error {
 	return s.repo.DeletePolicy(id)
+}
+
+func (s *iamService) GrantAccess(req model.GrantAccessRequest) (*model.IAMAccessGrant, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	role, err := s.repo.GetRoleByID(req.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = role.WorkspaceID
+	}
+	grantedBy := strings.TrimSpace(req.GrantedBy)
+	if grantedBy == "" {
+		grantedBy = "iam-admin"
+	}
+	now := time.Now().UTC()
+	var exp *time.Time
+	if req.TTLHours > 0 {
+		t := now.Add(time.Duration(req.TTLHours) * time.Hour)
+		exp = &t
+	}
+
+	g := &model.IAMAccessGrant{
+		ID:          "iamg_" + uuid.New().String(),
+		WorkspaceID: ws,
+		RoleID:      role.ID,
+		Principal:   strings.TrimSpace(req.Principal),
+		GrantedBy:   grantedBy,
+		Reason:      strings.TrimSpace(req.Reason),
+		Status:      model.IAMGrantActive,
+		ExpiresAt:   exp,
+		GrantedAt:   now,
+	}
+	if err := s.repo.CreateGrant(g); err != nil {
+		return nil, err
+	}
+	_ = s.repo.IncrementRoleGrants(role.ID, 1)
+	return g, nil
+}
+
+func (s *iamService) GetGrant(id string) (*model.IAMAccessGrant, error) {
+	return s.repo.GetGrantByID(id)
+}
+
+func (s *iamService) ListGrants(filter model.IAMAccessGrantFilter) ([]model.IAMAccessGrant, int, error) {
+	return s.repo.ListGrants(filter)
+}
+
+func (s *iamService) RevokeGrant(id string) (*model.IAMAccessGrant, error) {
+	g, err := s.repo.GetGrantByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := s.repo.RevokeGrant(id, now); err != nil {
+		return nil, err
+	}
+	if g.Status == model.IAMGrantActive {
+		_ = s.repo.IncrementRoleGrants(g.RoleID, -1)
+	}
+	return s.repo.GetGrantByID(id)
+}
+
+func (s *iamService) DeleteGrant(id string) error {
+	return s.repo.DeleteGrant(id)
 }
