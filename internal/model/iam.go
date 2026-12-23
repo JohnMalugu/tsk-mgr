@@ -244,3 +244,60 @@ func (r *StartPrivilegedSessionRequest) Validate() error {
 	}
 	return nil
 }
+
+// IAMRoleFilter filters IAM role listing queries
+type IAMRoleFilter struct {
+	WorkspaceID string
+	RiskTier    string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// IAMAccessGrantFilter filters access grant queries
+type IAMAccessGrantFilter struct {
+	WorkspaceID string
+	RoleID      string
+	Principal   string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// IAMAccessReviewFilter filters access review queries
+type IAMAccessReviewFilter struct {
+	WorkspaceID string
+	GrantID     string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// IAMPrivilegedSessionFilter filters privileged break-glass session queries
+type IAMPrivilegedSessionFilter struct {
+	WorkspaceID string
+	RoleID      string
+	Principal   string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// IAMAnalytics summarizes workspace Zero-Trust IAM posture, MFA enforcement, and access governance
+type IAMAnalytics struct {
+	WorkspaceID              string         `json:"workspace_id"`
+	TotalRoles               int            `json:"total_roles"`
+	MFAEnforcedRoles         int            `json:"mfa_enforced_roles"`
+	MFACoveragePct           float64        `json:"mfa_coverage_pct"`
+	TotalPolicies            int            `json:"total_policies"`
+	ActiveGrants             int            `json:"active_grants"`
+	RevokedGrants            int            `json:"revoked_grants"`
+	PendingReviews           int            `json:"pending_reviews"`
+	CompletedReviews         int            `json:"completed_reviews"`
+	ReviewCompletionRatePct  float64        `json:"review_completion_rate_pct"`
+	ActivePrivilegedSessions int            `json:"active_privileged_sessions"`
+	TotalPrivilegedSessions  int            `json:"total_privileged_sessions"`
+	RiskTierBreakdown        map[string]int `json:"risk_tier_breakdown"`
+	ZeroTrustPostureScore    float64        `json:"zero_trust_posture_score"`
+	EvaluatedAt              time.Time      `json:"evaluated_at"`
+}
