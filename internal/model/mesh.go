@@ -240,3 +240,51 @@ type AdvanceCanaryRequest struct {
 	ErrorRatePct    float64             `json:"error_rate_pct"`
 	Status          CanaryRolloutStatus `json:"status,omitempty"`
 }
+
+// MeshNodeFilter filters mesh node queries
+type MeshNodeFilter struct {
+	WorkspaceID string
+	Region      string
+	Protocol    string
+	MTLSMode    string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// MeshCertFilter filters mTLS certificate queries
+type MeshCertFilter struct {
+	WorkspaceID string
+	NodeID      string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// MeshCanaryFilter filters canary rollout queries
+type MeshCanaryFilter struct {
+	WorkspaceID string
+	NodeID      string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// MeshAnalytics summarizes workspace multi-region service mesh health, mTLS coverage, and resilience
+type MeshAnalytics struct {
+	WorkspaceID           string         `json:"workspace_id"`
+	TotalNodes            int            `json:"total_nodes"`
+	HealthyNodes          int            `json:"healthy_nodes"`
+	StrictMTLSNodes       int            `json:"strict_mtls_nodes"`
+	MTLSCoveragePct       float64        `json:"mtls_coverage_pct"`
+	TotalTrafficRules     int            `json:"total_traffic_rules"`
+	ActiveCerts           int            `json:"active_certs"`
+	OpenCircuitBreakers   int            `json:"open_circuit_breakers"`
+	TotalCircuitBreakers  int            `json:"total_circuit_breakers"`
+	ActiveCanaries        int            `json:"active_canaries"`
+	PromotedCanaries      int            `json:"promoted_canaries"`
+	RolledBackCanaries    int            `json:"rolled_back_canaries"`
+	RegionBreakdown       map[string]int `json:"region_breakdown"`
+	MeshResilienceScore   float64        `json:"mesh_resilience_score"`
+	EvaluatedAt           time.Time      `json:"evaluated_at"`
+}
