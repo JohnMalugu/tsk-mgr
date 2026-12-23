@@ -149,3 +149,98 @@ func (r *GrantAccessRequest) Validate() error {
 	}
 	return nil
 }
+
+// IAMReviewStatus represents the decision state of a periodic access review
+type IAMReviewStatus string
+
+const (
+	IAMReviewPending  IAMReviewStatus = "pending"
+	IAMReviewApproved IAMReviewStatus = "approved"
+	IAMReviewRevoked  IAMReviewStatus = "revoked"
+)
+
+// IAMAccessReview records a periodic certification review of an access grant
+type IAMAccessReview struct {
+	ID          string          `json:"id"`
+	WorkspaceID string          `json:"workspace_id"`
+	GrantID     string          `json:"grant_id"`
+	Reviewer    string          `json:"reviewer"`
+	Status      IAMReviewStatus `json:"status"`
+	Notes       string          `json:"notes,omitempty"`
+	ReviewedAt  *time.Time      `json:"reviewed_at,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+// CreateAccessReviewRequest initiates a certification review for a grant
+type CreateAccessReviewRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	GrantID     string `json:"grant_id"`
+	Reviewer    string `json:"reviewer"`
+	Notes       string `json:"notes,omitempty"`
+}
+
+// Validate checks CreateAccessReviewRequest fields
+func (r *CreateAccessReviewRequest) Validate() error {
+	if strings.TrimSpace(r.GrantID) == "" {
+		return errors.New("grant_id is required")
+	}
+	if strings.TrimSpace(r.Reviewer) == "" {
+		return errors.New("reviewer is required")
+	}
+	return nil
+}
+
+// DecideAccessReviewRequest certifies or revokes a pending access review
+type DecideAccessReviewRequest struct {
+	Status IAMReviewStatus `json:"status"`
+	Notes  string          `json:"notes,omitempty"`
+}
+
+// IAMSessionStatus represents the state of a privileged break-glass session
+type IAMSessionStatus string
+
+const (
+	IAMSessionActive     IAMSessionStatus = "active"
+	IAMSessionTerminated IAMSessionStatus = "terminated"
+	IAMSessionExpired    IAMSessionStatus = "expired"
+)
+
+// IAMPrivilegedSession tracks a time-bound just-in-time (JIT) break-glass session
+type IAMPrivilegedSession struct {
+	ID            string           `json:"id"`
+	WorkspaceID   string           `json:"workspace_id"`
+	RoleID        string           `json:"role_id"`
+	Principal     string           `json:"principal"`
+	Justification string           `json:"justification"`
+	TicketRef     string           `json:"ticket_ref,omitempty"`
+	MFAVerified   bool             `json:"mfa_verified"`
+	Status        IAMSessionStatus `json:"status"`
+	StartedAt     time.Time        `json:"started_at"`
+	ExpiresAt     time.Time        `json:"expires_at"`
+	EndedAt       *time.Time       `json:"ended_at,omitempty"`
+}
+
+// StartPrivilegedSessionRequest starts a JIT break-glass privileged session
+type StartPrivilegedSessionRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	RoleID        string `json:"role_id"`
+	Principal     string `json:"principal"`
+	Justification string `json:"justification"`
+	TicketRef     string `json:"ticket_ref,omitempty"`
+	MFAVerified   bool   `json:"mfa_verified"`
+	DurationMins  int    `json:"duration_mins"`
+}
+
+// Validate checks StartPrivilegedSessionRequest fields
+func (r *StartPrivilegedSessionRequest) Validate() error {
+	if strings.TrimSpace(r.RoleID) == "" {
+		return errors.New("role_id is required")
+	}
+	if strings.TrimSpace(r.Principal) == "" {
+		return errors.New("principal is required")
+	}
+	if strings.TrimSpace(r.Justification) == "" {
+		return errors.New("justification is required")
+	}
+	return nil
+}
