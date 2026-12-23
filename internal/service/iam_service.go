@@ -1,0 +1,108 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// IAMService defines business logic for Zero-Trust IAM roles, policies, access grants, reviews, and break-glass sessions
+type IAMService interface {
+	CreateRole(req model.CreateIAMRoleRequest) (*model.IAMRole, error)
+	GetRole(id string) (*model.IAMRole, error)
+	ListRoles(filter model.IAMRoleFilter) ([]model.IAMRole, int, error)
+	UpdateRole(id string, req model.UpdateIAMRoleRequest) (*model.IAMRole, error)
+	DeleteRole(id string) error
+}
+
+type iamService struct {
+	repo repository.IAMRepository
+}
+
+// NewIAMService creates a new IAMService
+func NewIAMService(repo repository.IAMRepository) IAMService {
+	return &iamService{repo: repo}
+}
+
+func (s *iamService) CreateRole(req model.CreateIAMRoleRequest) (*model.IAMRole, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	tier := req.RiskTier
+	if tier == "" {
+		tier = model.IAMRiskMedium
+	}
+	mfa := true
+	if req.RequiresMFA != nil {
+		mfa = *req.RequiresMFA
+	}
+	maxHr := req.MaxSessionHr
+	if maxHr <= 0 {
+		maxHr = 8
+	}
+
+	role := &model.IAMRole{
+		ID:           "iamr_" + uuid.New().String(),
+		WorkspaceID:  ws,
+		Code:         "IAM-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:         strings.TrimSpace(req.Name),
+		Description:  strings.TrimSpace(req.Description),
+		RiskTier:     tier,
+		RequiresMFA:  mfa,
+		MaxSessionHr: maxHr,
+		Owner:        strings.TrimSpace(req.Owner),
+		GrantCount:   0,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := s.repo.CreateRole(role); err != nil {
+		return nil, err
+	}
+	return role, nil
+}
+
+func (s *iamService) GetRole(id string) (*model.IAMRole, error) {
+	return s.repo.GetRoleByID(id)
+}
+
+func (s *iamService) ListRoles(filter model.IAMRoleFilter) ([]model.IAMRole, int, error) {
+	return s.repo.ListRoles(filter)
+}
+
+func (s *iamService) UpdateRole(id string, req model.UpdateIAMRoleRequest) (*model.IAMRole, error) {
+	role, err := s.repo.GetRoleByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		role.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Description != nil {
+		role.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.RiskTier != nil {
+		role.RiskTier = *req.RiskTier
+	}
+	if req.RequiresMFA != nil {
+		role.RequiresMFA = *req.RequiresMFA
+	}
+	if req.MaxSessionHr != nil && *req.MaxSessionHr > 0 {
+		role.MaxSessionHr = *req.MaxSessionHr
+	}
+	if err := s.repo.UpdateRole(role); err != nil {
+		return nil, err
+	}
+	return role, nil
+}
+
+func (s *iamService) DeleteRole(id string) error {
+	return s.repo.DeleteRole(id)
+}
