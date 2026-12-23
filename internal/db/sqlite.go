@@ -5881,6 +5881,45 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	iamAccessReviewsQuery := `
+	CREATE TABLE IF NOT EXISTS iam_access_reviews (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		grant_id TEXT NOT NULL,
+		reviewer TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending',
+		notes TEXT,
+		reviewed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (grant_id) REFERENCES iam_access_grants(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(iamAccessReviewsQuery)
+	if err != nil {
+		return err
+	}
+
+	iamPrivilegedSessionsQuery := `
+	CREATE TABLE IF NOT EXISTS iam_privileged_sessions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		role_id TEXT NOT NULL,
+		principal TEXT NOT NULL,
+		justification TEXT NOT NULL,
+		ticket_ref TEXT,
+		mfa_verified BOOLEAN NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'active',
+		started_at DATETIME NOT NULL,
+		expires_at DATETIME NOT NULL,
+		ended_at DATETIME,
+		FOREIGN KEY (role_id) REFERENCES iam_roles(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(iamPrivilegedSessionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
