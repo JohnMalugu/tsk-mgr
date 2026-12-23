@@ -105,3 +105,47 @@ func (r *CreateIAMPolicyRequest) Validate() error {
 	}
 	return nil
 }
+
+// IAMGrantStatus represents the active/revoked/expired state of a role grant
+type IAMGrantStatus string
+
+const (
+	IAMGrantActive  IAMGrantStatus = "active"
+	IAMGrantRevoked IAMGrantStatus = "revoked"
+	IAMGrantExpired IAMGrantStatus = "expired"
+)
+
+// IAMAccessGrant records a principal's assignment to an IAM role
+type IAMAccessGrant struct {
+	ID          string         `json:"id"`
+	WorkspaceID string         `json:"workspace_id"`
+	RoleID      string         `json:"role_id"`
+	Principal   string         `json:"principal"`
+	GrantedBy   string         `json:"granted_by"`
+	Reason      string         `json:"reason,omitempty"`
+	Status      IAMGrantStatus `json:"status"`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty"`
+	GrantedAt   time.Time      `json:"granted_at"`
+	RevokedAt   *time.Time     `json:"revoked_at,omitempty"`
+}
+
+// GrantAccessRequest assigns an IAM role to a principal
+type GrantAccessRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	RoleID      string `json:"role_id"`
+	Principal   string `json:"principal"`
+	GrantedBy   string `json:"granted_by"`
+	Reason      string `json:"reason,omitempty"`
+	TTLHours    int    `json:"ttl_hours,omitempty"`
+}
+
+// Validate checks GrantAccessRequest fields
+func (r *GrantAccessRequest) Validate() error {
+	if strings.TrimSpace(r.RoleID) == "" {
+		return errors.New("role_id is required")
+	}
+	if strings.TrimSpace(r.Principal) == "" {
+		return errors.New("principal is required")
+	}
+	return nil
+}
