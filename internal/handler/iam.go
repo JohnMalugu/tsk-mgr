@@ -248,3 +248,141 @@ func (h *IAMHandler) HandleDeleteGrant(w http.ResponseWriter, r *http.Request, i
 	}
 	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateReview handles POST /v2/iam/reviews
+func (h *IAMHandler) HandleCreateReview(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateAccessReviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIAMWorkspaceID(r)
+	}
+	rev, err := h.svc.CreateReview(req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusCreated, rev)
+}
+
+// HandleListReviews handles GET /v2/iam/reviews
+func (h *IAMHandler) HandleListReviews(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIAMPagination(r)
+	q := r.URL.Query()
+	filter := model.IAMAccessReviewFilter{
+		WorkspaceID: getIAMWorkspaceID(r),
+		GrantID:     q.Get("grant_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListReviews(filter)
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]any{
+		"reviews": items,
+		"total":   total,
+		"limit":   limit,
+		"offset":  offset,
+	})
+}
+
+// HandleDecideReview handles POST /v2/iam/reviews/{id}/decide
+func (h *IAMHandler) HandleDecideReview(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.DecideAccessReviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	rev, err := h.svc.DecideReview(id, req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, rev)
+}
+
+// HandleDeleteReview handles DELETE /v2/iam/reviews/{id}
+func (h *IAMHandler) HandleDeleteReview(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteReview(id); err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleStartSession handles POST /v2/iam/sessions
+func (h *IAMHandler) HandleStartSession(w http.ResponseWriter, r *http.Request) {
+	var req model.StartPrivilegedSessionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeIAMError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getIAMWorkspaceID(r)
+	}
+	sess, err := h.svc.StartSession(req)
+	if err != nil {
+		writeIAMError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusCreated, sess)
+}
+
+// HandleListSessions handles GET /v2/iam/sessions
+func (h *IAMHandler) HandleListSessions(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseIAMPagination(r)
+	q := r.URL.Query()
+	filter := model.IAMPrivilegedSessionFilter{
+		WorkspaceID: getIAMWorkspaceID(r),
+		RoleID:      q.Get("role_id"),
+		Principal:   q.Get("principal"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListSessions(filter)
+	if err != nil {
+		writeIAMError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]any{
+		"sessions": items,
+		"total":    total,
+		"limit":    limit,
+		"offset":   offset,
+	})
+}
+
+// HandleGetSession handles GET /v2/iam/sessions/{id}
+func (h *IAMHandler) HandleGetSession(w http.ResponseWriter, r *http.Request, id string) {
+	sess, err := h.svc.GetSession(id)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, sess)
+}
+
+// HandleTerminateSession handles POST /v2/iam/sessions/{id}/terminate
+func (h *IAMHandler) HandleTerminateSession(w http.ResponseWriter, r *http.Request, id string) {
+	sess, err := h.svc.TerminateSession(id)
+	if err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, sess)
+}
+
+// HandleDeleteSession handles DELETE /v2/iam/sessions/{id}
+func (h *IAMHandler) HandleDeleteSession(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSession(id); err != nil {
+		writeIAMError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeIAMJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
