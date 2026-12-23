@@ -38,6 +38,8 @@ type MeshService interface {
 	ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error)
 	AdvanceCanary(id string, req model.AdvanceCanaryRequest) (*model.MeshCanaryRollout, error)
 	DeleteCanary(id string) error
+
+	GetAnalytics(workspaceID string) (*model.MeshAnalytics, error)
 }
 
 type meshService struct {
@@ -404,4 +406,11 @@ func (s *meshService) AdvanceCanary(id string, req model.AdvanceCanaryRequest) (
 
 func (s *meshService) DeleteCanary(id string) error {
 	return s.repo.DeleteCanary(id)
+}
+
+func (s *meshService) GetAnalytics(workspaceID string) (*model.MeshAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetMeshAnalytics(workspaceID)
 }
