@@ -26,6 +26,12 @@ type MeshService interface {
 	ListCerts(filter model.MeshCertFilter) ([]model.MeshMTLSCert, int, error)
 	RotateCert(id string) (*model.MeshMTLSCert, error)
 	DeleteCert(id string) error
+
+	CreateCircuitBreaker(req model.CreateCircuitBreakerRequest) (*model.MeshCircuitBreaker, error)
+	ListCircuitBreakers(workspaceID, nodeID string) ([]model.MeshCircuitBreaker, error)
+	TripCircuitBreaker(id string) (*model.MeshCircuitBreaker, error)
+	ResetCircuitBreaker(id string) (*model.MeshCircuitBreaker, error)
+	DeleteCircuitBreaker(id string) error
 }
 
 type meshService struct {
@@ -251,4 +257,71 @@ func (s *meshService) RotateCert(id string) (*model.MeshMTLSCert, error) {
 
 func (s *meshService) DeleteCert(id string) error {
 	return s.repo.DeleteCert(id)
+}
+
+func (s *meshService) CreateCircuitBreaker(req model.CreateCircuitBreakerRequest) (*model.MeshCircuitBreaker, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	node, err := s.repo.GetNodeByID(req.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = node.WorkspaceID
+	}
+	maxConn := req.MaxConnections
+	if maxConn <= 0 {
+		maxConn = 100
+	}
+	maxPend := req.MaxPendingRequests
+	if maxPend <= 0 {
+		maxPend = 50
+	}
+	lim5xx := req.Consecutive5xxLimit
+	if lim5xx <= 0 {
+		lim5xx = 5
+	}
+	now := time.Now().UTC()
+
+	cb := &model.MeshCircuitBreaker{
+		ID:                  "mshb_" + uuid.New().String(),
+		WorkspaceID:         ws,
+		NodeID:              node.ID,
+		MaxConnections:      maxConn,
+		MaxPendingRequests:  maxPend,
+		Consecutive5xxLimit: lim5xx,
+		State:               model.CircuitClosed,
+		TripCount:           0,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	if err := s.repo.CreateCircuitBreaker(cb); err != nil {
+		return nil, err
+	}
+	return cb, nil
+}
+
+func (s *meshService) ListCircuitBreakers(workspaceID, nodeID string) ([]model.MeshCircuitBreaker, error) {
+	return s.repo.ListCircuitBreakers(workspaceID, nodeID)
+}
+
+func (s *meshService) TripCircuitBreaker(id string) (*model.MeshCircuitBreaker, error) {
+	now := time.Now().UTC()
+	if err := s.repo.UpdateCircuitBreakerState(id, model.CircuitOpen, 1, &now); err != nil {
+		return nil, err
+	}
+	return s.repo.GetCircuitBreakerByID(id)
+}
+
+func (s *meshService) ResetCircuitBreaker(id string) (*model.MeshCircuitBreaker, error) {
+	if err := s.repo.UpdateCircuitBreakerState(id, model.CircuitClosed, 0, nil); err != nil {
+		return nil, err
+	}
+	return s.repo.GetCircuitBreakerByID(id)
+}
+
+func (s *meshService) DeleteCircuitBreaker(id string) error {
+	return s.repo.DeleteCircuitBreaker(id)
 }
