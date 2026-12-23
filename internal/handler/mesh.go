@@ -1,0 +1,137 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// MeshHandler exposes HTTP endpoints for Multi-Region Service Mesh, Traffic Rules, mTLS Certs, Circuit Breakers & Canaries
+type MeshHandler struct {
+	svc service.MeshService
+}
+
+// GlobalMeshHandler is the singleton handler instance
+var GlobalMeshHandler *MeshHandler
+
+// InitMeshHandler initializes the global MeshHandler singleton
+func InitMeshHandler(svc service.MeshService) {
+	GlobalMeshHandler = &MeshHandler{svc: svc}
+}
+
+func getMeshWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeMeshJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeMeshError(w http.ResponseWriter, status int, msg string) {
+	writeMeshJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseMeshPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleRegisterNode handles POST /v2/mesh/nodes
+func (h *MeshHandler) HandleRegisterNode(w http.ResponseWriter, r *http.Request) {
+	var req model.RegisterMeshNodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getMeshWorkspaceID(r)
+	}
+	node, err := h.svc.RegisterNode(req)
+	if err != nil {
+		writeMeshError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusCreated, node)
+}
+
+// HandleListNodes handles GET /v2/mesh/nodes
+func (h *MeshHandler) HandleListNodes(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseMeshPagination(r)
+	q := r.URL.Query()
+	filter := model.MeshNodeFilter{
+		WorkspaceID: getMeshWorkspaceID(r),
+		Region:      q.Get("region"),
+		Protocol:    q.Get("protocol"),
+		MTLSMode:    q.Get("mtls_mode"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListNodes(filter)
+	if err != nil {
+		writeMeshError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]any{
+		"nodes":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetNode handles GET /v2/mesh/nodes/{id}
+func (h *MeshHandler) HandleGetNode(w http.ResponseWriter, r *http.Request, id string) {
+	node, err := h.svc.GetNode(id)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, node)
+}
+
+// HandleUpdateNode handles PUT/PATCH /v2/mesh/nodes/{id}
+func (h *MeshHandler) HandleUpdateNode(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateMeshNodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeMeshError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	node, err := h.svc.UpdateNode(id, req)
+	if err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, node)
+}
+
+// HandleDeleteNode handles DELETE /v2/mesh/nodes/{id}
+func (h *MeshHandler) HandleDeleteNode(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteNode(id); err != nil {
+		writeMeshError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeMeshJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
