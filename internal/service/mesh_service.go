@@ -32,6 +32,12 @@ type MeshService interface {
 	TripCircuitBreaker(id string) (*model.MeshCircuitBreaker, error)
 	ResetCircuitBreaker(id string) (*model.MeshCircuitBreaker, error)
 	DeleteCircuitBreaker(id string) error
+
+	StartCanary(req model.CreateCanaryRolloutRequest) (*model.MeshCanaryRollout, error)
+	GetCanary(id string) (*model.MeshCanaryRollout, error)
+	ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error)
+	AdvanceCanary(id string, req model.AdvanceCanaryRequest) (*model.MeshCanaryRollout, error)
+	DeleteCanary(id string) error
 }
 
 type meshService struct {
@@ -324,4 +330,78 @@ func (s *meshService) ResetCircuitBreaker(id string) (*model.MeshCircuitBreaker,
 
 func (s *meshService) DeleteCircuitBreaker(id string) error {
 	return s.repo.DeleteCircuitBreaker(id)
+}
+
+func (s *meshService) StartCanary(req model.CreateCanaryRolloutRequest) (*model.MeshCanaryRollout, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	node, err := s.repo.GetNodeByID(req.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = node.WorkspaceID
+	}
+	baseVer := strings.TrimSpace(req.BaselineVersion)
+	if baseVer == "" {
+		baseVer = "v1.0.0"
+	}
+	weight := req.CanaryWeightPct
+	if weight <= 0 || weight > 100 {
+		weight = 10
+	}
+
+	c := &model.MeshCanaryRollout{
+		ID:              "mshk_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		NodeID:          node.ID,
+		BaselineVersion: baseVer,
+		CanaryVersion:   strings.TrimSpace(req.CanaryVersion),
+		CanaryWeightPct: weight,
+		ErrorRatePct:    0,
+		Status:          model.CanaryProgressing,
+		StartedAt:       time.Now().UTC(),
+	}
+	if err := s.repo.CreateCanary(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *meshService) GetCanary(id string) (*model.MeshCanaryRollout, error) {
+	return s.repo.GetCanaryByID(id)
+}
+
+func (s *meshService) ListCanaries(filter model.MeshCanaryFilter) ([]model.MeshCanaryRollout, int, error) {
+	return s.repo.ListCanaries(filter)
+}
+
+func (s *meshService) AdvanceCanary(id string, req model.AdvanceCanaryRequest) (*model.MeshCanaryRollout, error) {
+	c, err := s.repo.GetCanaryByID(id)
+	if err != nil {
+		return nil, err
+	}
+	c.ErrorRatePct = req.ErrorRatePct
+	if req.CanaryWeightPct >= 0 && req.CanaryWeightPct <= 100 {
+		c.CanaryWeightPct = req.CanaryWeightPct
+	}
+	if req.Status != "" {
+		c.Status = req.Status
+	} else if c.CanaryWeightPct >= 100 {
+		c.Status = model.CanaryPromoted
+	}
+	if c.Status == model.CanaryPromoted || c.Status == model.CanaryRolledBack {
+		now := time.Now().UTC()
+		c.CompletedAt = &now
+	}
+	if err := s.repo.UpdateCanary(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *meshService) DeleteCanary(id string) error {
+	return s.repo.DeleteCanary(id)
 }
