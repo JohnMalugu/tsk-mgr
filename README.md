@@ -686,6 +686,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/iam/reviews`, `DELETE /v2/iam/reviews/{id}`, and `POST /v2/iam/reviews/{id}/decide` to conduct periodic access certifications with automatic grant revocation when rejected
 - `GET|POST /v2/iam/sessions`, `GET|DELETE /v2/iam/sessions/{id}`, and `POST /v2/iam/sessions/{id}/terminate` to manage MFA-gated just-in-time (JIT) privileged break-glass sessions
 - `GET /v2/iam/analytics?workspace_id={id}` for executive Zero-Trust IAM posture reporting, MFA coverage %, active grants, review completion rate %, active break-glass sessions, risk tier breakdown, and composite Zero-Trust Posture Score (0–100)
+- `GET|POST /v2/mesh/nodes`, `GET|PUT|PATCH|DELETE /v2/mesh/nodes/{id}`, `GET|POST /v2/mesh/nodes/{id}/rules`, and `DELETE /v2/mesh/rules/{id}` to register multi-region service mesh workloads (`http`, `grpc`, `tcp`, `http2`), enforce mTLS modes, and configure weighted L7 traffic routing rules
+- `GET|POST /v2/mesh/certs`, `DELETE /v2/mesh/certs/{id}`, and `POST /v2/mesh/certs/{id}/rotate` to issue and rotate SPIFFE X.509 mTLS certificates
+- `GET|POST /v2/mesh/circuit-breakers`, `DELETE /v2/mesh/circuit-breakers/{id}`, `POST /v2/mesh/circuit-breakers/{id}/trip`, and `POST /v2/mesh/circuit-breakers/{id}/reset` to manage outlier detection and circuit-breaker state transitions
+- `GET|POST /v2/mesh/canaries`, `GET|DELETE /v2/mesh/canaries/{id}`, and `POST /v2/mesh/canaries/{id}/advance` to orchestrate progressive canary traffic shifts, promotions, and rollbacks
+- `GET /v2/mesh/analytics?workspace_id={id}` for executive Service Mesh posture reporting, strict mTLS coverage %, active certs, open circuit breakers, canary promotion metrics, regional breakdown, and composite Mesh Resilience Score (0–100)
 
 ## Current limitations
 
