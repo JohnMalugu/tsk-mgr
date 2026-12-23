@@ -620,6 +620,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Zero-Trust IAM, Policies, Access Reviews & Privileged Sessions
+	if strings.HasPrefix(r.URL.Path, "/v2/iam") {
+		if handler.GlobalIAMHandler == nil {
+			http.Error(w, "IAM handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalIAMHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
