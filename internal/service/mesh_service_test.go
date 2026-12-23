@@ -1,6 +1,7 @@
 package service
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/db"
@@ -83,5 +84,99 @@ func TestMesh_NodesTrafficRulesAndMTLSRotation(t *testing.T) {
 
 	if err := svc.DeleteTrafficRule(rule.ID); err != nil {
 		t.Fatalf("DeleteTrafficRule failed: %v", err)
+	}
+}
+
+func TestMesh_CircuitBreakersCanariesAnalyticsAndConcurrency(t *testing.T) {
+	svc := setupMeshTestService(t)
+
+	n1, err := svc.RegisterNode(model.RegisterMeshNodeRequest{
+		WorkspaceID: "ws_mesh2",
+		ServiceName: "ledger-svc",
+		Region:      "eu-west-1",
+		MTLSMode:    model.MeshMTLSStrict,
+	})
+	if err != nil {
+		t.Fatalf("RegisterNode n1 failed: %v", err)
+	}
+
+	// Circuit breaker trip & reset
+	cb, err := svc.CreateCircuitBreaker(model.CreateCircuitBreakerRequest{
+		NodeID:              n1.ID,
+		MaxConnections:      200,
+		MaxPendingRequests:  100,
+		Consecutive5xxLimit: 3,
+	})
+	if err != nil || cb.State != model.CircuitClosed {
+		t.Fatalf("CreateCircuitBreaker failed: err=%v cb=%+v", err, cb)
+	}
+	tripped, err := svc.TripCircuitBreaker(cb.ID)
+	if err != nil || tripped.State != model.CircuitOpen || tripped.TripCount != 1 {
+		t.Fatalf("TripCircuitBreaker failed: err=%v cb=%+v", err, tripped)
+	}
+	reset, err := svc.ResetCircuitBreaker(cb.ID)
+	if err != nil || reset.State != model.CircuitClosed {
+		t.Fatalf("ResetCircuitBreaker failed: err=%v cb=%+v", err, reset)
+	}
+
+	// Canary rollout promotion
+	canary, err := svc.StartCanary(model.CreateCanaryRolloutRequest{
+		NodeID:          n1.ID,
+		BaselineVersion: "v2.0.0",
+		CanaryVersion:   "v2.1.0",
+		CanaryWeightPct: 20,
+	})
+	if err != nil || canary.Status != model.CanaryProgressing {
+		t.Fatalf("StartCanary failed: err=%v canary=%+v", err, canary)
+	}
+	promoted, err := svc.AdvanceCanary(canary.ID, model.AdvanceCanaryRequest{
+		CanaryWeightPct: 100,
+		ErrorRatePct:    0.02,
+	})
+	if err != nil || promoted.Status != model.CanaryPromoted || promoted.CompletedAt == nil {
+		t.Fatalf("AdvanceCanary failed: err=%v canary=%+v", err, promoted)
+	}
+
+	// Concurrent traffic rules creation
+	var wg sync.WaitGroup
+	errCh := make(chan error, 5)
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.AddTrafficRule(model.CreateTrafficRuleRequest{
+				NodeID:       n1.ID,
+				Name:         "ConcurrentRule",
+				TargetSubset: "v2",
+				WeightPct:    50,
+			})
+			if err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent AddTrafficRule error: %v", err)
+	}
+
+	// Analytics
+	analytics, err := svc.GetAnalytics("ws_mesh2")
+	if err != nil {
+		t.Fatalf("GetAnalytics failed: %v", err)
+	}
+	if analytics.TotalNodes != 1 || analytics.MTLSCoveragePct != 100 || analytics.TotalTrafficRules != 5 || analytics.OpenCircuitBreakers != 0 || analytics.PromotedCanaries != 1 {
+		t.Fatalf("unexpected mesh analytics: %+v", analytics)
+	}
+	if analytics.MeshResilienceScore != 100 {
+		t.Fatalf("expected 100 MeshResilienceScore, got %v", analytics.MeshResilienceScore)
+	}
+
+	if err := svc.DeleteCircuitBreaker(cb.ID); err != nil {
+		t.Fatalf("DeleteCircuitBreaker failed: %v", err)
+	}
+	if err := svc.DeleteCanary(canary.ID); err != nil {
+		t.Fatalf("DeleteCanary failed: %v", err)
 	}
 }
