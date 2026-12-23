@@ -39,6 +39,8 @@ type IAMRepository interface {
 	ListSessions(filter model.IAMPrivilegedSessionFilter) ([]model.IAMPrivilegedSession, int, error)
 	TerminateSession(id string, at time.Time) error
 	DeleteSession(id string) error
+
+	GetIAMAnalytics(workspaceID string) (*model.IAMAnalytics, error)
 }
 
 type sqliteIAMRepository struct {
@@ -622,4 +624,63 @@ func (r *sqliteIAMRepository) DeleteSession(id string) error {
 		return fmt.Errorf("privileged session not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteIAMRepository) GetIAMAnalytics(workspaceID string) (*model.IAMAnalytics, error) {
+	a := &model.IAMAnalytics{
+		WorkspaceID:       workspaceID,
+		RiskTierBreakdown: make(map[string]int),
+		EvaluatedAt:       time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_roles WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalRoles)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_roles WHERE workspace_id = ? AND requires_mfa = 1`, workspaceID).Scan(&a.MFAEnforcedRoles)
+	if a.TotalRoles > 0 {
+		a.MFACoveragePct = (float64(a.MFAEnforcedRoles) / float64(a.TotalRoles)) * 100.0
+	}
+
+	rtRows, err := r.db.Query(`SELECT risk_tier, COUNT(*) FROM iam_roles WHERE workspace_id = ? GROUP BY risk_tier`, workspaceID)
+	if err == nil {
+		defer rtRows.Close()
+		for rtRows.Next() {
+			var rt string
+			var cnt int
+			if err := rtRows.Scan(&rt, &cnt); err == nil {
+				a.RiskTierBreakdown[rt] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_policies WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPolicies)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_access_grants WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActiveGrants)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_access_grants WHERE workspace_id = ? AND status = 'revoked'`, workspaceID).Scan(&a.RevokedGrants)
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_access_reviews WHERE workspace_id = ? AND status = 'pending'`, workspaceID).Scan(&a.PendingReviews)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_access_reviews WHERE workspace_id = ? AND status != 'pending'`, workspaceID).Scan(&a.CompletedReviews)
+	totalReviews := a.PendingReviews + a.CompletedReviews
+	if totalReviews > 0 {
+		a.ReviewCompletionRatePct = (float64(a.CompletedReviews) / float64(totalReviews)) * 100.0
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_privileged_sessions WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPrivilegedSessions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM iam_privileged_sessions WHERE workspace_id = ? AND status = 'active'`, workspaceID).Scan(&a.ActivePrivilegedSessions)
+
+	// Composite Zero-Trust Posture Score (0-100)
+	mfaScore := 100.0
+	if a.TotalRoles > 0 {
+		mfaScore = a.MFACoveragePct
+	}
+	reviewScore := 100.0
+	if totalReviews > 0 {
+		reviewScore = a.ReviewCompletionRatePct
+	}
+	score := 0.5*mfaScore + 0.5*reviewScore - float64(a.ActivePrivilegedSessions)*5.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.ZeroTrustPostureScore = score
+	return a, nil
 }
