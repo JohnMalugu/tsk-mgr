@@ -331,6 +331,10 @@ func main() {
 	iamSvc := service.NewIAMService(iamRepo)
 	handler.InitIAMHandler(iamSvc)
 
+	meshRepo := repository.NewMeshRepository(sqliteDB)
+	meshSvc := service.NewMeshService(meshRepo)
+	handler.InitMeshHandler(meshSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
