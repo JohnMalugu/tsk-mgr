@@ -59,3 +59,49 @@ type UpdateIAMRoleRequest struct {
 	RequiresMFA  *bool        `json:"requires_mfa,omitempty"`
 	MaxSessionHr *int         `json:"max_session_hr,omitempty"`
 }
+
+// IAMPolicyEffect represents whether a policy rule allows or denies an action
+type IAMPolicyEffect string
+
+const (
+	IAMPolicyAllow IAMPolicyEffect = "allow"
+	IAMPolicyDeny  IAMPolicyEffect = "deny"
+)
+
+// IAMPolicy defines a fine-grained least-privilege policy rule attached to a role
+type IAMPolicy struct {
+	ID          string          `json:"id"`
+	WorkspaceID string          `json:"workspace_id"`
+	RoleID      string          `json:"role_id"`
+	Name        string          `json:"name"`
+	Effect      IAMPolicyEffect `json:"effect"`
+	Resource    string          `json:"resource"`
+	Action      string          `json:"action"`
+	Condition   string          `json:"condition,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+// CreateIAMPolicyRequest attaches a policy rule to an IAM role
+type CreateIAMPolicyRequest struct {
+	WorkspaceID string          `json:"workspace_id"`
+	RoleID      string          `json:"role_id"`
+	Name        string          `json:"name"`
+	Effect      IAMPolicyEffect `json:"effect,omitempty"`
+	Resource    string          `json:"resource"`
+	Action      string          `json:"action"`
+	Condition   string          `json:"condition,omitempty"`
+}
+
+// Validate checks CreateIAMPolicyRequest fields
+func (r *CreateIAMPolicyRequest) Validate() error {
+	if strings.TrimSpace(r.RoleID) == "" {
+		return errors.New("role_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("policy name is required")
+	}
+	if strings.TrimSpace(r.Resource) == "" || strings.TrimSpace(r.Action) == "" {
+		return errors.New("resource and action are required")
+	}
+	return nil
+}
