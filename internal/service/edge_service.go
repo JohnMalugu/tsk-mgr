@@ -16,6 +16,10 @@ type EdgeService interface {
 	ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error)
 	UpdateDistribution(id string, req model.UpdateEdgeDistributionRequest) (*model.EdgeDistribution, error)
 	DeleteDistribution(id string) error
+
+	AddCacheRule(req model.CreateEdgeCacheRuleRequest) (*model.EdgeCacheRule, error)
+	ListCacheRules(distID string) ([]model.EdgeCacheRule, error)
+	DeleteCacheRule(id string) error
 }
 
 type edgeService struct {
@@ -98,4 +102,54 @@ func (s *edgeService) UpdateDistribution(id string, req model.UpdateEdgeDistribu
 
 func (s *edgeService) DeleteDistribution(id string) error {
 	return s.repo.DeleteDistribution(id)
+}
+
+func (s *edgeService) AddCacheRule(req model.CreateEdgeCacheRuleRequest) (*model.EdgeCacheRule, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDistributionByID(req.DistributionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = d.WorkspaceID
+	}
+	ttl := req.TTLSeconds
+	if ttl <= 0 {
+		ttl = 3600
+	}
+	swr := req.StaleWhileReval
+	if swr < 0 {
+		swr = 60
+	}
+	brotli := true
+	if req.BrotliEnabled != nil {
+		brotli = *req.BrotliEnabled
+	}
+
+	rule := &model.EdgeCacheRule{
+		ID:              "edgc_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		DistributionID:  d.ID,
+		PathPattern:     strings.TrimSpace(req.PathPattern),
+		TTLSeconds:      ttl,
+		StaleWhileReval: swr,
+		BrotliEnabled:   brotli,
+		BypassOnCookie:  req.BypassOnCookie,
+		CreatedAt:       time.Now().UTC(),
+	}
+	if err := s.repo.CreateCacheRule(rule); err != nil {
+		return nil, err
+	}
+	return rule, nil
+}
+
+func (s *edgeService) ListCacheRules(distID string) ([]model.EdgeCacheRule, error) {
+	return s.repo.ListCacheRulesByDist(distID)
+}
+
+func (s *edgeService) DeleteCacheRule(id string) error {
+	return s.repo.DeleteCacheRule(id)
 }
