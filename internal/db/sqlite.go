@@ -6688,6 +6688,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_mesh_cb_node ON mesh_circuit_breakers(node_id);
 	CREATE INDEX IF NOT EXISTS idx_mesh_cb_ws_state ON mesh_circuit_breakers(workspace_id, state);
 	CREATE INDEX IF NOT EXISTS idx_mesh_canary_ws_status ON mesh_canary_rollouts(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_edge_dist_ws_status ON edge_distributions(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_edge_cache_dist ON edge_cache_rules(distribution_id);
+	CREATE INDEX IF NOT EXISTS idx_edge_waf_dist ON edge_waf_policies(distribution_id, priority ASC);
+	CREATE INDEX IF NOT EXISTS idx_edge_geo_dist ON edge_geo_rules(distribution_id);
+	CREATE INDEX IF NOT EXISTS idx_edge_purge_ws_status ON edge_purge_jobs(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
