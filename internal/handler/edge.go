@@ -346,3 +346,13 @@ func (h *EdgeHandler) HandleDeletePurgeJob(w http.ResponseWriter, r *http.Reques
 	}
 	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGetAnalytics handles GET /v2/edge/analytics
+func (h *EdgeHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getEdgeWorkspaceID(r))
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, analytics)
+}
