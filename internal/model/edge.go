@@ -151,3 +151,75 @@ func (r *CreateEdgeWAFPolicyRequest) Validate() error {
 	}
 	return nil
 }
+
+// EdgeGeoRule controls geographic routing or access restriction for a distribution
+type EdgeGeoRule struct {
+	ID             string    `json:"id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	DistributionID string    `json:"distribution_id"`
+	CountryCodes   string    `json:"country_codes"`
+	TargetOrigin   string    `json:"target_origin"`
+	Mode           string    `json:"mode"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// CreateEdgeGeoRuleRequest configures a geo-routing or geo-blocking rule
+type CreateEdgeGeoRuleRequest struct {
+	WorkspaceID    string `json:"workspace_id"`
+	DistributionID string `json:"distribution_id"`
+	CountryCodes   string `json:"country_codes"`
+	TargetOrigin   string `json:"target_origin,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+}
+
+// Validate checks CreateEdgeGeoRuleRequest fields
+func (r *CreateEdgeGeoRuleRequest) Validate() error {
+	if strings.TrimSpace(r.DistributionID) == "" {
+		return errors.New("distribution_id is required")
+	}
+	if strings.TrimSpace(r.CountryCodes) == "" {
+		return errors.New("country_codes is required")
+	}
+	return nil
+}
+
+// EdgePurgeStatus represents the propagation state of a global cache invalidation job
+type EdgePurgeStatus string
+
+const (
+	EdgePurgePending   EdgePurgeStatus = "pending"
+	EdgePurgeCompleted EdgePurgeStatus = "completed"
+	EdgePurgeFailed    EdgePurgeStatus = "failed"
+)
+
+// EdgePurgeJob tracks a global cache invalidation request across edge PoPs
+type EdgePurgeJob struct {
+	ID             string          `json:"id"`
+	WorkspaceID    string          `json:"workspace_id"`
+	DistributionID string          `json:"distribution_id"`
+	PurgePaths     string          `json:"purge_paths"`
+	RequestedBy    string          `json:"requested_by"`
+	Status         EdgePurgeStatus `json:"status"`
+	PoPsInvalidated int            `json:"pops_invalidated"`
+	CreatedAt      time.Time       `json:"created_at"`
+	CompletedAt    *time.Time      `json:"completed_at,omitempty"`
+}
+
+// CreateEdgePurgeRequest initiates a global edge cache purge
+type CreateEdgePurgeRequest struct {
+	WorkspaceID    string `json:"workspace_id"`
+	DistributionID string `json:"distribution_id"`
+	PurgePaths     string `json:"purge_paths"`
+	RequestedBy    string `json:"requested_by,omitempty"`
+}
+
+// Validate checks CreateEdgePurgeRequest fields
+func (r *CreateEdgePurgeRequest) Validate() error {
+	if strings.TrimSpace(r.DistributionID) == "" {
+		return errors.New("distribution_id is required")
+	}
+	if strings.TrimSpace(r.PurgePaths) == "" {
+		return errors.New("purge_paths is required")
+	}
+	return nil
+}
