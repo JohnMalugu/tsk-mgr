@@ -36,6 +36,8 @@ type EdgeRepository interface {
 	ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error)
 	CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int, at time.Time) error
 	DeletePurgeJob(id string) error
+
+	GetEdgeAnalytics(workspaceID string) (*model.EdgeAnalytics, error)
 }
 
 type sqliteEdgeRepository struct {
@@ -484,4 +486,64 @@ func (r *sqliteEdgeRepository) DeletePurgeJob(id string) error {
 		return fmt.Errorf("purge job not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteEdgeRepository) GetEdgeAnalytics(workspaceID string) (*model.EdgeAnalytics, error) {
+	a := &model.EdgeAnalytics{
+		WorkspaceID:  workspaceID,
+		TLSBreakdown: make(map[string]int),
+		EvaluatedAt:  time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_distributions WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalDistributions)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_distributions WHERE workspace_id = ? AND status = 'deployed'`, workspaceID).Scan(&a.DeployedDists)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_distributions WHERE workspace_id = ? AND http3_enabled = 1`, workspaceID).Scan(&a.HTTP3EnabledDists)
+
+	var avgHit sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(cache_hit_ratio) FROM edge_distributions WHERE workspace_id = ?`, workspaceID).Scan(&avgHit)
+	if avgHit.Valid {
+		a.AvgCacheHitRatio = avgHit.Float64
+	}
+
+	tlsRows, err := r.db.Query(`SELECT min_tls, COUNT(*) FROM edge_distributions WHERE workspace_id = ? GROUP BY min_tls`, workspaceID)
+	if err == nil {
+		defer tlsRows.Close()
+		for tlsRows.Next() {
+			var tls string
+			var cnt int
+			if err := tlsRows.Scan(&tls, &cnt); err == nil {
+				a.TLSBreakdown[tls] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_cache_rules WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalCacheRules)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_waf_policies WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalWAFPolicies)
+	var sumBlocks sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(blocked_count) FROM edge_waf_policies WHERE workspace_id = ?`, workspaceID).Scan(&sumBlocks)
+	if sumBlocks.Valid {
+		a.TotalWAFBlocks = sumBlocks.Int64
+	}
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_geo_rules WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalGeoRules)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_purge_jobs WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalPurgeJobs)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM edge_purge_jobs WHERE workspace_id = ? AND status = 'completed'`, workspaceID).Scan(&a.CompletedPurges)
+
+	// Composite Edge Performance Index (0-100)
+	http3Pct := 100.0
+	if a.TotalDistributions > 0 {
+		http3Pct = (float64(a.HTTP3EnabledDists) / float64(a.TotalDistributions)) * 100.0
+	}
+	hitPct := a.AvgCacheHitRatio
+	if a.TotalDistributions == 0 {
+		hitPct = 100.0
+	}
+	score := 0.6*hitPct + 0.4*http3Pct
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.EdgePerformanceIdx = score
+	return a, nil
 }
