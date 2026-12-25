@@ -16,6 +16,10 @@ type EdgeRepository interface {
 	ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error)
 	UpdateDistribution(d *model.EdgeDistribution) error
 	DeleteDistribution(id string) error
+
+	CreateCacheRule(rule *model.EdgeCacheRule) error
+	ListCacheRulesByDist(distID string) ([]model.EdgeCacheRule, error)
+	DeleteCacheRule(id string) error
 }
 
 type sqliteEdgeRepository struct {
@@ -149,6 +153,53 @@ func (r *sqliteEdgeRepository) DeleteDistribution(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("edge distribution not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteEdgeRepository) CreateCacheRule(rule *model.EdgeCacheRule) error {
+	_, err := r.db.Exec(`
+		INSERT INTO edge_cache_rules (
+			id, workspace_id, distribution_id, path_pattern, ttl_seconds,
+			stale_while_revalidate_sec, brotli_enabled, bypass_on_cookie, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rule.ID, rule.WorkspaceID, rule.DistributionID, rule.PathPattern, rule.TTLSeconds,
+		rule.StaleWhileReval, rule.BrotliEnabled, rule.BypassOnCookie, rule.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteEdgeRepository) ListCacheRulesByDist(distID string) ([]model.EdgeCacheRule, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, distribution_id, path_pattern, ttl_seconds,
+		       stale_while_revalidate_sec, brotli_enabled, bypass_on_cookie, created_at
+		FROM edge_cache_rules WHERE distribution_id = ? ORDER BY created_at DESC`, distID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EdgeCacheRule, 0)
+	for rows.Next() {
+		var rule model.EdgeCacheRule
+		if err := rows.Scan(
+			&rule.ID, &rule.WorkspaceID, &rule.DistributionID, &rule.PathPattern, &rule.TTLSeconds,
+			&rule.StaleWhileReval, &rule.BrotliEnabled, &rule.BypassOnCookie, &rule.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, rule)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteEdgeRepository) DeleteCacheRule(id string) error {
+	res, err := r.db.Exec("DELETE FROM edge_cache_rules WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("edge cache rule not found: %s", id)
 	}
 	return nil
 }
