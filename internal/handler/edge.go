@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -355,4 +356,130 @@ func (h *EdgeHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeEdgeJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/edge/* requests
+func (h *EdgeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/edge")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "distributions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateDistribution(w, r)
+		case http.MethodGet:
+			h.HandleListDistributions(w, r)
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "distributions":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetDistribution(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateDistribution(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteDistribution(w, r, parts[1])
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "distributions" && parts[2] == "cache-rules":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleAddCacheRule(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListCacheRules(w, r, parts[1])
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "cache-rules":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteCacheRule(w, r, parts[1])
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "distributions" && parts[2] == "geo-rules":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateGeoRule(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListGeoRules(w, r, parts[1])
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "geo-rules":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteGeoRule(w, r, parts[1])
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "waf":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateWAFPolicy(w, r)
+		case http.MethodGet:
+			h.HandleListWAFPolicies(w, r)
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "waf":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteWAFPolicy(w, r, parts[1])
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "waf" && parts[2] == "block":
+		if r.Method == http.MethodPost {
+			h.HandleRecordWAFBlock(w, r, parts[1])
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "purges":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleSubmitPurge(w, r)
+		case http.MethodGet:
+			h.HandleListPurgeJobs(w, r)
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "purges":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetPurgeJob(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeletePurgeJob(w, r, parts[1])
+		default:
+			writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "purges" && parts[2] == "complete":
+		if r.Method == http.MethodPost {
+			h.HandleCompletePurgeJob(w, r, parts[1])
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeEdgeError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeEdgeError(w, http.StatusNotFound, "edge CDN endpoint not found")
+	}
 }
