@@ -20,6 +20,11 @@ type EdgeService interface {
 	AddCacheRule(req model.CreateEdgeCacheRuleRequest) (*model.EdgeCacheRule, error)
 	ListCacheRules(distID string) ([]model.EdgeCacheRule, error)
 	DeleteCacheRule(id string) error
+
+	CreateWAFPolicy(req model.CreateEdgeWAFPolicyRequest) (*model.EdgeWAFPolicy, error)
+	ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error)
+	RecordWAFBlock(id string, count int64) (*model.EdgeWAFPolicy, error)
+	DeleteWAFPolicy(id string) error
 }
 
 type edgeService struct {
@@ -152,4 +157,61 @@ func (s *edgeService) ListCacheRules(distID string) ([]model.EdgeCacheRule, erro
 
 func (s *edgeService) DeleteCacheRule(id string) error {
 	return s.repo.DeleteCacheRule(id)
+}
+
+func (s *edgeService) CreateWAFPolicy(req model.CreateEdgeWAFPolicyRequest) (*model.EdgeWAFPolicy, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDistributionByID(req.DistributionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = d.WorkspaceID
+	}
+	act := req.Action
+	if act == "" {
+		act = model.EdgeWAFBlock
+	}
+	prio := req.Priority
+	if prio <= 0 {
+		prio = 100
+	}
+
+	p := &model.EdgeWAFPolicy{
+		ID:             "edgw_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		DistributionID: d.ID,
+		Name:           strings.TrimSpace(req.Name),
+		RuleExpr:       strings.TrimSpace(req.RuleExpr),
+		Action:         act,
+		Priority:       prio,
+		Enabled:        true,
+		BlockedCount:   0,
+		CreatedAt:      time.Now().UTC(),
+	}
+	if err := s.repo.CreateWAFPolicy(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *edgeService) ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error) {
+	return s.repo.ListWAFPolicies(workspaceID, distID)
+}
+
+func (s *edgeService) RecordWAFBlock(id string, count int64) (*model.EdgeWAFPolicy, error) {
+	if count <= 0 {
+		count = 1
+	}
+	if err := s.repo.IncrementWAFBlocks(id, count); err != nil {
+		return nil, err
+	}
+	return s.repo.GetWAFPolicyByID(id)
+}
+
+func (s *edgeService) DeleteWAFPolicy(id string) error {
+	return s.repo.DeleteWAFPolicy(id)
 }
