@@ -26,6 +26,10 @@ type EdgeRepository interface {
 	ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error)
 	IncrementWAFBlocks(id string, delta int64) error
 	DeleteWAFPolicy(id string) error
+
+	CreateGeoRule(g *model.EdgeGeoRule) error
+	ListGeoRulesByDist(distID string) ([]model.EdgeGeoRule, error)
+	DeleteGeoRule(id string) error
 }
 
 type sqliteEdgeRepository struct {
@@ -299,6 +303,53 @@ func (r *sqliteEdgeRepository) DeleteWAFPolicy(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("WAF policy not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteEdgeRepository) CreateGeoRule(g *model.EdgeGeoRule) error {
+	_, err := r.db.Exec(`
+		INSERT INTO edge_geo_rules (
+			id, workspace_id, distribution_id, country_codes, target_origin, mode, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		g.ID, g.WorkspaceID, g.DistributionID, g.CountryCodes, g.TargetOrigin, g.Mode, g.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteEdgeRepository) ListGeoRulesByDist(distID string) ([]model.EdgeGeoRule, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, distribution_id, country_codes, target_origin, mode, created_at
+		FROM edge_geo_rules WHERE distribution_id = ? ORDER BY created_at DESC`, distID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EdgeGeoRule, 0)
+	for rows.Next() {
+		var g model.EdgeGeoRule
+		var target sql.NullString
+		if err := rows.Scan(
+			&g.ID, &g.WorkspaceID, &g.DistributionID, &g.CountryCodes, &target, &g.Mode, &g.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if target.Valid {
+			g.TargetOrigin = target.String
+		}
+		items = append(items, g)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteEdgeRepository) DeleteGeoRule(id string) error {
+	res, err := r.db.Exec("DELETE FROM edge_geo_rules WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("geo rule not found: %s", id)
 	}
 	return nil
 }
