@@ -6045,6 +6045,25 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	edgeCacheRulesQuery := `
+	CREATE TABLE IF NOT EXISTS edge_cache_rules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		distribution_id TEXT NOT NULL,
+		path_pattern TEXT NOT NULL,
+		ttl_seconds INTEGER NOT NULL DEFAULT 3600,
+		stale_while_revalidate_sec INTEGER NOT NULL DEFAULT 60,
+		brotli_enabled BOOLEAN NOT NULL DEFAULT 1,
+		bypass_on_cookie BOOLEAN NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (distribution_id) REFERENCES edge_distributions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(edgeCacheRulesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
