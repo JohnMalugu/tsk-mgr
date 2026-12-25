@@ -25,6 +25,10 @@ type EdgeService interface {
 	ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error)
 	RecordWAFBlock(id string, count int64) (*model.EdgeWAFPolicy, error)
 	DeleteWAFPolicy(id string) error
+
+	CreateGeoRule(req model.CreateEdgeGeoRuleRequest) (*model.EdgeGeoRule, error)
+	ListGeoRules(distID string) ([]model.EdgeGeoRule, error)
+	DeleteGeoRule(id string) error
 }
 
 type edgeService struct {
@@ -214,4 +218,44 @@ func (s *edgeService) RecordWAFBlock(id string, count int64) (*model.EdgeWAFPoli
 
 func (s *edgeService) DeleteWAFPolicy(id string) error {
 	return s.repo.DeleteWAFPolicy(id)
+}
+
+func (s *edgeService) CreateGeoRule(req model.CreateEdgeGeoRuleRequest) (*model.EdgeGeoRule, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDistributionByID(req.DistributionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = d.WorkspaceID
+	}
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = "route"
+	}
+
+	g := &model.EdgeGeoRule{
+		ID:             "edgg_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		DistributionID: d.ID,
+		CountryCodes:   strings.TrimSpace(req.CountryCodes),
+		TargetOrigin:   strings.TrimSpace(req.TargetOrigin),
+		Mode:           mode,
+		CreatedAt:      time.Now().UTC(),
+	}
+	if err := s.repo.CreateGeoRule(g); err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+func (s *edgeService) ListGeoRules(distID string) ([]model.EdgeGeoRule, error) {
+	return s.repo.ListGeoRulesByDist(distID)
+}
+
+func (s *edgeService) DeleteGeoRule(id string) error {
+	return s.repo.DeleteGeoRule(id)
 }
