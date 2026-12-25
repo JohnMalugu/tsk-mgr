@@ -35,6 +35,8 @@ type EdgeService interface {
 	ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error)
 	CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int) (*model.EdgePurgeJob, error)
 	DeletePurgeJob(id string) error
+
+	GetAnalytics(workspaceID string) (*model.EdgeAnalytics, error)
 }
 
 type edgeService struct {
@@ -322,4 +324,11 @@ func (s *edgeService) CompletePurgeJob(id string, status model.EdgePurgeStatus, 
 
 func (s *edgeService) DeletePurgeJob(id string) error {
 	return s.repo.DeletePurgeJob(id)
+}
+
+func (s *edgeService) GetAnalytics(workspaceID string) (*model.EdgeAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetEdgeAnalytics(workspaceID)
 }
