@@ -68,3 +68,38 @@ type UpdateEdgeDistributionRequest struct {
 	CacheHitRatio *float64        `json:"cache_hit_ratio,omitempty"`
 	Status        *EdgeDistStatus `json:"status,omitempty"`
 }
+
+// EdgeCacheRule defines path-based TTL, stale-while-revalidate, and compression behavior at the edge
+type EdgeCacheRule struct {
+	ID              string    `json:"id"`
+	WorkspaceID     string    `json:"workspace_id"`
+	DistributionID  string    `json:"distribution_id"`
+	PathPattern     string    `json:"path_pattern"`
+	TTLSeconds      int       `json:"ttl_seconds"`
+	StaleWhileReval int       `json:"stale_while_revalidate_sec"`
+	BrotliEnabled   bool      `json:"brotli_enabled"`
+	BypassOnCookie  bool      `json:"bypass_on_cookie"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// CreateEdgeCacheRuleRequest attaches a caching behavior rule to an edge distribution
+type CreateEdgeCacheRuleRequest struct {
+	WorkspaceID     string `json:"workspace_id"`
+	DistributionID  string `json:"distribution_id"`
+	PathPattern     string `json:"path_pattern"`
+	TTLSeconds      int    `json:"ttl_seconds"`
+	StaleWhileReval int    `json:"stale_while_revalidate_sec"`
+	BrotliEnabled   *bool  `json:"brotli_enabled,omitempty"`
+	BypassOnCookie  bool   `json:"bypass_on_cookie"`
+}
+
+// Validate checks CreateEdgeCacheRuleRequest fields
+func (r *CreateEdgeCacheRuleRequest) Validate() error {
+	if strings.TrimSpace(r.DistributionID) == "" {
+		return errors.New("distribution_id is required")
+	}
+	if strings.TrimSpace(r.PathPattern) == "" {
+		return errors.New("path_pattern is required")
+	}
+	return nil
+}
