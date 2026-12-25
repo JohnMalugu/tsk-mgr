@@ -20,6 +20,12 @@ type EdgeRepository interface {
 	CreateCacheRule(rule *model.EdgeCacheRule) error
 	ListCacheRulesByDist(distID string) ([]model.EdgeCacheRule, error)
 	DeleteCacheRule(id string) error
+
+	CreateWAFPolicy(p *model.EdgeWAFPolicy) error
+	GetWAFPolicyByID(id string) (*model.EdgeWAFPolicy, error)
+	ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error)
+	IncrementWAFBlocks(id string, delta int64) error
+	DeleteWAFPolicy(id string) error
 }
 
 type sqliteEdgeRepository struct {
@@ -200,6 +206,99 @@ func (r *sqliteEdgeRepository) DeleteCacheRule(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("edge cache rule not found: %s", id)
+	}
+	return nil
+}
+
+func scanEdgeWAFPolicy(row interface{ Scan(...any) error }) (*model.EdgeWAFPolicy, error) {
+	var p model.EdgeWAFPolicy
+	err := row.Scan(
+		&p.ID, &p.WorkspaceID, &p.DistributionID, &p.Name, &p.RuleExpr,
+		&p.Action, &p.Priority, &p.Enabled, &p.BlockedCount, &p.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *sqliteEdgeRepository) CreateWAFPolicy(p *model.EdgeWAFPolicy) error {
+	_, err := r.db.Exec(`
+		INSERT INTO edge_waf_policies (
+			id, workspace_id, distribution_id, name, rule_expr, action,
+			priority, enabled, blocked_count, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.WorkspaceID, p.DistributionID, p.Name, p.RuleExpr, p.Action,
+		p.Priority, p.Enabled, p.BlockedCount, p.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteEdgeRepository) GetWAFPolicyByID(id string) (*model.EdgeWAFPolicy, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, distribution_id, name, rule_expr, action,
+		       priority, enabled, blocked_count, created_at
+		FROM edge_waf_policies WHERE id = ?`, id)
+	p, err := scanEdgeWAFPolicy(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("WAF policy not found: %s", id)
+		}
+		return nil, err
+	}
+	return p, nil
+}
+
+func (r *sqliteEdgeRepository) ListWAFPolicies(workspaceID, distID string) ([]model.EdgeWAFPolicy, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if workspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, workspaceID)
+	}
+	if distID != "" {
+		conds = append(conds, "distribution_id = ?")
+		args = append(args, distID)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	rows, err := r.db.Query(fmt.Sprintf(`
+		SELECT id, workspace_id, distribution_id, name, rule_expr, action,
+		       priority, enabled, blocked_count, created_at
+		FROM edge_waf_policies %s ORDER BY priority ASC`, where), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EdgeWAFPolicy, 0)
+	for rows.Next() {
+		p, err := scanEdgeWAFPolicy(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *p)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteEdgeRepository) IncrementWAFBlocks(id string, delta int64) error {
+	res, err := r.db.Exec(`UPDATE edge_waf_policies SET blocked_count = blocked_count + ? WHERE id = ?`, delta, id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("WAF policy not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteEdgeRepository) DeleteWAFPolicy(id string) error {
+	res, err := r.db.Exec("DELETE FROM edge_waf_policies WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("WAF policy not found: %s", id)
 	}
 	return nil
 }
