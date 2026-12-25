@@ -6024,6 +6024,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	edgeDistributionsQuery := `
+	CREATE TABLE IF NOT EXISTS edge_distributions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		domain TEXT NOT NULL,
+		origin_url TEXT NOT NULL,
+		min_tls TEXT NOT NULL DEFAULT 'TLSv1.3',
+		http3_enabled BOOLEAN NOT NULL DEFAULT 1,
+		cache_hit_ratio REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'deployed',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(edgeDistributionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
