@@ -176,3 +176,54 @@ func (h *EdgeHandler) HandleDeleteCacheRule(w http.ResponseWriter, r *http.Reque
 	}
 	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateWAFPolicy handles POST /v2/edge/waf
+func (h *EdgeHandler) HandleCreateWAFPolicy(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateEdgeWAFPolicyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getEdgeWorkspaceID(r)
+	}
+	p, err := h.svc.CreateWAFPolicy(req)
+	if err != nil {
+		writeEdgeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusCreated, p)
+}
+
+// HandleListWAFPolicies handles GET /v2/edge/waf
+func (h *EdgeHandler) HandleListWAFPolicies(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListWAFPolicies(getEdgeWorkspaceID(r), r.URL.Query().Get("distribution_id"))
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]any{"waf_policies": items})
+}
+
+// HandleRecordWAFBlock handles POST /v2/edge/waf/{id}/block
+func (h *EdgeHandler) HandleRecordWAFBlock(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Count int64 `json:"count"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	p, err := h.svc.RecordWAFBlock(id, body.Count)
+	if err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, p)
+}
+
+// HandleDeleteWAFPolicy handles DELETE /v2/edge/waf/{id}
+func (h *EdgeHandler) HandleDeleteWAFPolicy(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteWAFPolicy(id); err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
