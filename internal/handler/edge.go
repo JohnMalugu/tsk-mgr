@@ -227,3 +227,122 @@ func (h *EdgeHandler) HandleDeleteWAFPolicy(w http.ResponseWriter, r *http.Reque
 	}
 	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateGeoRule handles POST /v2/edge/distributions/{id}/geo-rules
+func (h *EdgeHandler) HandleCreateGeoRule(w http.ResponseWriter, r *http.Request, distID string) {
+	var req model.CreateEdgeGeoRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.DistributionID == "" {
+		req.DistributionID = distID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getEdgeWorkspaceID(r)
+	}
+	g, err := h.svc.CreateGeoRule(req)
+	if err != nil {
+		writeEdgeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusCreated, g)
+}
+
+// HandleListGeoRules handles GET /v2/edge/distributions/{id}/geo-rules
+func (h *EdgeHandler) HandleListGeoRules(w http.ResponseWriter, r *http.Request, distID string) {
+	items, err := h.svc.ListGeoRules(distID)
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]any{
+		"distribution_id": distID,
+		"geo_rules":       items,
+	})
+}
+
+// HandleDeleteGeoRule handles DELETE /v2/edge/geo-rules/{id}
+func (h *EdgeHandler) HandleDeleteGeoRule(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteGeoRule(id); err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleSubmitPurge handles POST /v2/edge/purges
+func (h *EdgeHandler) HandleSubmitPurge(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateEdgePurgeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getEdgeWorkspaceID(r)
+	}
+	j, err := h.svc.SubmitPurge(req)
+	if err != nil {
+		writeEdgeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusCreated, j)
+}
+
+// HandleListPurgeJobs handles GET /v2/edge/purges
+func (h *EdgeHandler) HandleListPurgeJobs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseEdgePagination(r)
+	q := r.URL.Query()
+	filter := model.EdgePurgeFilter{
+		WorkspaceID:    getEdgeWorkspaceID(r),
+		DistributionID: q.Get("distribution_id"),
+		Status:         q.Get("status"),
+		Limit:          limit,
+		Offset:         offset,
+	}
+	items, total, err := h.svc.ListPurgeJobs(filter)
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]any{
+		"purges": items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetPurgeJob handles GET /v2/edge/purges/{id}
+func (h *EdgeHandler) HandleGetPurgeJob(w http.ResponseWriter, r *http.Request, id string) {
+	j, err := h.svc.GetPurgeJob(id)
+	if err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, j)
+}
+
+// HandleCompletePurgeJob handles POST /v2/edge/purges/{id}/complete
+func (h *EdgeHandler) HandleCompletePurgeJob(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Status          model.EdgePurgeStatus `json:"status"`
+		PoPsInvalidated int                   `json:"pops_invalidated"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	j, err := h.svc.CompletePurgeJob(id, body.Status, body.PoPsInvalidated)
+	if err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, j)
+}
+
+// HandleDeletePurgeJob handles DELETE /v2/edge/purges/{id}
+func (h *EdgeHandler) HandleDeletePurgeJob(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeletePurgeJob(id); err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
