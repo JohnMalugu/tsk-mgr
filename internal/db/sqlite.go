@@ -6084,6 +6084,42 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	edgeGeoRulesQuery := `
+	CREATE TABLE IF NOT EXISTS edge_geo_rules (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		distribution_id TEXT NOT NULL,
+		country_codes TEXT NOT NULL,
+		target_origin TEXT,
+		mode TEXT NOT NULL DEFAULT 'route',
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (distribution_id) REFERENCES edge_distributions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(edgeGeoRulesQuery)
+	if err != nil {
+		return err
+	}
+
+	edgePurgeJobsQuery := `
+	CREATE TABLE IF NOT EXISTS edge_purge_jobs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		distribution_id TEXT NOT NULL,
+		purge_paths TEXT NOT NULL,
+		requested_by TEXT,
+		status TEXT NOT NULL DEFAULT 'pending',
+		pops_invalidated INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		FOREIGN KEY (distribution_id) REFERENCES edge_distributions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(edgePurgeJobsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
