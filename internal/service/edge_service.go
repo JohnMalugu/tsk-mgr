@@ -1,0 +1,101 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// EdgeService defines business logic for Edge CDN distributions, cache rules, WAF policies, geo rules, and purge jobs
+type EdgeService interface {
+	CreateDistribution(req model.CreateEdgeDistributionRequest) (*model.EdgeDistribution, error)
+	GetDistribution(id string) (*model.EdgeDistribution, error)
+	ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error)
+	UpdateDistribution(id string, req model.UpdateEdgeDistributionRequest) (*model.EdgeDistribution, error)
+	DeleteDistribution(id string) error
+}
+
+type edgeService struct {
+	repo repository.EdgeRepository
+}
+
+// NewEdgeService creates a new EdgeService
+func NewEdgeService(repo repository.EdgeRepository) EdgeService {
+	return &edgeService{repo: repo}
+}
+
+func (s *edgeService) CreateDistribution(req model.CreateEdgeDistributionRequest) (*model.EdgeDistribution, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	tls := req.MinTLS
+	if tls == "" {
+		tls = model.EdgeTLS13
+	}
+	http3 := true
+	if req.HTTP3Enabled != nil {
+		http3 = *req.HTTP3Enabled
+	}
+
+	d := &model.EdgeDistribution{
+		ID:            "edgd_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		Code:          "EDG-" + strings.ToUpper(uuid.New().String()[:6]),
+		Domain:        strings.TrimSpace(req.Domain),
+		OriginURL:     strings.TrimSpace(req.OriginURL),
+		MinTLS:        tls,
+		HTTP3Enabled:  http3,
+		CacheHitRatio: req.CacheHitRatio,
+		Status:        model.EdgeDistDeployed,
+		Owner:         strings.TrimSpace(req.Owner),
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := s.repo.CreateDistribution(d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *edgeService) GetDistribution(id string) (*model.EdgeDistribution, error) {
+	return s.repo.GetDistributionByID(id)
+}
+
+func (s *edgeService) ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error) {
+	return s.repo.ListDistributions(filter)
+}
+
+func (s *edgeService) UpdateDistribution(id string, req model.UpdateEdgeDistributionRequest) (*model.EdgeDistribution, error) {
+	d, err := s.repo.GetDistributionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.MinTLS != nil {
+		d.MinTLS = *req.MinTLS
+	}
+	if req.HTTP3Enabled != nil {
+		d.HTTP3Enabled = *req.HTTP3Enabled
+	}
+	if req.CacheHitRatio != nil {
+		d.CacheHitRatio = *req.CacheHitRatio
+	}
+	if req.Status != nil {
+		d.Status = *req.Status
+	}
+	if err := s.repo.UpdateDistribution(d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *edgeService) DeleteDistribution(id string) error {
+	return s.repo.DeleteDistribution(id)
+}
