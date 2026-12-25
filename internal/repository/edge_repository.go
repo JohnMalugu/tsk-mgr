@@ -30,6 +30,12 @@ type EdgeRepository interface {
 	CreateGeoRule(g *model.EdgeGeoRule) error
 	ListGeoRulesByDist(distID string) ([]model.EdgeGeoRule, error)
 	DeleteGeoRule(id string) error
+
+	CreatePurgeJob(j *model.EdgePurgeJob) error
+	GetPurgeJobByID(id string) (*model.EdgePurgeJob, error)
+	ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error)
+	CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int, at time.Time) error
+	DeletePurgeJob(id string) error
 }
 
 type sqliteEdgeRepository struct {
@@ -350,6 +356,132 @@ func (r *sqliteEdgeRepository) DeleteGeoRule(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("geo rule not found: %s", id)
+	}
+	return nil
+}
+
+func scanEdgePurgeJob(row interface{ Scan(...any) error }) (*model.EdgePurgeJob, error) {
+	var j model.EdgePurgeJob
+	var reqBy sql.NullString
+	var compAt sql.NullTime
+	err := row.Scan(
+		&j.ID, &j.WorkspaceID, &j.DistributionID, &j.PurgePaths, &reqBy,
+		&j.Status, &j.PoPsInvalidated, &j.CreatedAt, &compAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if reqBy.Valid {
+		j.RequestedBy = reqBy.String
+	}
+	if compAt.Valid {
+		t := compAt.Time
+		j.CompletedAt = &t
+	}
+	return &j, nil
+}
+
+func (r *sqliteEdgeRepository) CreatePurgeJob(j *model.EdgePurgeJob) error {
+	_, err := r.db.Exec(`
+		INSERT INTO edge_purge_jobs (
+			id, workspace_id, distribution_id, purge_paths, requested_by,
+			status, pops_invalidated, created_at, completed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		j.ID, j.WorkspaceID, j.DistributionID, j.PurgePaths, j.RequestedBy,
+		j.Status, j.PoPsInvalidated, j.CreatedAt, j.CompletedAt,
+	)
+	return err
+}
+
+func (r *sqliteEdgeRepository) GetPurgeJobByID(id string) (*model.EdgePurgeJob, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, distribution_id, purge_paths, requested_by,
+		       status, pops_invalidated, created_at, completed_at
+		FROM edge_purge_jobs WHERE id = ?`, id)
+	j, err := scanEdgePurgeJob(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("purge job not found: %s", id)
+		}
+		return nil, err
+	}
+	return j, nil
+}
+
+func (r *sqliteEdgeRepository) ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.DistributionID != "" {
+		conds = append(conds, "distribution_id = ?")
+		args = append(args, filter.DistributionID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM edge_purge_jobs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, distribution_id, purge_paths, requested_by,
+		       status, pops_invalidated, created_at, completed_at
+		FROM edge_purge_jobs %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EdgePurgeJob, 0)
+	for rows.Next() {
+		j, err := scanEdgePurgeJob(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *j)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteEdgeRepository) CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE edge_purge_jobs
+		SET status = ?, pops_invalidated = ?, completed_at = ?
+		WHERE id = ?`, status, pops, at, id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("purge job not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteEdgeRepository) DeletePurgeJob(id string) error {
+	res, err := r.db.Exec("DELETE FROM edge_purge_jobs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("purge job not found: %s", id)
 	}
 	return nil
 }
