@@ -1,0 +1,135 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// EdgeHandler exposes HTTP endpoints for Enterprise Edge CDN, Cache Rules, WAF Policies, Geo-Routing & Purge Jobs
+type EdgeHandler struct {
+	svc service.EdgeService
+}
+
+// GlobalEdgeHandler is the singleton handler instance
+var GlobalEdgeHandler *EdgeHandler
+
+// InitEdgeHandler initializes the global EdgeHandler singleton
+func InitEdgeHandler(svc service.EdgeService) {
+	GlobalEdgeHandler = &EdgeHandler{svc: svc}
+}
+
+func getEdgeWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeEdgeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeEdgeError(w http.ResponseWriter, status int, msg string) {
+	writeEdgeJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseEdgePagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateDistribution handles POST /v2/edge/distributions
+func (h *EdgeHandler) HandleCreateDistribution(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateEdgeDistributionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getEdgeWorkspaceID(r)
+	}
+	d, err := h.svc.CreateDistribution(req)
+	if err != nil {
+		writeEdgeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusCreated, d)
+}
+
+// HandleListDistributions handles GET /v2/edge/distributions
+func (h *EdgeHandler) HandleListDistributions(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseEdgePagination(r)
+	q := r.URL.Query()
+	filter := model.EdgeDistFilter{
+		WorkspaceID: getEdgeWorkspaceID(r),
+		Status:      q.Get("status"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListDistributions(filter)
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]any{
+		"distributions": items,
+		"total":         total,
+		"limit":         limit,
+		"offset":        offset,
+	})
+}
+
+// HandleGetDistribution handles GET /v2/edge/distributions/{id}
+func (h *EdgeHandler) HandleGetDistribution(w http.ResponseWriter, r *http.Request, id string) {
+	d, err := h.svc.GetDistribution(id)
+	if err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, d)
+}
+
+// HandleUpdateDistribution handles PUT/PATCH /v2/edge/distributions/{id}
+func (h *EdgeHandler) HandleUpdateDistribution(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateEdgeDistributionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	d, err := h.svc.UpdateDistribution(id, req)
+	if err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, d)
+}
+
+// HandleDeleteDistribution handles DELETE /v2/edge/distributions/{id}
+func (h *EdgeHandler) HandleDeleteDistribution(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteDistribution(id); err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
