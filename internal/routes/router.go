@@ -640,6 +640,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Edge CDN, Cache Rules, WAF Policies, Geo-Routing & Purge Jobs
+	if strings.HasPrefix(r.URL.Path, "/v2/edge") {
+		if handler.GlobalEdgeHandler == nil {
+			http.Error(w, "Edge CDN handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalEdgeHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
