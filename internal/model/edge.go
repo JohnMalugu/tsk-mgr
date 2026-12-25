@@ -223,3 +223,39 @@ func (r *CreateEdgePurgeRequest) Validate() error {
 	}
 	return nil
 }
+
+// EdgeDistFilter filters edge distribution queries
+type EdgeDistFilter struct {
+	WorkspaceID string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// EdgePurgeFilter filters edge cache purge job queries
+type EdgePurgeFilter struct {
+	WorkspaceID    string
+	DistributionID string
+	Status         string
+	Limit          int
+	Offset         int
+}
+
+// EdgeAnalytics summarizes workspace global CDN delivery, cache efficiency, and WAF protection
+type EdgeAnalytics struct {
+	WorkspaceID        string         `json:"workspace_id"`
+	TotalDistributions int            `json:"total_distributions"`
+	DeployedDists      int            `json:"deployed_distributions"`
+	HTTP3EnabledDists  int            `json:"http3_enabled_distributions"`
+	AvgCacheHitRatio   float64        `json:"avg_cache_hit_ratio"`
+	TotalCacheRules    int            `json:"total_cache_rules"`
+	TotalWAFPolicies   int            `json:"total_waf_policies"`
+	TotalWAFBlocks     int64          `json:"total_waf_blocks"`
+	TotalGeoRules      int            `json:"total_geo_rules"`
+	TotalPurgeJobs     int            `json:"total_purge_jobs"`
+	CompletedPurges    int            `json:"completed_purges"`
+	TLSBreakdown       map[string]int `json:"tls_breakdown"`
+	EdgePerformanceIdx float64        `json:"edge_performance_index"`
+	EvaluatedAt        time.Time      `json:"evaluated_at"`
+}
