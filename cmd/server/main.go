@@ -335,6 +335,10 @@ func main() {
 	meshSvc := service.NewMeshService(meshRepo)
 	handler.InitMeshHandler(meshSvc)
 
+	edgeRepo := repository.NewEdgeRepository(sqliteDB)
+	edgeSvc := service.NewEdgeService(edgeRepo)
+	handler.InitEdgeHandler(edgeSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
