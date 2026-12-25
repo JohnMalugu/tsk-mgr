@@ -6064,6 +6064,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	edgeWAFPoliciesQuery := `
+	CREATE TABLE IF NOT EXISTS edge_waf_policies (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		distribution_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		rule_expr TEXT NOT NULL,
+		action TEXT NOT NULL DEFAULT 'block',
+		priority INTEGER NOT NULL DEFAULT 100,
+		enabled BOOLEAN NOT NULL DEFAULT 1,
+		blocked_count INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (distribution_id) REFERENCES edge_distributions(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(edgeWAFPoliciesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
