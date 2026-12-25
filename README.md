@@ -691,6 +691,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/mesh/circuit-breakers`, `DELETE /v2/mesh/circuit-breakers/{id}`, `POST /v2/mesh/circuit-breakers/{id}/trip`, and `POST /v2/mesh/circuit-breakers/{id}/reset` to manage outlier detection and circuit-breaker state transitions
 - `GET|POST /v2/mesh/canaries`, `GET|DELETE /v2/mesh/canaries/{id}`, and `POST /v2/mesh/canaries/{id}/advance` to orchestrate progressive canary traffic shifts, promotions, and rollbacks
 - `GET /v2/mesh/analytics?workspace_id={id}` for executive Service Mesh posture reporting, strict mTLS coverage %, active certs, open circuit breakers, canary promotion metrics, regional breakdown, and composite Mesh Resilience Score (0–100)
+- `GET|POST /v2/edge/distributions`, `GET|PUT|PATCH|DELETE /v2/edge/distributions/{id}`, `GET|POST /v2/edge/distributions/{id}/cache-rules`, and `DELETE /v2/edge/cache-rules/{id}` to provision global Edge CDN distributions (HTTP/3, TLSv1.3) and path-based TTL/Brotli cache rules
+- `GET|POST /v2/edge/waf`, `DELETE /v2/edge/waf/{id}`, and `POST /v2/edge/waf/{id}/block` to enforce prioritized Web Application Firewall policies (`block`, `challenge`, `log_only`, `rate_limit`) and track blocked attack counts
+- `GET|POST /v2/edge/distributions/{id}/geo-rules` and `DELETE /v2/edge/geo-rules/{id}` to configure geographic origin routing and country-level access restrictions
+- `GET|POST /v2/edge/purges`, `GET|DELETE /v2/edge/purges/{id}`, and `POST /v2/edge/purges/{id}/complete` to submit and complete global cache invalidation jobs across edge PoPs
+- `GET /v2/edge/analytics?workspace_id={id}` for executive Edge CDN posture reporting, average cache hit ratio %, HTTP/3 adoption, WAF blocks, completed purges, TLS breakdown, and composite Edge Performance Index (0–100)
 
 ## Current limitations
 
