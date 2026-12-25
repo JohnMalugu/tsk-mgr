@@ -133,3 +133,46 @@ func (h *EdgeHandler) HandleDeleteDistribution(w http.ResponseWriter, r *http.Re
 	}
 	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleAddCacheRule handles POST /v2/edge/distributions/{id}/cache-rules
+func (h *EdgeHandler) HandleAddCacheRule(w http.ResponseWriter, r *http.Request, distID string) {
+	var req model.CreateEdgeCacheRuleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEdgeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.DistributionID == "" {
+		req.DistributionID = distID
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getEdgeWorkspaceID(r)
+	}
+	rule, err := h.svc.AddCacheRule(req)
+	if err != nil {
+		writeEdgeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusCreated, rule)
+}
+
+// HandleListCacheRules handles GET /v2/edge/distributions/{id}/cache-rules
+func (h *EdgeHandler) HandleListCacheRules(w http.ResponseWriter, r *http.Request, distID string) {
+	items, err := h.svc.ListCacheRules(distID)
+	if err != nil {
+		writeEdgeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]any{
+		"distribution_id": distID,
+		"cache_rules":     items,
+	})
+}
+
+// HandleDeleteCacheRule handles DELETE /v2/edge/cache-rules/{id}
+func (h *EdgeHandler) HandleDeleteCacheRule(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCacheRule(id); err != nil {
+		writeEdgeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeEdgeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
