@@ -103,3 +103,51 @@ func (r *CreateEdgeCacheRuleRequest) Validate() error {
 	}
 	return nil
 }
+
+// EdgeWAFAction represents the enforcement action taken by a WAF rule
+type EdgeWAFAction string
+
+const (
+	EdgeWAFBlock     EdgeWAFAction = "block"
+	EdgeWAFChallenge EdgeWAFAction = "challenge"
+	EdgeWAFLogOnly   EdgeWAFAction = "log_only"
+	EdgeWAFRateLimit EdgeWAFAction = "rate_limit"
+)
+
+// EdgeWAFPolicy defines a Web Application Firewall security rule enforced at the edge
+type EdgeWAFPolicy struct {
+	ID             string        `json:"id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	DistributionID string        `json:"distribution_id"`
+	Name           string        `json:"name"`
+	RuleExpr       string        `json:"rule_expr"`
+	Action         EdgeWAFAction `json:"action"`
+	Priority       int           `json:"priority"`
+	Enabled        bool          `json:"enabled"`
+	BlockedCount   int64         `json:"blocked_count"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
+// CreateEdgeWAFPolicyRequest attaches a WAF security policy to a distribution
+type CreateEdgeWAFPolicyRequest struct {
+	WorkspaceID    string        `json:"workspace_id"`
+	DistributionID string        `json:"distribution_id"`
+	Name           string        `json:"name"`
+	RuleExpr       string        `json:"rule_expr"`
+	Action         EdgeWAFAction `json:"action,omitempty"`
+	Priority       int           `json:"priority"`
+}
+
+// Validate checks CreateEdgeWAFPolicyRequest fields
+func (r *CreateEdgeWAFPolicyRequest) Validate() error {
+	if strings.TrimSpace(r.DistributionID) == "" {
+		return errors.New("distribution_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("policy name is required")
+	}
+	if strings.TrimSpace(r.RuleExpr) == "" {
+		return errors.New("rule_expr is required")
+	}
+	return nil
+}
