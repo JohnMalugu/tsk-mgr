@@ -1,6 +1,7 @@
 package service
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/db"
@@ -76,5 +77,92 @@ func TestEdge_DistributionsCacheRulesAndWAFPolicies(t *testing.T) {
 
 	if err := svc.DeleteCacheRule(rule.ID); err != nil {
 		t.Fatalf("DeleteCacheRule failed: %v", err)
+	}
+}
+
+func TestEdge_GeoRoutingPurgesAnalyticsAndConcurrency(t *testing.T) {
+	svc := setupEdgeTestService(t)
+
+	d, err := svc.CreateDistribution(model.CreateEdgeDistributionRequest{
+		WorkspaceID:   "ws_edge2",
+		Domain:        "static.xmas-deals.io",
+		OriginURL:     "https://s3.xmas-deals.io",
+		MinTLS:        model.EdgeTLS13,
+		CacheHitRatio: 100.0,
+	})
+	if err != nil {
+		t.Fatalf("CreateDistribution failed: %v", err)
+	}
+
+	// Geo-routing rule
+	geo, err := svc.CreateGeoRule(model.CreateEdgeGeoRuleRequest{
+		DistributionID: d.ID,
+		CountryCodes:   "DE,FR,NL",
+		TargetOrigin:   "https://eu-origin.xmas-deals.io",
+		Mode:           "route",
+	})
+	if err != nil || geo.Mode != "route" {
+		t.Fatalf("CreateGeoRule failed: err=%v geo=%+v", err, geo)
+	}
+
+	// WAF policy + concurrent blocks
+	waf, err := svc.CreateWAFPolicy(model.CreateEdgeWAFPolicyRequest{
+		DistributionID: d.ID,
+		Name:           "RateLimitCheckout",
+		RuleExpr:       "rate > 1000/min",
+		Action:         model.EdgeWAFRateLimit,
+	})
+	if err != nil {
+		t.Fatalf("CreateWAFPolicy failed: %v", err)
+	}
+
+	// Concurrent purge jobs + completions
+	var wg sync.WaitGroup
+	errCh := make(chan error, 5)
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			job, err := svc.SubmitPurge(model.CreateEdgePurgeRequest{
+				DistributionID: d.ID,
+				PurgePaths:     "/catalog/*",
+				RequestedBy:    "release-bot",
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			if _, err := svc.CompletePurgeJob(job.ID, model.EdgePurgeCompleted, 250); err != nil {
+				errCh <- err
+				return
+			}
+			if _, err := svc.RecordWAFBlock(waf.ID, 10); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent edge op error: %v", err)
+	}
+
+	// Analytics
+	analytics, err := svc.GetAnalytics("ws_edge2")
+	if err != nil {
+		t.Fatalf("GetAnalytics failed: %v", err)
+	}
+	if analytics.TotalDistributions != 1 || analytics.TotalGeoRules != 1 || analytics.TotalPurgeJobs != 5 || analytics.CompletedPurges != 5 || analytics.TotalWAFBlocks != 50 {
+		t.Fatalf("unexpected edge analytics: %+v", analytics)
+	}
+	if analytics.EdgePerformanceIdx != 100 {
+		t.Fatalf("expected 100 EdgePerformanceIdx, got %v", analytics.EdgePerformanceIdx)
+	}
+
+	if err := svc.DeleteGeoRule(geo.ID); err != nil {
+		t.Fatalf("DeleteGeoRule failed: %v", err)
+	}
+	if err := svc.DeleteWAFPolicy(waf.ID); err != nil {
+		t.Fatalf("DeleteWAFPolicy failed: %v", err)
 	}
 }
