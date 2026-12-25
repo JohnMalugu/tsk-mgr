@@ -1,0 +1,154 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// EdgeRepository defines persistence operations for Edge CDN distributions, cache rules, WAF policies, geo rules, and purge jobs
+type EdgeRepository interface {
+	CreateDistribution(d *model.EdgeDistribution) error
+	GetDistributionByID(id string) (*model.EdgeDistribution, error)
+	ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error)
+	UpdateDistribution(d *model.EdgeDistribution) error
+	DeleteDistribution(id string) error
+}
+
+type sqliteEdgeRepository struct {
+	db *sql.DB
+}
+
+// NewEdgeRepository creates a new SQLite-backed EdgeRepository
+func NewEdgeRepository(db *sql.DB) EdgeRepository {
+	return &sqliteEdgeRepository{db: db}
+}
+
+func scanEdgeDistribution(row interface{ Scan(...any) error }) (*model.EdgeDistribution, error) {
+	var d model.EdgeDistribution
+	var owner sql.NullString
+	err := row.Scan(
+		&d.ID, &d.WorkspaceID, &d.Code, &d.Domain, &d.OriginURL,
+		&d.MinTLS, &d.HTTP3Enabled, &d.CacheHitRatio, &d.Status,
+		&owner, &d.CreatedAt, &d.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Valid {
+		d.Owner = owner.String
+	}
+	return &d, nil
+}
+
+func (r *sqliteEdgeRepository) CreateDistribution(d *model.EdgeDistribution) error {
+	_, err := r.db.Exec(`
+		INSERT INTO edge_distributions (
+			id, workspace_id, code, domain, origin_url, min_tls, http3_enabled,
+			cache_hit_ratio, status, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, d.WorkspaceID, d.Code, d.Domain, d.OriginURL, d.MinTLS, d.HTTP3Enabled,
+		d.CacheHitRatio, d.Status, d.Owner, d.CreatedAt, d.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteEdgeRepository) GetDistributionByID(id string) (*model.EdgeDistribution, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, code, domain, origin_url, min_tls, http3_enabled,
+		       cache_hit_ratio, status, owner, created_at, updated_at
+		FROM edge_distributions WHERE id = ?`, id)
+	d, err := scanEdgeDistribution(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("edge distribution not found: %s", id)
+		}
+		return nil, err
+	}
+	return d, nil
+}
+
+func (r *sqliteEdgeRepository) ListDistributions(filter model.EdgeDistFilter) ([]model.EdgeDistribution, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(domain LIKE ? OR code LIKE ? OR origin_url LIKE ?)")
+		q := "%" + filter.Search + "%"
+		args = append(args, q, q, q)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM edge_distributions "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, domain, origin_url, min_tls, http3_enabled,
+		       cache_hit_ratio, status, owner, created_at, updated_at
+		FROM edge_distributions %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.EdgeDistribution, 0)
+	for rows.Next() {
+		d, err := scanEdgeDistribution(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *d)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteEdgeRepository) UpdateDistribution(d *model.EdgeDistribution) error {
+	d.UpdatedAt = time.Now().UTC()
+	res, err := r.db.Exec(`
+		UPDATE edge_distributions
+		SET min_tls = ?, http3_enabled = ?, cache_hit_ratio = ?, status = ?, updated_at = ?
+		WHERE id = ?`,
+		d.MinTLS, d.HTTP3Enabled, d.CacheHitRatio, d.Status, d.UpdatedAt, d.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("edge distribution not found: %s", d.ID)
+	}
+	return nil
+}
+
+func (r *sqliteEdgeRepository) DeleteDistribution(id string) error {
+	res, err := r.db.Exec("DELETE FROM edge_distributions WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("edge distribution not found: %s", id)
+	}
+	return nil
+}
