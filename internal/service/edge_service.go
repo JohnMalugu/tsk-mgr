@@ -29,6 +29,12 @@ type EdgeService interface {
 	CreateGeoRule(req model.CreateEdgeGeoRuleRequest) (*model.EdgeGeoRule, error)
 	ListGeoRules(distID string) ([]model.EdgeGeoRule, error)
 	DeleteGeoRule(id string) error
+
+	SubmitPurge(req model.CreateEdgePurgeRequest) (*model.EdgePurgeJob, error)
+	GetPurgeJob(id string) (*model.EdgePurgeJob, error)
+	ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error)
+	CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int) (*model.EdgePurgeJob, error)
+	DeletePurgeJob(id string) error
 }
 
 type edgeService struct {
@@ -258,4 +264,62 @@ func (s *edgeService) ListGeoRules(distID string) ([]model.EdgeGeoRule, error) {
 
 func (s *edgeService) DeleteGeoRule(id string) error {
 	return s.repo.DeleteGeoRule(id)
+}
+
+func (s *edgeService) SubmitPurge(req model.CreateEdgePurgeRequest) (*model.EdgePurgeJob, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDistributionByID(req.DistributionID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = d.WorkspaceID
+	}
+	reqBy := strings.TrimSpace(req.RequestedBy)
+	if reqBy == "" {
+		reqBy = "edge-ops"
+	}
+
+	j := &model.EdgePurgeJob{
+		ID:              "edgp_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		DistributionID:  d.ID,
+		PurgePaths:      strings.TrimSpace(req.PurgePaths),
+		RequestedBy:     reqBy,
+		Status:          model.EdgePurgePending,
+		PoPsInvalidated: 0,
+		CreatedAt:       time.Now().UTC(),
+	}
+	if err := s.repo.CreatePurgeJob(j); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+func (s *edgeService) GetPurgeJob(id string) (*model.EdgePurgeJob, error) {
+	return s.repo.GetPurgeJobByID(id)
+}
+
+func (s *edgeService) ListPurgeJobs(filter model.EdgePurgeFilter) ([]model.EdgePurgeJob, int, error) {
+	return s.repo.ListPurgeJobs(filter)
+}
+
+func (s *edgeService) CompletePurgeJob(id string, status model.EdgePurgeStatus, pops int) (*model.EdgePurgeJob, error) {
+	if status == "" {
+		status = model.EdgePurgeCompleted
+	}
+	if pops <= 0 {
+		pops = 120
+	}
+	if err := s.repo.CompletePurgeJob(id, status, pops, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetPurgeJobByID(id)
+}
+
+func (s *edgeService) DeletePurgeJob(id string) error {
+	return s.repo.DeletePurgeJob(id)
 }
