@@ -121,3 +121,49 @@ type UpdateConsumerLagRequest struct {
 	CurrentLag      *int64                `json:"current_lag,omitempty"`
 	Status          *StreamConsumerStatus `json:"status,omitempty"`
 }
+
+// StreamDLQStatus represents the handling state of a dead-letter message
+type StreamDLQStatus string
+
+const (
+	DLQStatusPending   StreamDLQStatus = "pending"
+	DLQStatusReplayed  StreamDLQStatus = "replayed"
+	DLQStatusDiscarded StreamDLQStatus = "discarded"
+)
+
+// StreamDLQMessage records a poison/failed event routed to a topic's dead-letter queue
+type StreamDLQMessage struct {
+	ID            string          `json:"id"`
+	WorkspaceID   string          `json:"workspace_id"`
+	TopicID       string          `json:"topic_id"`
+	ConsumerGroup string          `json:"consumer_group"`
+	PartitionKey  string          `json:"partition_key,omitempty"`
+	ErrorReason   string          `json:"error_reason"`
+	RetryCount    int             `json:"retry_count"`
+	Status        StreamDLQStatus `json:"status"`
+	CreatedAt     time.Time       `json:"created_at"`
+	ReplayedAt    *time.Time      `json:"replayed_at,omitempty"`
+}
+
+// EnqueueDLQRequest inserts a failed event into the dead-letter queue
+type EnqueueDLQRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	TopicID       string `json:"topic_id"`
+	ConsumerGroup string `json:"consumer_group"`
+	PartitionKey  string `json:"partition_key,omitempty"`
+	ErrorReason   string `json:"error_reason"`
+}
+
+// Validate checks EnqueueDLQRequest fields
+func (r *EnqueueDLQRequest) Validate() error {
+	if strings.TrimSpace(r.TopicID) == "" {
+		return errors.New("topic_id is required")
+	}
+	if strings.TrimSpace(r.ConsumerGroup) == "" {
+		return errors.New("consumer_group is required")
+	}
+	if strings.TrimSpace(r.ErrorReason) == "" {
+		return errors.New("error_reason is required")
+	}
+	return nil
+}
