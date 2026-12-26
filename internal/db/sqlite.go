@@ -6162,6 +6162,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	streamDLQQuery := `
+	CREATE TABLE IF NOT EXISTS stream_dlq_messages (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		topic_id TEXT NOT NULL,
+		consumer_group TEXT NOT NULL,
+		partition_key TEXT,
+		error_reason TEXT NOT NULL,
+		retry_count INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'pending',
+		created_at DATETIME NOT NULL,
+		replayed_at DATETIME,
+		FOREIGN KEY (topic_id) REFERENCES stream_topics(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(streamDLQQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
