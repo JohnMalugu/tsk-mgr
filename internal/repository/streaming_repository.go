@@ -1,0 +1,169 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// StreamingRepository defines persistence operations for distributed event streaming topics, consumer groups, and DLQs
+type StreamingRepository interface {
+	CreateTopic(t *model.StreamTopic) error
+	GetTopicByID(id string) (*model.StreamTopic, error)
+	ListTopics(filter model.StreamTopicFilter) ([]model.StreamTopic, int, error)
+	UpdateTopic(t *model.StreamTopic) error
+	IncrementTopicMessages(id string, count int64) error
+	DeleteTopic(id string) error
+}
+
+type sqliteStreamingRepository struct {
+	db *sql.DB
+}
+
+// NewStreamingRepository creates a new SQLite-backed StreamingRepository
+func NewStreamingRepository(db *sql.DB) StreamingRepository {
+	return &sqliteStreamingRepository{db: db}
+}
+
+func scanStreamTopic(row interface{ Scan(...any) error }) (*model.StreamTopic, error) {
+	var t model.StreamTopic
+	var owner sql.NullString
+	err := row.Scan(
+		&t.ID, &t.WorkspaceID, &t.Code, &t.Name, &t.Broker, &t.Partitions,
+		&t.ReplicationFactor, &t.RetentionHours, &t.CleanupPolicy,
+		&t.MessagesPublished, &owner, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Valid {
+		t.Owner = owner.String
+	}
+	return &t, nil
+}
+
+func (r *sqliteStreamingRepository) CreateTopic(t *model.StreamTopic) error {
+	_, err := r.db.Exec(`
+		INSERT INTO stream_topics (
+			id, workspace_id, code, name, broker, partitions, replication_factor,
+			retention_hours, cleanup_policy, messages_published, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.WorkspaceID, t.Code, t.Name, t.Broker, t.Partitions, t.ReplicationFactor,
+		t.RetentionHours, t.CleanupPolicy, t.MessagesPublished, t.Owner, t.CreatedAt, t.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteStreamingRepository) GetTopicByID(id string) (*model.StreamTopic, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, code, name, broker, partitions, replication_factor,
+		       retention_hours, cleanup_policy, messages_published, owner, created_at, updated_at
+		FROM stream_topics WHERE id = ?`, id)
+	t, err := scanStreamTopic(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("stream topic not found: %s", id)
+		}
+		return nil, err
+	}
+	return t, nil
+}
+
+func (r *sqliteStreamingRepository) ListTopics(filter model.StreamTopicFilter) ([]model.StreamTopic, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Broker != "" {
+		conds = append(conds, "broker = ?")
+		args = append(args, filter.Broker)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(name LIKE ? OR code LIKE ?)")
+		q := "%" + filter.Search + "%"
+		args = append(args, q, q)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM stream_topics "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, broker, partitions, replication_factor,
+		       retention_hours, cleanup_policy, messages_published, owner, created_at, updated_at
+		FROM stream_topics %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.StreamTopic, 0)
+	for rows.Next() {
+		t, err := scanStreamTopic(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *t)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteStreamingRepository) UpdateTopic(t *model.StreamTopic) error {
+	t.UpdatedAt = time.Now().UTC()
+	res, err := r.db.Exec(`
+		UPDATE stream_topics
+		SET partitions = ?, retention_hours = ?, cleanup_policy = ?, updated_at = ?
+		WHERE id = ?`,
+		t.Partitions, t.RetentionHours, t.CleanupPolicy, t.UpdatedAt, t.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("stream topic not found: %s", t.ID)
+	}
+	return nil
+}
+
+func (r *sqliteStreamingRepository) IncrementTopicMessages(id string, count int64) error {
+	res, err := r.db.Exec(`
+		UPDATE stream_topics
+		SET messages_published = messages_published + ?, updated_at = ?
+		WHERE id = ?`, count, time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("stream topic not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteStreamingRepository) DeleteTopic(id string) error {
+	res, err := r.db.Exec("DELETE FROM stream_topics WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("stream topic not found: %s", id)
+	}
+	return nil
+}
