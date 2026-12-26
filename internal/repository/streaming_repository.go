@@ -23,6 +23,12 @@ type StreamingRepository interface {
 	ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error)
 	UpdateConsumerGroup(cg *model.StreamConsumerGroup) error
 	DeleteConsumerGroup(id string) error
+
+	CreateDLQMessage(m *model.StreamDLQMessage) error
+	GetDLQMessageByID(id string) (*model.StreamDLQMessage, error)
+	ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error)
+	ReplayDLQMessage(id string, at time.Time) error
+	DeleteDLQMessage(id string) error
 }
 
 type sqliteStreamingRepository struct {
@@ -290,6 +296,136 @@ func (r *sqliteStreamingRepository) DeleteConsumerGroup(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("consumer group not found: %s", id)
+	}
+	return nil
+}
+
+func scanDLQMessage(row interface{ Scan(...any) error }) (*model.StreamDLQMessage, error) {
+	var m model.StreamDLQMessage
+	var pKey sql.NullString
+	var repAt sql.NullTime
+	err := row.Scan(
+		&m.ID, &m.WorkspaceID, &m.TopicID, &m.ConsumerGroup, &pKey,
+		&m.ErrorReason, &m.RetryCount, &m.Status, &m.CreatedAt, &repAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if pKey.Valid {
+		m.PartitionKey = pKey.String
+	}
+	if repAt.Valid {
+		t := repAt.Time
+		m.ReplayedAt = &t
+	}
+	return &m, nil
+}
+
+func (r *sqliteStreamingRepository) CreateDLQMessage(m *model.StreamDLQMessage) error {
+	_, err := r.db.Exec(`
+		INSERT INTO stream_dlq_messages (
+			id, workspace_id, topic_id, consumer_group, partition_key,
+			error_reason, retry_count, status, created_at, replayed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.WorkspaceID, m.TopicID, m.ConsumerGroup, m.PartitionKey,
+		m.ErrorReason, m.RetryCount, m.Status, m.CreatedAt, m.ReplayedAt,
+	)
+	return err
+}
+
+func (r *sqliteStreamingRepository) GetDLQMessageByID(id string) (*model.StreamDLQMessage, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, topic_id, consumer_group, partition_key,
+		       error_reason, retry_count, status, created_at, replayed_at
+		FROM stream_dlq_messages WHERE id = ?`, id)
+	m, err := scanDLQMessage(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("DLQ message not found: %s", id)
+		}
+		return nil, err
+	}
+	return m, nil
+}
+
+func (r *sqliteStreamingRepository) ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.TopicID != "" {
+		conds = append(conds, "topic_id = ?")
+		args = append(args, filter.TopicID)
+	}
+	if filter.ConsumerGroup != "" {
+		conds = append(conds, "consumer_group = ?")
+		args = append(args, filter.ConsumerGroup)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM stream_dlq_messages "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, topic_id, consumer_group, partition_key,
+		       error_reason, retry_count, status, created_at, replayed_at
+		FROM stream_dlq_messages %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.StreamDLQMessage, 0)
+	for rows.Next() {
+		m, err := scanDLQMessage(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *m)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteStreamingRepository) ReplayDLQMessage(id string, at time.Time) error {
+	res, err := r.db.Exec(`
+		UPDATE stream_dlq_messages
+		SET status = ?, retry_count = retry_count + 1, replayed_at = ?
+		WHERE id = ?`, model.DLQStatusReplayed, at, id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("DLQ message not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteStreamingRepository) DeleteDLQMessage(id string) error {
+	res, err := r.db.Exec("DELETE FROM stream_dlq_messages WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("DLQ message not found: %s", id)
 	}
 	return nil
 }
