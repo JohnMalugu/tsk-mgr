@@ -29,6 +29,8 @@ type StreamingRepository interface {
 	ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error)
 	ReplayDLQMessage(id string, at time.Time) error
 	DeleteDLQMessage(id string) error
+
+	GetStreamingAnalytics(workspaceID string) (*model.StreamingAnalytics, error)
 }
 
 type sqliteStreamingRepository struct {
@@ -428,4 +430,60 @@ func (r *sqliteStreamingRepository) DeleteDLQMessage(id string) error {
 		return fmt.Errorf("DLQ message not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteStreamingRepository) GetStreamingAnalytics(workspaceID string) (*model.StreamingAnalytics, error) {
+	a := &model.StreamingAnalytics{
+		WorkspaceID:     workspaceID,
+		BrokerBreakdown: make(map[string]int),
+		EvaluatedAt:     time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stream_topics WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalTopics)
+	var sumParts sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(partitions) FROM stream_topics WHERE workspace_id = ?`, workspaceID).Scan(&sumParts)
+	if sumParts.Valid {
+		a.TotalPartitions = int(sumParts.Int64)
+	}
+	var sumMsgs sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(messages_published) FROM stream_topics WHERE workspace_id = ?`, workspaceID).Scan(&sumMsgs)
+	if sumMsgs.Valid {
+		a.TotalMessagesPub = sumMsgs.Int64
+	}
+
+	bRows, err := r.db.Query(`SELECT broker, COUNT(*) FROM stream_topics WHERE workspace_id = ? GROUP BY broker`, workspaceID)
+	if err == nil {
+		defer bRows.Close()
+		for bRows.Next() {
+			var br string
+			var cnt int
+			if err := bRows.Scan(&br, &cnt); err == nil {
+				a.BrokerBreakdown[br] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stream_consumer_groups WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalConsumerGroups)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stream_consumer_groups WHERE workspace_id = ? AND status = 'lagging'`, workspaceID).Scan(&a.LaggingGroups)
+	var sumLag sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(current_lag) FROM stream_consumer_groups WHERE workspace_id = ?`, workspaceID).Scan(&sumLag)
+	if sumLag.Valid {
+		a.TotalConsumerLag = sumLag.Int64
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stream_dlq_messages WHERE workspace_id = ? AND status = 'pending'`, workspaceID).Scan(&a.PendingDLQMessages)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stream_dlq_messages WHERE workspace_id = ? AND status = 'replayed'`, workspaceID).Scan(&a.ReplayedDLQMessages)
+
+	// Composite Streaming Health Score (0-100)
+	score := 100.0
+	score -= float64(a.LaggingGroups) * 15.0
+	score -= float64(a.PendingDLQMessages) * 2.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.StreamingHealthScore = score
+	return a, nil
 }
