@@ -6755,6 +6755,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_edge_waf_dist ON edge_waf_policies(distribution_id, priority ASC);
 	CREATE INDEX IF NOT EXISTS idx_edge_geo_dist ON edge_geo_rules(distribution_id);
 	CREATE INDEX IF NOT EXISTS idx_edge_purge_ws_status ON edge_purge_jobs(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_stream_topics_ws_broker ON stream_topics(workspace_id, broker);
+	CREATE INDEX IF NOT EXISTS idx_stream_cg_topic ON stream_consumer_groups(topic_id);
+	CREATE INDEX IF NOT EXISTS idx_stream_cg_ws_status ON stream_consumer_groups(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_stream_dlq_ws_status ON stream_dlq_messages(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_stream_dlq_topic ON stream_dlq_messages(topic_id, created_at DESC);
 	`
 
 	_, err = db.Exec(indexQuery)
