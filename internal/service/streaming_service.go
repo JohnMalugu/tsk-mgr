@@ -15,6 +15,7 @@ type StreamingService interface {
 	GetTopic(id string) (*model.StreamTopic, error)
 	ListTopics(filter model.StreamTopicFilter) ([]model.StreamTopic, int, error)
 	UpdateTopic(id string, req model.UpdateStreamTopicRequest) (*model.StreamTopic, error)
+	RecordPublishedMessages(id string, count int64) (*model.StreamTopic, error)
 	DeleteTopic(id string) error
 
 	RegisterConsumerGroup(req model.CreateConsumerGroupRequest) (*model.StreamConsumerGroup, error)
@@ -116,6 +117,16 @@ func (s *streamingService) UpdateTopic(id string, req model.UpdateStreamTopicReq
 		return nil, err
 	}
 	return t, nil
+}
+
+func (s *streamingService) RecordPublishedMessages(id string, count int64) (*model.StreamTopic, error) {
+	if count <= 0 {
+		count = 1
+	}
+	if err := s.repo.IncrementTopicMessages(id, count); err != nil {
+		return nil, err
+	}
+	return s.repo.GetTopicByID(id)
 }
 
 func (s *streamingService) DeleteTopic(id string) error {
