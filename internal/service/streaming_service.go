@@ -16,6 +16,12 @@ type StreamingService interface {
 	ListTopics(filter model.StreamTopicFilter) ([]model.StreamTopic, int, error)
 	UpdateTopic(id string, req model.UpdateStreamTopicRequest) (*model.StreamTopic, error)
 	DeleteTopic(id string) error
+
+	RegisterConsumerGroup(req model.CreateConsumerGroupRequest) (*model.StreamConsumerGroup, error)
+	GetConsumerGroup(id string) (*model.StreamConsumerGroup, error)
+	ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error)
+	UpdateConsumerLag(id string, req model.UpdateConsumerLagRequest) (*model.StreamConsumerGroup, error)
+	DeleteConsumerGroup(id string) error
 }
 
 type streamingService struct {
@@ -108,4 +114,84 @@ func (s *streamingService) UpdateTopic(id string, req model.UpdateStreamTopicReq
 
 func (s *streamingService) DeleteTopic(id string) error {
 	return s.repo.DeleteTopic(id)
+}
+
+func (s *streamingService) RegisterConsumerGroup(req model.CreateConsumerGroupRequest) (*model.StreamConsumerGroup, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	t, err := s.repo.GetTopicByID(req.TopicID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = t.WorkspaceID
+	}
+	members := req.ActiveMembers
+	if members <= 0 {
+		members = 1
+	}
+	st := model.ConsumerStatusStable
+	if req.CurrentLag > 1000 {
+		st = model.ConsumerStatusLagging
+	}
+	now := time.Now().UTC()
+
+	cg := &model.StreamConsumerGroup{
+		ID:              "stcg_" + uuid.New().String(),
+		WorkspaceID:     ws,
+		TopicID:         t.ID,
+		GroupName:       strings.TrimSpace(req.GroupName),
+		ActiveMembers:   members,
+		CommittedOffset: req.CommittedOffset,
+		CurrentLag:      req.CurrentLag,
+		Status:          st,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	if err := s.repo.CreateConsumerGroup(cg); err != nil {
+		return nil, err
+	}
+	return cg, nil
+}
+
+func (s *streamingService) GetConsumerGroup(id string) (*model.StreamConsumerGroup, error) {
+	return s.repo.GetConsumerGroupByID(id)
+}
+
+func (s *streamingService) ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error) {
+	return s.repo.ListConsumerGroups(filter)
+}
+
+func (s *streamingService) UpdateConsumerLag(id string, req model.UpdateConsumerLagRequest) (*model.StreamConsumerGroup, error) {
+	cg, err := s.repo.GetConsumerGroupByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.ActiveMembers != nil && *req.ActiveMembers >= 0 {
+		cg.ActiveMembers = *req.ActiveMembers
+	}
+	if req.CommittedOffset != nil && *req.CommittedOffset >= 0 {
+		cg.CommittedOffset = *req.CommittedOffset
+	}
+	if req.CurrentLag != nil && *req.CurrentLag >= 0 {
+		cg.CurrentLag = *req.CurrentLag
+		if cg.CurrentLag > 1000 {
+			cg.Status = model.ConsumerStatusLagging
+		} else {
+			cg.Status = model.ConsumerStatusStable
+		}
+	}
+	if req.Status != nil {
+		cg.Status = *req.Status
+	}
+	if err := s.repo.UpdateConsumerGroup(cg); err != nil {
+		return nil, err
+	}
+	return cg, nil
+}
+
+func (s *streamingService) DeleteConsumerGroup(id string) error {
+	return s.repo.DeleteConsumerGroup(id)
 }
