@@ -22,6 +22,12 @@ type StreamingService interface {
 	ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error)
 	UpdateConsumerLag(id string, req model.UpdateConsumerLagRequest) (*model.StreamConsumerGroup, error)
 	DeleteConsumerGroup(id string) error
+
+	EnqueueDLQ(req model.EnqueueDLQRequest) (*model.StreamDLQMessage, error)
+	GetDLQMessage(id string) (*model.StreamDLQMessage, error)
+	ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error)
+	ReplayDLQMessage(id string) (*model.StreamDLQMessage, error)
+	DeleteDLQMessage(id string) error
 }
 
 type streamingService struct {
@@ -194,4 +200,53 @@ func (s *streamingService) UpdateConsumerLag(id string, req model.UpdateConsumer
 
 func (s *streamingService) DeleteConsumerGroup(id string) error {
 	return s.repo.DeleteConsumerGroup(id)
+}
+
+func (s *streamingService) EnqueueDLQ(req model.EnqueueDLQRequest) (*model.StreamDLQMessage, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	t, err := s.repo.GetTopicByID(req.TopicID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = t.WorkspaceID
+	}
+
+	m := &model.StreamDLQMessage{
+		ID:            "stq_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		TopicID:       t.ID,
+		ConsumerGroup: strings.TrimSpace(req.ConsumerGroup),
+		PartitionKey:  strings.TrimSpace(req.PartitionKey),
+		ErrorReason:   strings.TrimSpace(req.ErrorReason),
+		RetryCount:    0,
+		Status:        model.DLQStatusPending,
+		CreatedAt:     time.Now().UTC(),
+	}
+	if err := s.repo.CreateDLQMessage(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (s *streamingService) GetDLQMessage(id string) (*model.StreamDLQMessage, error) {
+	return s.repo.GetDLQMessageByID(id)
+}
+
+func (s *streamingService) ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error) {
+	return s.repo.ListDLQMessages(filter)
+}
+
+func (s *streamingService) ReplayDLQMessage(id string) (*model.StreamDLQMessage, error) {
+	if err := s.repo.ReplayDLQMessage(id, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetDLQMessageByID(id)
+}
+
+func (s *streamingService) DeleteDLQMessage(id string) error {
+	return s.repo.DeleteDLQMessage(id)
 }
