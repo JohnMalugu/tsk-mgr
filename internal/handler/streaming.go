@@ -223,3 +223,75 @@ func (h *StreamingHandler) HandleDeleteConsumerGroup(w http.ResponseWriter, r *h
 	}
 	writeStreamJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleEnqueueDLQ handles POST /v2/streaming/dlq
+func (h *StreamingHandler) HandleEnqueueDLQ(w http.ResponseWriter, r *http.Request) {
+	var req model.EnqueueDLQRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStreamError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getStreamWorkspaceID(r)
+	}
+	m, err := h.svc.EnqueueDLQ(req)
+	if err != nil {
+		writeStreamError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusCreated, m)
+}
+
+// HandleListDLQ handles GET /v2/streaming/dlq
+func (h *StreamingHandler) HandleListDLQ(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseStreamPagination(r)
+	q := r.URL.Query()
+	filter := model.StreamDLQFilter{
+		WorkspaceID:   getStreamWorkspaceID(r),
+		TopicID:       q.Get("topic_id"),
+		ConsumerGroup: q.Get("consumer_group"),
+		Status:        q.Get("status"),
+		Limit:         limit,
+		Offset:        offset,
+	}
+	items, total, err := h.svc.ListDLQMessages(filter)
+	if err != nil {
+		writeStreamError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, map[string]any{
+		"dlq_messages": items,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleGetDLQ handles GET /v2/streaming/dlq/{id}
+func (h *StreamingHandler) HandleGetDLQ(w http.ResponseWriter, r *http.Request, id string) {
+	m, err := h.svc.GetDLQMessage(id)
+	if err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, m)
+}
+
+// HandleReplayDLQ handles POST /v2/streaming/dlq/{id}/replay
+func (h *StreamingHandler) HandleReplayDLQ(w http.ResponseWriter, r *http.Request, id string) {
+	m, err := h.svc.ReplayDLQMessage(id)
+	if err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, m)
+}
+
+// HandleDeleteDLQ handles DELETE /v2/streaming/dlq/{id}
+func (h *StreamingHandler) HandleDeleteDLQ(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteDLQMessage(id); err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
