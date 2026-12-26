@@ -295,3 +295,13 @@ func (h *StreamingHandler) HandleDeleteDLQ(w http.ResponseWriter, r *http.Reques
 	}
 	writeStreamJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleGetAnalytics handles GET /v2/streaming/analytics
+func (h *StreamingHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getStreamWorkspaceID(r))
+	if err != nil {
+		writeStreamError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, analytics)
+}
