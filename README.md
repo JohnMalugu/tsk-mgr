@@ -696,6 +696,10 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/edge/distributions/{id}/geo-rules` and `DELETE /v2/edge/geo-rules/{id}` to configure geographic origin routing and country-level access restrictions
 - `GET|POST /v2/edge/purges`, `GET|DELETE /v2/edge/purges/{id}`, and `POST /v2/edge/purges/{id}/complete` to submit and complete global cache invalidation jobs across edge PoPs
 - `GET /v2/edge/analytics?workspace_id={id}` for executive Edge CDN posture reporting, average cache hit ratio %, HTTP/3 adoption, WAF blocks, completed purges, TLS breakdown, and composite Edge Performance Index (0–100)
+- `GET|POST /v2/streaming/topics`, `GET|PUT|PATCH|DELETE /v2/streaming/topics/{id}`, and `POST /v2/streaming/topics/{id}/publish` to manage partitioned event streaming topics (`kafka`, `pulsar`, `pubsub`, `redpanda`, `nats`), retention policies, and message throughput
+- `GET|POST /v2/streaming/consumer-groups` and `GET|PUT|PATCH|DELETE /v2/streaming/consumer-groups/{id}` to register consumer groups and track committed offsets, lag thresholds, and lagging alerts
+- `GET|POST /v2/streaming/dlq`, `GET|DELETE /v2/streaming/dlq/{id}`, and `POST /v2/streaming/dlq/{id}/replay` to inspect and replay poison events from dead-letter queues
+- `GET /v2/streaming/analytics?workspace_id={id}` for executive Event Streaming posture reporting, total partitions, messages published, lagging consumer groups, pending/replayed DLQ counts, broker breakdown, and composite Streaming Health Score (0–100)
 
 ## Current limitations
 
