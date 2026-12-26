@@ -29,6 +29,8 @@ type StreamingService interface {
 	ListDLQMessages(filter model.StreamDLQFilter) ([]model.StreamDLQMessage, int, error)
 	ReplayDLQMessage(id string) (*model.StreamDLQMessage, error)
 	DeleteDLQMessage(id string) error
+
+	GetAnalytics(workspaceID string) (*model.StreamingAnalytics, error)
 }
 
 type streamingService struct {
@@ -260,4 +262,11 @@ func (s *streamingService) ReplayDLQMessage(id string) (*model.StreamDLQMessage,
 
 func (s *streamingService) DeleteDLQMessage(id string) error {
 	return s.repo.DeleteDLQMessage(id)
+}
+
+func (s *streamingService) GetAnalytics(workspaceID string) (*model.StreamingAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetStreamingAnalytics(workspaceID)
 }
