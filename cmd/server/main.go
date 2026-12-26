@@ -339,6 +339,10 @@ func main() {
 	edgeSvc := service.NewEdgeService(edgeRepo)
 	handler.InitEdgeHandler(edgeSvc)
 
+	streamingRepo := repository.NewStreamingRepository(sqliteDB)
+	streamingSvc := service.NewStreamingService(streamingRepo)
+	handler.InitStreamingHandler(streamingSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
