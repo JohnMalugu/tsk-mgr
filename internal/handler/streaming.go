@@ -147,3 +147,79 @@ func (h *StreamingHandler) HandleDeleteTopic(w http.ResponseWriter, r *http.Requ
 	}
 	writeStreamJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleRegisterConsumerGroup handles POST /v2/streaming/consumer-groups
+func (h *StreamingHandler) HandleRegisterConsumerGroup(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateConsumerGroupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStreamError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getStreamWorkspaceID(r)
+	}
+	cg, err := h.svc.RegisterConsumerGroup(req)
+	if err != nil {
+		writeStreamError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusCreated, cg)
+}
+
+// HandleListConsumerGroups handles GET /v2/streaming/consumer-groups
+func (h *StreamingHandler) HandleListConsumerGroups(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseStreamPagination(r)
+	q := r.URL.Query()
+	filter := model.StreamConsumerFilter{
+		WorkspaceID: getStreamWorkspaceID(r),
+		TopicID:     q.Get("topic_id"),
+		Status:      q.Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListConsumerGroups(filter)
+	if err != nil {
+		writeStreamError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, map[string]any{
+		"consumer_groups": items,
+		"total":           total,
+		"limit":           limit,
+		"offset":          offset,
+	})
+}
+
+// HandleGetConsumerGroup handles GET /v2/streaming/consumer-groups/{id}
+func (h *StreamingHandler) HandleGetConsumerGroup(w http.ResponseWriter, r *http.Request, id string) {
+	cg, err := h.svc.GetConsumerGroup(id)
+	if err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, cg)
+}
+
+// HandleUpdateConsumerLag handles PUT/PATCH /v2/streaming/consumer-groups/{id}
+func (h *StreamingHandler) HandleUpdateConsumerLag(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateConsumerLagRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeStreamError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	cg, err := h.svc.UpdateConsumerLag(id, req)
+	if err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, cg)
+}
+
+// HandleDeleteConsumerGroup handles DELETE /v2/streaming/consumer-groups/{id}
+func (h *StreamingHandler) HandleDeleteConsumerGroup(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteConsumerGroup(id); err != nil {
+		writeStreamError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeStreamJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
