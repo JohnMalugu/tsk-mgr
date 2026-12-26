@@ -17,6 +17,12 @@ type StreamingRepository interface {
 	UpdateTopic(t *model.StreamTopic) error
 	IncrementTopicMessages(id string, count int64) error
 	DeleteTopic(id string) error
+
+	CreateConsumerGroup(cg *model.StreamConsumerGroup) error
+	GetConsumerGroupByID(id string) (*model.StreamConsumerGroup, error)
+	ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error)
+	UpdateConsumerGroup(cg *model.StreamConsumerGroup) error
+	DeleteConsumerGroup(id string) error
 }
 
 type sqliteStreamingRepository struct {
@@ -164,6 +170,126 @@ func (r *sqliteStreamingRepository) DeleteTopic(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("stream topic not found: %s", id)
+	}
+	return nil
+}
+
+func scanConsumerGroup(row interface{ Scan(...any) error }) (*model.StreamConsumerGroup, error) {
+	var cg model.StreamConsumerGroup
+	err := row.Scan(
+		&cg.ID, &cg.WorkspaceID, &cg.TopicID, &cg.GroupName, &cg.ActiveMembers,
+		&cg.CommittedOffset, &cg.CurrentLag, &cg.Status, &cg.CreatedAt, &cg.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &cg, nil
+}
+
+func (r *sqliteStreamingRepository) CreateConsumerGroup(cg *model.StreamConsumerGroup) error {
+	_, err := r.db.Exec(`
+		INSERT INTO stream_consumer_groups (
+			id, workspace_id, topic_id, group_name, active_members,
+			committed_offset, current_lag, status, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cg.ID, cg.WorkspaceID, cg.TopicID, cg.GroupName, cg.ActiveMembers,
+		cg.CommittedOffset, cg.CurrentLag, cg.Status, cg.CreatedAt, cg.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteStreamingRepository) GetConsumerGroupByID(id string) (*model.StreamConsumerGroup, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, topic_id, group_name, active_members,
+		       committed_offset, current_lag, status, created_at, updated_at
+		FROM stream_consumer_groups WHERE id = ?`, id)
+	cg, err := scanConsumerGroup(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("consumer group not found: %s", id)
+		}
+		return nil, err
+	}
+	return cg, nil
+}
+
+func (r *sqliteStreamingRepository) ListConsumerGroups(filter model.StreamConsumerFilter) ([]model.StreamConsumerGroup, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.TopicID != "" {
+		conds = append(conds, "topic_id = ?")
+		args = append(args, filter.TopicID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM stream_consumer_groups "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, topic_id, group_name, active_members,
+		       committed_offset, current_lag, status, created_at, updated_at
+		FROM stream_consumer_groups %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.StreamConsumerGroup, 0)
+	for rows.Next() {
+		cg, err := scanConsumerGroup(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *cg)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteStreamingRepository) UpdateConsumerGroup(cg *model.StreamConsumerGroup) error {
+	cg.UpdatedAt = time.Now().UTC()
+	res, err := r.db.Exec(`
+		UPDATE stream_consumer_groups
+		SET active_members = ?, committed_offset = ?, current_lag = ?, status = ?, updated_at = ?
+		WHERE id = ?`,
+		cg.ActiveMembers, cg.CommittedOffset, cg.CurrentLag, cg.Status, cg.UpdatedAt, cg.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("consumer group not found: %s", cg.ID)
+	}
+	return nil
+}
+
+func (r *sqliteStreamingRepository) DeleteConsumerGroup(id string) error {
+	res, err := r.db.Exec("DELETE FROM stream_consumer_groups WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("consumer group not found: %s", id)
 	}
 	return nil
 }
