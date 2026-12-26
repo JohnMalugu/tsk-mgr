@@ -167,3 +167,47 @@ func (r *EnqueueDLQRequest) Validate() error {
 	}
 	return nil
 }
+
+// StreamTopicFilter filters event streaming topic queries
+type StreamTopicFilter struct {
+	WorkspaceID string
+	Broker      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// StreamConsumerFilter filters consumer group queries
+type StreamConsumerFilter struct {
+	WorkspaceID string
+	TopicID     string
+	Status      string
+	Limit       int
+	Offset      int
+}
+
+// StreamDLQFilter filters dead-letter queue message queries
+type StreamDLQFilter struct {
+	WorkspaceID   string
+	TopicID       string
+	ConsumerGroup string
+	Status        string
+	Limit         int
+	Offset        int
+}
+
+// StreamingAnalytics summarizes workspace event streaming throughput, consumer lag, and DLQ health
+type StreamingAnalytics struct {
+	WorkspaceID          string         `json:"workspace_id"`
+	TotalTopics          int            `json:"total_topics"`
+	TotalPartitions      int            `json:"total_partitions"`
+	TotalMessagesPub     int64          `json:"total_messages_published"`
+	TotalConsumerGroups  int            `json:"total_consumer_groups"`
+	LaggingGroups        int            `json:"lagging_groups"`
+	TotalConsumerLag     int64          `json:"total_consumer_lag"`
+	PendingDLQMessages   int            `json:"pending_dlq_messages"`
+	ReplayedDLQMessages  int            `json:"replayed_dlq_messages"`
+	BrokerBreakdown      map[string]int `json:"broker_breakdown"`
+	StreamingHealthScore float64        `json:"streaming_health_score"`
+	EvaluatedAt          time.Time      `json:"evaluated_at"`
+}
