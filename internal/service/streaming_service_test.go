@@ -1,6 +1,7 @@
 package service
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/db"
@@ -74,5 +75,72 @@ func TestStreaming_TopicsAndConsumerGroups(t *testing.T) {
 
 	if err := svc.DeleteConsumerGroup(cg.ID); err != nil {
 		t.Fatalf("DeleteConsumerGroup failed: %v", err)
+	}
+}
+
+func TestStreaming_DLQReplayAnalyticsAndConcurrency(t *testing.T) {
+	svc := setupStreamingTestService(t)
+
+	topic, err := svc.CreateTopic(model.CreateStreamTopicRequest{
+		WorkspaceID: "ws_str2",
+		Name:        "payments.settled.v2",
+		Broker:      model.StreamBrokerRedpanda,
+		Partitions:  8,
+	})
+	if err != nil {
+		t.Fatalf("CreateTopic failed: %v", err)
+	}
+
+	if _, err := svc.RegisterConsumerGroup(model.CreateConsumerGroupRequest{
+		TopicID:       topic.ID,
+		GroupName:     "ledger-writer",
+		ActiveMembers: 4,
+		CurrentLag:    0,
+	}); err != nil {
+		t.Fatalf("RegisterConsumerGroup failed: %v", err)
+	}
+
+	// Concurrent message publishing + DLQ enqueue & replay
+	var wg sync.WaitGroup
+	errCh := make(chan error, 5)
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := svc.RecordPublishedMessages(topic.ID, 100); err != nil {
+				errCh <- err
+				return
+			}
+			msg, err := svc.EnqueueDLQ(model.EnqueueDLQRequest{
+				TopicID:       topic.ID,
+				ConsumerGroup: "ledger-writer",
+				PartitionKey:  "acct-1",
+				ErrorReason:   "downstream timeout",
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			if _, err := svc.ReplayDLQMessage(msg.ID); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent streaming error: %v", err)
+	}
+
+	// Analytics
+	analytics, err := svc.GetAnalytics("ws_str2")
+	if err != nil {
+		t.Fatalf("GetAnalytics failed: %v", err)
+	}
+	if analytics.TotalTopics != 1 || analytics.TotalPartitions != 8 || analytics.TotalMessagesPub != 500 || analytics.ReplayedDLQMessages != 5 || analytics.PendingDLQMessages != 0 {
+		t.Fatalf("unexpected streaming analytics: %+v", analytics)
+	}
+	if analytics.StreamingHealthScore != 100 {
+		t.Fatalf("expected 100 StreamingHealthScore, got %v", analytics.StreamingHealthScore)
 	}
 }
