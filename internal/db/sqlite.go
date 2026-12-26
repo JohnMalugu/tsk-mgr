@@ -6120,6 +6120,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	streamTopicsQuery := `
+	CREATE TABLE IF NOT EXISTS stream_topics (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		broker TEXT NOT NULL DEFAULT 'kafka',
+		partitions INTEGER NOT NULL DEFAULT 6,
+		replication_factor INTEGER NOT NULL DEFAULT 3,
+		retention_hours INTEGER NOT NULL DEFAULT 168,
+		cleanup_policy TEXT NOT NULL DEFAULT 'delete',
+		messages_published INTEGER NOT NULL DEFAULT 0,
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(streamTopicsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
