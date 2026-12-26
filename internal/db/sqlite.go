@@ -6142,6 +6142,26 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	streamConsumerGroupsQuery := `
+	CREATE TABLE IF NOT EXISTS stream_consumer_groups (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		topic_id TEXT NOT NULL,
+		group_name TEXT NOT NULL,
+		active_members INTEGER NOT NULL DEFAULT 1,
+		committed_offset INTEGER NOT NULL DEFAULT 0,
+		current_lag INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'stable',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (topic_id) REFERENCES stream_topics(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(streamConsumerGroupsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
