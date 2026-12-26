@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -304,4 +305,101 @@ func (h *StreamingHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeStreamJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/streaming/* requests
+func (h *StreamingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/streaming")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "topics":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateTopic(w, r)
+		case http.MethodGet:
+			h.HandleListTopics(w, r)
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "topics":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetTopic(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateTopic(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteTopic(w, r, parts[1])
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "topics" && parts[2] == "publish":
+		if r.Method == http.MethodPost {
+			h.HandlePublishMessages(w, r, parts[1])
+			return
+		}
+		writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "consumer-groups":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRegisterConsumerGroup(w, r)
+		case http.MethodGet:
+			h.HandleListConsumerGroups(w, r)
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "consumer-groups":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetConsumerGroup(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateConsumerLag(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteConsumerGroup(w, r, parts[1])
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case path == "dlq":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleEnqueueDLQ(w, r)
+		case http.MethodGet:
+			h.HandleListDLQ(w, r)
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "dlq":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetDLQ(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteDLQ(w, r, parts[1])
+		default:
+			writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "dlq" && parts[2] == "replay":
+		if r.Method == http.MethodPost {
+			h.HandleReplayDLQ(w, r, parts[1])
+			return
+		}
+		writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeStreamError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeStreamError(w, http.StatusNotFound, "event streaming endpoint not found")
+	}
 }
