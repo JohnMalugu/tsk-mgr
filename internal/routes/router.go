@@ -650,6 +650,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Distributed Event Streaming, Topics, Consumer Groups & DLQs
+	if strings.HasPrefix(r.URL.Path, "/v2/streaming") {
+		if handler.GlobalStreamingHandler == nil {
+			http.Error(w, "Event streaming handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalStreamingHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
