@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
@@ -372,4 +373,130 @@ func (h *SearchHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeSearchJSON(w, http.StatusOK, analytics)
+}
+
+// ServeHTTP dispatches /v2/search/* requests
+func (h *SearchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v2/search")
+	path = strings.Trim(path, "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "indices":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateIndex(w, r)
+		case http.MethodGet:
+			h.HandleListIndices(w, r)
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "indices":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetIndex(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateIndex(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteIndex(w, r, parts[1])
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case path == "aliases":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateAlias(w, r)
+		case http.MethodGet:
+			h.HandleListAliases(w, r)
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "aliases":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteAlias(w, r, parts[1])
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case len(parts) == 3 && parts[0] == "aliases" && parts[2] == "swap":
+		if r.Method == http.MethodPost {
+			h.HandleSwapAlias(w, r, parts[1])
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "synonyms":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleAddSynonym(w, r)
+		case http.MethodGet:
+			h.HandleListSynonyms(w, r)
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "synonyms":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteSynonym(w, r, parts[1])
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "reindex-jobs":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleStartReindex(w, r)
+		case http.MethodGet:
+			h.HandleListReindexJobs(w, r)
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "reindex-jobs":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetReindexJob(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteReindexJob(w, r, parts[1])
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 3 && parts[0] == "reindex-jobs" && parts[2] == "complete":
+		if r.Method == http.MethodPost {
+			h.HandleCompleteReindex(w, r, parts[1])
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "query-profiles":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleRecordQueryProfile(w, r)
+		case http.MethodGet:
+			h.HandleListQueryProfiles(w, r)
+		default:
+			writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+
+	case len(parts) == 2 && parts[0] == "query-profiles":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteQueryProfile(w, r, parts[1])
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		writeSearchError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	default:
+		writeSearchError(w, http.StatusNotFound, "search endpoint not found")
+	}
 }
