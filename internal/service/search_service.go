@@ -16,6 +16,11 @@ type SearchService interface {
 	ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error)
 	UpdateIndex(id string, req model.UpdateSearchIndexRequest) (*model.SearchIndex, error)
 	DeleteIndex(id string) error
+
+	CreateAlias(req model.CreateSearchAliasRequest) (*model.SearchAlias, error)
+	ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error)
+	SwapAlias(id string, targetIndexID string) (*model.SearchAlias, error)
+	DeleteAlias(id string) error
 }
 
 type searchService struct {
@@ -107,4 +112,52 @@ func (s *searchService) UpdateIndex(id string, req model.UpdateSearchIndexReques
 
 func (s *searchService) DeleteIndex(id string) error {
 	return s.repo.DeleteIndex(id)
+}
+
+func (s *searchService) CreateAlias(req model.CreateSearchAliasRequest) (*model.SearchAlias, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	idx, err := s.repo.GetIndexByID(req.IndexID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = idx.WorkspaceID
+	}
+	now := time.Now().UTC()
+
+	a := &model.SearchAlias{
+		ID:          "srca_" + uuid.New().String(),
+		WorkspaceID: ws,
+		IndexID:     idx.ID,
+		AliasName:   strings.TrimSpace(req.AliasName),
+		IsWriteIdx:  req.IsWriteIdx,
+		FilterJSON:  strings.TrimSpace(req.FilterJSON),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.repo.CreateAlias(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *searchService) ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error) {
+	return s.repo.ListAliases(workspaceID, indexID)
+}
+
+func (s *searchService) SwapAlias(id string, targetIndexID string) (*model.SearchAlias, error) {
+	if _, err := s.repo.GetIndexByID(targetIndexID); err != nil {
+		return nil, err
+	}
+	if err := s.repo.SwapAliasTarget(id, targetIndexID); err != nil {
+		return nil, err
+	}
+	return s.repo.GetAliasByID(id)
+}
+
+func (s *searchService) DeleteAlias(id string) error {
+	return s.repo.DeleteAlias(id)
 }
