@@ -1,0 +1,172 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// BoardRepository defines persistence operations for Kanban boards, columns, swimlanes, cards, and flow history
+type BoardRepository interface {
+	CreateBoard(b *model.Board) error
+	GetBoardByID(id string) (*model.Board, error)
+	ListBoards(filter model.BoardFilter) ([]model.Board, int, error)
+	UpdateBoard(b *model.Board) error
+	DeleteBoard(id string) error
+}
+
+type sqliteBoardRepository struct {
+	db *sql.DB
+}
+
+// NewBoardRepository creates a new SQLite-backed BoardRepository
+func NewBoardRepository(db *sql.DB) BoardRepository {
+	return &sqliteBoardRepository{db: db}
+}
+
+const boardColumns = `id, workspace_id, project_id, code, name, description, type, archived, owner, created_at, updated_at`
+
+func scanBoard(row interface{ Scan(...any) error }) (*model.Board, error) {
+	var b model.Board
+	var projectID, description, owner sql.NullString
+	err := row.Scan(
+		&b.ID, &b.WorkspaceID, &projectID, &b.Code, &b.Name, &description,
+		&b.Type, &b.Archived, &owner, &b.CreatedAt, &b.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	b.ProjectID = projectID.String
+	b.Description = description.String
+	b.Owner = owner.String
+	return &b, nil
+}
+
+func (r *sqliteBoardRepository) CreateBoard(b *model.Board) error {
+	_, err := r.db.Exec(`
+		INSERT INTO boards (`+boardColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.WorkspaceID, b.ProjectID, b.Code, b.Name, b.Description,
+		b.Type, b.Archived, b.Owner, b.CreatedAt, b.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBoardRepository) GetBoardByID(id string) (*model.Board, error) {
+	row := r.db.QueryRow(`SELECT `+boardColumns+` FROM boards WHERE id = ?`, id)
+	b, err := scanBoard(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("board not found: %s", id)
+		}
+		return nil, err
+	}
+	return b, nil
+}
+
+func (r *sqliteBoardRepository) ListBoards(filter model.BoardFilter) ([]model.Board, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.ProjectID != "" {
+		conds = append(conds, "project_id = ?")
+		args = append(args, filter.ProjectID)
+	}
+	if filter.Type != "" {
+		conds = append(conds, "type = ?")
+		args = append(args, filter.Type)
+	}
+	if !filter.IncludeArchived {
+		conds = append(conds, "archived = 0")
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(name LIKE ? OR code LIKE ?)")
+		q := "%" + filter.Search + "%"
+		args = append(args, q, q)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM boards "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := r.db.Query(
+		"SELECT "+boardColumns+" FROM boards "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?",
+		append(args, limit, offset)...,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := []model.Board{}
+	for rows.Next() {
+		b, err := scanBoard(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *b)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteBoardRepository) UpdateBoard(b *model.Board) error {
+	res, err := r.db.Exec(`
+		UPDATE boards SET name = ?, description = ?, owner = ?, archived = ?, updated_at = ?
+		WHERE id = ?`,
+		b.Name, b.Description, b.Owner, b.Archived, b.UpdatedAt, b.ID,
+	)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "board", b.ID)
+}
+
+// DeleteBoard removes a board and all of its columns, swimlanes, cards, and transitions atomically.
+// Children are deleted explicitly because SQLite foreign key enforcement is not enabled.
+func (r *sqliteBoardRepository) DeleteBoard(id string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, table := range []string{"board_card_transitions", "board_cards", "board_swimlanes", "board_columns"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE board_id = ?", id); err != nil {
+			return err
+		}
+	}
+	res, err := tx.Exec(`DELETE FROM boards WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "board", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func requireBoardRowAffected(res sql.Result, entity, id string) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%s not found: %s", entity, id)
+	}
+	return nil
+}
