@@ -314,3 +314,62 @@ func (h *SearchHandler) HandleDeleteReindexJob(w http.ResponseWriter, r *http.Re
 	}
 	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleRecordQueryProfile handles POST /v2/search/query-profiles
+func (h *SearchHandler) HandleRecordQueryProfile(w http.ResponseWriter, r *http.Request) {
+	var req model.RecordQueryProfileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSearchWorkspaceID(r)
+	}
+	p, err := h.svc.RecordQueryProfile(req)
+	if err != nil {
+		writeSearchError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusCreated, p)
+}
+
+// HandleListQueryProfiles handles GET /v2/search/query-profiles
+func (h *SearchHandler) HandleListQueryProfiles(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSearchPagination(r)
+	filter := model.SearchQueryProfileFilter{
+		WorkspaceID: getSearchWorkspaceID(r),
+		IndexID:     r.URL.Query().Get("index_id"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListQueryProfiles(filter)
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]any{
+		"query_profiles": items,
+		"total":          total,
+		"limit":          limit,
+		"offset":         offset,
+	})
+}
+
+// HandleDeleteQueryProfile handles DELETE /v2/search/query-profiles/{id}
+func (h *SearchHandler) HandleDeleteQueryProfile(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteQueryProfile(id); err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleGetAnalytics handles GET /v2/search/analytics
+func (h *SearchHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request) {
+	analytics, err := h.svc.GetAnalytics(getSearchWorkspaceID(r))
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, analytics)
+}
