@@ -238,3 +238,79 @@ func (h *SearchHandler) HandleDeleteSynonym(w http.ResponseWriter, r *http.Reque
 	}
 	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleStartReindex handles POST /v2/search/reindex-jobs
+func (h *SearchHandler) HandleStartReindex(w http.ResponseWriter, r *http.Request) {
+	var req model.StartReindexJobRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSearchWorkspaceID(r)
+	}
+	j, err := h.svc.StartReindex(req)
+	if err != nil {
+		writeSearchError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusCreated, j)
+}
+
+// HandleListReindexJobs handles GET /v2/search/reindex-jobs
+func (h *SearchHandler) HandleListReindexJobs(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSearchPagination(r)
+	q := r.URL.Query()
+	filter := model.SearchReindexFilter{
+		WorkspaceID:   getSearchWorkspaceID(r),
+		SourceIndexID: q.Get("source_index_id"),
+		Status:        q.Get("status"),
+		Limit:         limit,
+		Offset:        offset,
+	}
+	items, total, err := h.svc.ListReindexJobs(filter)
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]any{
+		"reindex_jobs": items,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	})
+}
+
+// HandleGetReindexJob handles GET /v2/search/reindex-jobs/{id}
+func (h *SearchHandler) HandleGetReindexJob(w http.ResponseWriter, r *http.Request, id string) {
+	j, err := h.svc.GetReindexJob(id)
+	if err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, j)
+}
+
+// HandleCompleteReindex handles POST /v2/search/reindex-jobs/{id}/complete
+func (h *SearchHandler) HandleCompleteReindex(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.CompleteReindexJobRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	j, err := h.svc.CompleteReindex(id, req)
+	if err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, j)
+}
+
+// HandleDeleteReindexJob handles DELETE /v2/search/reindex-jobs/{id}
+func (h *SearchHandler) HandleDeleteReindexJob(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteReindexJob(id); err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
