@@ -6859,6 +6859,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_stream_cg_ws_status ON stream_consumer_groups(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_stream_dlq_ws_status ON stream_dlq_messages(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_stream_dlq_topic ON stream_dlq_messages(topic_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_search_idx_ws_status ON search_indices(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_search_alias_name ON search_aliases(workspace_id, alias_name);
+	CREATE INDEX IF NOT EXISTS idx_search_syn_idx ON search_synonyms(index_id);
+	CREATE INDEX IF NOT EXISTS idx_search_reindex_ws_status ON search_reindex_jobs(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_search_prof_idx ON search_query_profiles(index_id, recorded_at DESC);
 	`
 
 	_, err = db.Exec(indexQuery)
