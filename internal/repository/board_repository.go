@@ -28,6 +28,13 @@ type BoardRepository interface {
 	ListSwimlanes(boardID string) ([]model.BoardSwimlane, error)
 	DeleteSwimlane(id string) error
 	NextSwimlanePosition(boardID string) (int, error)
+
+	CreateCard(c *model.BoardCard) error
+	GetCardByID(id string) (*model.BoardCard, error)
+	ListCards(filter model.BoardCardFilter) ([]model.BoardCard, int, error)
+	UpdateCard(c *model.BoardCard) error
+	DeleteCard(id string) error
+	CountCardsInColumn(columnID string) (int, error)
 }
 
 type sqliteBoardRepository struct {
@@ -352,4 +359,180 @@ func (r *sqliteBoardRepository) NextSwimlanePosition(boardID string) (int, error
 		return 0, err
 	}
 	return int(maxPos.Int64) + 1, nil
+}
+
+const cardSelect = `id, workspace_id, board_id, column_id, swimlane_id, task_id, title, assignee, priority,
+	story_points, position, blocked, blocked_reason, entered_column_at, started_at, completed_at, created_at, updated_at`
+
+func scanBoardCard(row interface{ Scan(...any) error }) (*model.BoardCard, error) {
+	var c model.BoardCard
+	var swimlaneID, taskID, assignee, blockedReason sql.NullString
+	var startedAt, completedAt sql.NullTime
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.BoardID, &c.ColumnID, &swimlaneID, &taskID, &c.Title, &assignee, &c.Priority,
+		&c.StoryPoints, &c.Position, &c.Blocked, &blockedReason, &c.EnteredColumnAt, &startedAt, &completedAt,
+		&c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.SwimlaneID = swimlaneID.String
+	c.TaskID = taskID.String
+	c.Assignee = assignee.String
+	c.BlockedReason = blockedReason.String
+	if startedAt.Valid {
+		t := startedAt.Time
+		c.StartedAt = &t
+	}
+	if completedAt.Valid {
+		t := completedAt.Time
+		c.CompletedAt = &t
+	}
+	return &c, nil
+}
+
+// cardTimeArgs converts optional card timestamps into SQL arguments (NULL when unset)
+func cardTimeArgs(c *model.BoardCard) (any, any) {
+	var started, completed any
+	if c.StartedAt != nil {
+		started = *c.StartedAt
+	}
+	if c.CompletedAt != nil {
+		completed = *c.CompletedAt
+	}
+	return started, completed
+}
+
+func (r *sqliteBoardRepository) CreateCard(c *model.BoardCard) error {
+	started, completed := cardTimeArgs(c)
+	_, err := r.db.Exec(`
+		INSERT INTO board_cards (`+cardSelect+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.WorkspaceID, c.BoardID, c.ColumnID, c.SwimlaneID, c.TaskID, c.Title, c.Assignee, c.Priority,
+		c.StoryPoints, c.Position, c.Blocked, c.BlockedReason, c.EnteredColumnAt, started, completed,
+		c.CreatedAt, c.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBoardRepository) GetCardByID(id string) (*model.BoardCard, error) {
+	row := r.db.QueryRow(`SELECT `+cardSelect+` FROM board_cards WHERE id = ?`, id)
+	c, err := scanBoardCard(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("board card not found: %s", id)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+// ListCards returns cards ordered as they appear on the board: by column position, then card position
+func (r *sqliteBoardRepository) ListCards(filter model.BoardCardFilter) ([]model.BoardCard, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.BoardID != "" {
+		conds = append(conds, "board_id = ?")
+		args = append(args, filter.BoardID)
+	}
+	if filter.ColumnID != "" {
+		conds = append(conds, "column_id = ?")
+		args = append(args, filter.ColumnID)
+	}
+	if filter.SwimlaneID != "" {
+		conds = append(conds, "swimlane_id = ?")
+		args = append(args, filter.SwimlaneID)
+	}
+	if filter.Assignee != "" {
+		conds = append(conds, "assignee = ?")
+		args = append(args, filter.Assignee)
+	}
+	if filter.Blocked != nil {
+		conds = append(conds, "blocked = ?")
+		args = append(args, *filter.Blocked)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM board_cards "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 500
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := r.db.Query(
+		"SELECT "+cardSelect+" FROM board_cards "+where+`
+		ORDER BY (SELECT position FROM board_columns WHERE board_columns.id = board_cards.column_id) ASC,
+		         position ASC, created_at ASC
+		LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := []model.BoardCard{}
+	for rows.Next() {
+		c, err := scanBoardCard(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *c)
+	}
+	return items, total, rows.Err()
+}
+
+// UpdateCard persists card details and flags; column and position changes go through MoveCard
+func (r *sqliteBoardRepository) UpdateCard(c *model.BoardCard) error {
+	res, err := r.db.Exec(`
+		UPDATE board_cards SET title = ?, assignee = ?, priority = ?, story_points = ?, task_id = ?,
+			blocked = ?, blocked_reason = ?, updated_at = ?
+		WHERE id = ?`,
+		c.Title, c.Assignee, c.Priority, c.StoryPoints, c.TaskID, c.Blocked, c.BlockedReason, c.UpdatedAt, c.ID,
+	)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "board card", c.ID)
+}
+
+// DeleteCard removes a card and its transitions, and closes the position gap in its column
+func (r *sqliteBoardRepository) DeleteCard(id string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var columnID string
+	var position int
+	if err := tx.QueryRow(`SELECT column_id, position FROM board_cards WHERE id = ?`, id).Scan(&columnID, &position); err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("board card not found: %s", id)
+		}
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM board_card_transitions WHERE card_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM board_cards WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE board_cards SET position = position - 1 WHERE column_id = ? AND position > ?`, columnID, position); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *sqliteBoardRepository) CountCardsInColumn(columnID string) (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM board_cards WHERE column_id = ?`, columnID).Scan(&n)
+	return n, err
 }
