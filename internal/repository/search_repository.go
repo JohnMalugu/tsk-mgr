@@ -26,6 +26,12 @@ type SearchRepository interface {
 	CreateSynonym(s *model.SearchSynonym) error
 	ListSynonymsByIndex(indexID string) ([]model.SearchSynonym, error)
 	DeleteSynonym(id string) error
+
+	CreateReindexJob(j *model.SearchReindexJob) error
+	GetReindexJobByID(id string) (*model.SearchReindexJob, error)
+	ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error)
+	UpdateReindexJob(j *model.SearchReindexJob) error
+	DeleteReindexJob(id string) error
 }
 
 type sqliteSearchRepository struct {
@@ -302,6 +308,138 @@ func (r *sqliteSearchRepository) DeleteSynonym(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("search synonym not found: %s", id)
+	}
+	return nil
+}
+
+func scanSearchReindexJob(row interface{ Scan(...any) error }) (*model.SearchReindexJob, error) {
+	var j model.SearchReindexJob
+	var errMsg, reqBy sql.NullString
+	var compAt sql.NullTime
+	err := row.Scan(
+		&j.ID, &j.WorkspaceID, &j.SourceIndexID, &j.TargetIndexID,
+		&j.DocsMigrated, &j.DurationSeconds, &j.Status,
+		&errMsg, &reqBy, &j.StartedAt, &compAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if errMsg.Valid {
+		j.ErrorMessage = errMsg.String
+	}
+	if reqBy.Valid {
+		j.RequestedBy = reqBy.String
+	}
+	if compAt.Valid {
+		t := compAt.Time
+		j.CompletedAt = &t
+	}
+	return &j, nil
+}
+
+func (r *sqliteSearchRepository) CreateReindexJob(j *model.SearchReindexJob) error {
+	_, err := r.db.Exec(`
+		INSERT INTO search_reindex_jobs (
+			id, workspace_id, source_index_id, target_index_id, docs_migrated,
+			duration_seconds, status, error_message, requested_by, started_at, completed_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		j.ID, j.WorkspaceID, j.SourceIndexID, j.TargetIndexID, j.DocsMigrated,
+		j.DurationSeconds, j.Status, j.ErrorMessage, j.RequestedBy, j.StartedAt, j.CompletedAt,
+	)
+	return err
+}
+
+func (r *sqliteSearchRepository) GetReindexJobByID(id string) (*model.SearchReindexJob, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, source_index_id, target_index_id, docs_migrated,
+		       duration_seconds, status, error_message, requested_by, started_at, completed_at
+		FROM search_reindex_jobs WHERE id = ?`, id)
+	j, err := scanSearchReindexJob(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("reindex job not found: %s", id)
+		}
+		return nil, err
+	}
+	return j, nil
+}
+
+func (r *sqliteSearchRepository) ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.SourceIndexID != "" {
+		conds = append(conds, "source_index_id = ?")
+		args = append(args, filter.SourceIndexID)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM search_reindex_jobs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, source_index_id, target_index_id, docs_migrated,
+		       duration_seconds, status, error_message, requested_by, started_at, completed_at
+		FROM search_reindex_jobs %s
+		ORDER BY started_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SearchReindexJob, 0)
+	for rows.Next() {
+		j, err := scanSearchReindexJob(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *j)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteSearchRepository) UpdateReindexJob(j *model.SearchReindexJob) error {
+	res, err := r.db.Exec(`
+		UPDATE search_reindex_jobs
+		SET docs_migrated = ?, duration_seconds = ?, status = ?, error_message = ?, completed_at = ?
+		WHERE id = ?`,
+		j.DocsMigrated, j.DurationSeconds, j.Status, j.ErrorMessage, j.CompletedAt, j.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("reindex job not found: %s", j.ID)
+	}
+	return nil
+}
+
+func (r *sqliteSearchRepository) DeleteReindexJob(id string) error {
+	res, err := r.db.Exec("DELETE FROM search_reindex_jobs WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("reindex job not found: %s", id)
 	}
 	return nil
 }
