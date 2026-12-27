@@ -22,6 +22,10 @@ type SearchRepository interface {
 	ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error)
 	SwapAliasTarget(id, targetIndexID string) error
 	DeleteAlias(id string) error
+
+	CreateSynonym(s *model.SearchSynonym) error
+	ListSynonymsByIndex(indexID string) ([]model.SearchSynonym, error)
+	DeleteSynonym(id string) error
 }
 
 type sqliteSearchRepository struct {
@@ -254,6 +258,50 @@ func (r *sqliteSearchRepository) DeleteAlias(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("search alias not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSearchRepository) CreateSynonym(s *model.SearchSynonym) error {
+	_, err := r.db.Exec(`
+		INSERT INTO search_synonyms (
+			id, workspace_id, index_id, source_term, synonyms, rule_type, enabled, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.WorkspaceID, s.IndexID, s.SourceTerm, s.Synonyms, s.RuleType, s.Enabled, s.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSearchRepository) ListSynonymsByIndex(indexID string) ([]model.SearchSynonym, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, index_id, source_term, synonyms, rule_type, enabled, created_at
+		FROM search_synonyms WHERE index_id = ? ORDER BY created_at DESC`, indexID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SearchSynonym, 0)
+	for rows.Next() {
+		var s model.SearchSynonym
+		if err := rows.Scan(
+			&s.ID, &s.WorkspaceID, &s.IndexID, &s.SourceTerm,
+			&s.Synonyms, &s.RuleType, &s.Enabled, &s.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, s)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteSearchRepository) DeleteSynonym(id string) error {
+	res, err := r.db.Exec("DELETE FROM search_synonyms WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("search synonym not found: %s", id)
 	}
 	return nil
 }
