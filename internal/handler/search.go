@@ -193,3 +193,48 @@ func (h *SearchHandler) HandleDeleteAlias(w http.ResponseWriter, r *http.Request
 	}
 	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleAddSynonym handles POST /v2/search/synonyms
+func (h *SearchHandler) HandleAddSynonym(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSearchSynonymRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSearchWorkspaceID(r)
+	}
+	syn, err := h.svc.AddSynonym(req)
+	if err != nil {
+		writeSearchError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusCreated, syn)
+}
+
+// HandleListSynonyms handles GET /v2/search/synonyms?index_id={id}
+func (h *SearchHandler) HandleListSynonyms(w http.ResponseWriter, r *http.Request) {
+	indexID := r.URL.Query().Get("index_id")
+	if indexID == "" {
+		writeSearchError(w, http.StatusBadRequest, "index_id query parameter is required")
+		return
+	}
+	items, err := h.svc.ListSynonyms(indexID)
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]any{
+		"synonyms": items,
+		"total":    len(items),
+	})
+}
+
+// HandleDeleteSynonym handles DELETE /v2/search/synonyms/{id}
+func (h *SearchHandler) HandleDeleteSynonym(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSynonym(id); err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
