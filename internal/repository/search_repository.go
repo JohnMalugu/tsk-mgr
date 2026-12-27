@@ -1,0 +1,158 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// SearchRepository defines persistence operations for search indices, aliases, synonyms, reindex jobs, and query profiles
+type SearchRepository interface {
+	CreateIndex(idx *model.SearchIndex) error
+	GetIndexByID(id string) (*model.SearchIndex, error)
+	ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error)
+	UpdateIndex(idx *model.SearchIndex) error
+	DeleteIndex(id string) error
+}
+
+type sqliteSearchRepository struct {
+	db *sql.DB
+}
+
+// NewSearchRepository creates a new SQLite-backed SearchRepository
+func NewSearchRepository(db *sql.DB) SearchRepository {
+	return &sqliteSearchRepository{db: db}
+}
+
+func scanSearchIndex(row interface{ Scan(...any) error }) (*model.SearchIndex, error) {
+	var idx model.SearchIndex
+	var owner sql.NullString
+	err := row.Scan(
+		&idx.ID, &idx.WorkspaceID, &idx.Code, &idx.Name, &idx.Engine,
+		&idx.PrimaryShards, &idx.Replicas, &idx.DocCount, &idx.SizeMB,
+		&idx.Status, &owner, &idx.CreatedAt, &idx.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Valid {
+		idx.Owner = owner.String
+	}
+	return &idx, nil
+}
+
+func (r *sqliteSearchRepository) CreateIndex(idx *model.SearchIndex) error {
+	_, err := r.db.Exec(`
+		INSERT INTO search_indices (
+			id, workspace_id, code, name, engine, primary_shards, replicas,
+			doc_count, size_mb, status, owner, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		idx.ID, idx.WorkspaceID, idx.Code, idx.Name, idx.Engine, idx.PrimaryShards, idx.Replicas,
+		idx.DocCount, idx.SizeMB, idx.Status, idx.Owner, idx.CreatedAt, idx.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSearchRepository) GetIndexByID(id string) (*model.SearchIndex, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, code, name, engine, primary_shards, replicas,
+		       doc_count, size_mb, status, owner, created_at, updated_at
+		FROM search_indices WHERE id = ?`, id)
+	idx, err := scanSearchIndex(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("search index not found: %s", id)
+		}
+		return nil, err
+	}
+	return idx, nil
+}
+
+func (r *sqliteSearchRepository) ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.Engine != "" {
+		conds = append(conds, "engine = ?")
+		args = append(args, filter.Engine)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Search != "" {
+		conds = append(conds, "(name LIKE ? OR code LIKE ?)")
+		q := "%" + filter.Search + "%"
+		args = append(args, q, q)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM search_indices "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, code, name, engine, primary_shards, replicas,
+		       doc_count, size_mb, status, owner, created_at, updated_at
+		FROM search_indices %s
+		ORDER BY created_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SearchIndex, 0)
+	for rows.Next() {
+		idx, err := scanSearchIndex(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *idx)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteSearchRepository) UpdateIndex(idx *model.SearchIndex) error {
+	idx.UpdatedAt = time.Now().UTC()
+	res, err := r.db.Exec(`
+		UPDATE search_indices
+		SET replicas = ?, doc_count = ?, size_mb = ?, status = ?, updated_at = ?
+		WHERE id = ?`,
+		idx.Replicas, idx.DocCount, idx.SizeMB, idx.Status, idx.UpdatedAt, idx.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("search index not found: %s", idx.ID)
+	}
+	return nil
+}
+
+func (r *sqliteSearchRepository) DeleteIndex(id string) error {
+	res, err := r.db.Exec("DELETE FROM search_indices WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("search index not found: %s", id)
+	}
+	return nil
+}
