@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,11 @@ type BoardService interface {
 	ListBoards(filter model.BoardFilter) ([]model.Board, int, error)
 	UpdateBoard(id string, req model.UpdateBoardRequest) (*model.Board, error)
 	DeleteBoard(id string) error
+
+	AddColumn(req model.CreateBoardColumnRequest) (*model.BoardColumn, error)
+	ListColumns(boardID string) ([]model.BoardColumn, error)
+	UpdateColumn(id string, req model.UpdateBoardColumnRequest) (*model.BoardColumn, error)
+	DeleteColumn(id string) error
 }
 
 type boardService struct {
@@ -136,4 +142,147 @@ func (s *boardService) UpdateBoard(id string, req model.UpdateBoardRequest) (*mo
 
 func (s *boardService) DeleteBoard(id string) error {
 	return s.repo.DeleteBoard(id)
+}
+
+// writableBoard loads a board and rejects writes to archived boards
+func (s *boardService) writableBoard(boardID string) (*model.Board, error) {
+	b, err := s.repo.GetBoardByID(boardID)
+	if err != nil {
+		return nil, err
+	}
+	if b.Archived {
+		return nil, fmt.Errorf("%w: %s", model.ErrBoardArchived, b.Code)
+	}
+	return b, nil
+}
+
+func (s *boardService) AddColumn(req model.CreateBoardColumnRequest) (*model.BoardColumn, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	b, err := s.writableBoard(req.BoardID)
+	if err != nil {
+		return nil, err
+	}
+	pos, err := s.repo.NextColumnPosition(b.ID)
+	if err != nil {
+		return nil, err
+	}
+	category := req.Category
+	if category == "" {
+		category = model.ColumnCategoryTodo
+	}
+	now := time.Now().UTC()
+
+	col := &model.BoardColumn{
+		ID:          "bcol_" + uuid.New().String(),
+		WorkspaceID: b.WorkspaceID,
+		BoardID:     b.ID,
+		Name:        strings.TrimSpace(req.Name),
+		Category:    category,
+		Position:    pos,
+		WIPLimit:    req.WIPLimit,
+		Policy:      strings.TrimSpace(req.Policy),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.repo.CreateColumn(col); err != nil {
+		return nil, err
+	}
+	return col, nil
+}
+
+func (s *boardService) ListColumns(boardID string) ([]model.BoardColumn, error) {
+	if _, err := s.repo.GetBoardByID(boardID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListColumns(boardID)
+}
+
+func (s *boardService) UpdateColumn(id string, req model.UpdateBoardColumnRequest) (*model.BoardColumn, error) {
+	col, err := s.repo.GetColumnByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.writableBoard(col.BoardID); err != nil {
+		return nil, err
+	}
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			return nil, errors.New("column name is required")
+		}
+		col.Name = name
+	}
+	if req.Category != nil {
+		if !req.Category.IsValid() {
+			return nil, errors.New("column category must be backlog, todo, in_progress, review, or done")
+		}
+		col.Category = *req.Category
+	}
+	if req.WIPLimit != nil {
+		if *req.WIPLimit < 0 {
+			return nil, errors.New("wip_limit cannot be negative")
+		}
+		col.WIPLimit = *req.WIPLimit
+	}
+	if req.Policy != nil {
+		col.Policy = strings.TrimSpace(*req.Policy)
+	}
+	col.UpdatedAt = time.Now().UTC()
+	if err := s.repo.UpdateColumn(col); err != nil {
+		return nil, err
+	}
+	if req.Position != nil && *req.Position != col.Position {
+		if err := s.reorderColumn(col, *req.Position); err != nil {
+			return nil, err
+		}
+	}
+	return col, nil
+}
+
+// reorderColumn moves col to the 1-based target position and renumbers the board's columns contiguously
+func (s *boardService) reorderColumn(col *model.BoardColumn, target int) error {
+	cols, err := s.repo.ListColumns(col.BoardID)
+	if err != nil {
+		return err
+	}
+	ordered := make([]model.BoardColumn, 0, len(cols))
+	for _, c := range cols {
+		if c.ID != col.ID {
+			ordered = append(ordered, c)
+		}
+	}
+	idx := max(0, min(target-1, len(ordered)))
+	ordered = append(ordered[:idx], append([]model.BoardColumn{*col}, ordered[idx:]...)...)
+
+	for i := range ordered {
+		if ordered[i].Position == i+1 {
+			continue
+		}
+		ordered[i].Position = i + 1
+		if err := s.repo.UpdateColumn(&ordered[i]); err != nil {
+			return err
+		}
+	}
+	col.Position = idx + 1
+	return nil
+}
+
+func (s *boardService) DeleteColumn(id string) error {
+	col, err := s.repo.GetColumnByID(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.writableBoard(col.BoardID); err != nil {
+		return err
+	}
+	n, err := s.repo.CountCardsInColumn(id)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("column %q still holds %d card(s); move them before deleting", col.Name, n)
+	}
+	return s.repo.DeleteColumn(id)
 }
