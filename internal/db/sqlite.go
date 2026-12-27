@@ -6222,6 +6222,24 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	searchSynonymsQuery := `
+	CREATE TABLE IF NOT EXISTS search_synonyms (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		index_id TEXT NOT NULL,
+		source_term TEXT NOT NULL,
+		synonyms TEXT NOT NULL,
+		rule_type TEXT NOT NULL DEFAULT 'equivalent',
+		enabled BOOLEAN NOT NULL DEFAULT 1,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (index_id) REFERENCES search_indices(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(searchSynonymsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
