@@ -16,6 +16,12 @@ type SearchRepository interface {
 	ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error)
 	UpdateIndex(idx *model.SearchIndex) error
 	DeleteIndex(id string) error
+
+	CreateAlias(a *model.SearchAlias) error
+	GetAliasByID(id string) (*model.SearchAlias, error)
+	ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error)
+	SwapAliasTarget(id, targetIndexID string) error
+	DeleteAlias(id string) error
 }
 
 type sqliteSearchRepository struct {
@@ -153,6 +159,101 @@ func (r *sqliteSearchRepository) DeleteIndex(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("search index not found: %s", id)
+	}
+	return nil
+}
+
+func scanSearchAlias(row interface{ Scan(...any) error }) (*model.SearchAlias, error) {
+	var a model.SearchAlias
+	var filter sql.NullString
+	err := row.Scan(
+		&a.ID, &a.WorkspaceID, &a.IndexID, &a.AliasName,
+		&a.IsWriteIdx, &filter, &a.CreatedAt, &a.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if filter.Valid {
+		a.FilterJSON = filter.String
+	}
+	return &a, nil
+}
+
+func (r *sqliteSearchRepository) CreateAlias(a *model.SearchAlias) error {
+	_, err := r.db.Exec(`
+		INSERT INTO search_aliases (
+			id, workspace_id, index_id, alias_name, is_write_index, filter_json, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.WorkspaceID, a.IndexID, a.AliasName, a.IsWriteIdx, a.FilterJSON, a.CreatedAt, a.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteSearchRepository) GetAliasByID(id string) (*model.SearchAlias, error) {
+	row := r.db.QueryRow(`
+		SELECT id, workspace_id, index_id, alias_name, is_write_index, filter_json, created_at, updated_at
+		FROM search_aliases WHERE id = ?`, id)
+	a, err := scanSearchAlias(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("search alias not found: %s", id)
+		}
+		return nil, err
+	}
+	return a, nil
+}
+
+func (r *sqliteSearchRepository) ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if workspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, workspaceID)
+	}
+	if indexID != "" {
+		conds = append(conds, "index_id = ?")
+		args = append(args, indexID)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	rows, err := r.db.Query(fmt.Sprintf(`
+		SELECT id, workspace_id, index_id, alias_name, is_write_index, filter_json, created_at, updated_at
+		FROM search_aliases %s ORDER BY created_at DESC`, where), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SearchAlias, 0)
+	for rows.Next() {
+		a, err := scanSearchAlias(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *a)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteSearchRepository) SwapAliasTarget(id, targetIndexID string) error {
+	res, err := r.db.Exec(`
+		UPDATE search_aliases SET index_id = ?, updated_at = ? WHERE id = ?`,
+		targetIndexID, time.Now().UTC(), id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("search alias not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSearchRepository) DeleteAlias(id string) error {
+	res, err := r.db.Exec("DELETE FROM search_aliases WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("search alias not found: %s", id)
 	}
 	return nil
 }
