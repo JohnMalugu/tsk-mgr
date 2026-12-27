@@ -6371,6 +6371,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	boardCardTransitionsQuery := `
+	CREATE TABLE IF NOT EXISTS board_card_transitions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		board_id TEXT NOT NULL,
+		card_id TEXT NOT NULL,
+		from_column_id TEXT,
+		to_column_id TEXT NOT NULL,
+		moved_by TEXT,
+		wip_override INTEGER NOT NULL DEFAULT 0,
+		dwell_seconds INTEGER NOT NULL DEFAULT 0,
+		transitioned_at DATETIME NOT NULL,
+		FOREIGN KEY (card_id) REFERENCES board_cards(id) ON DELETE CASCADE
+	);
+`
+
+	_, err = db.Exec(boardCardTransitionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
