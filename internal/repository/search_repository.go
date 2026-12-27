@@ -36,6 +36,8 @@ type SearchRepository interface {
 	CreateQueryProfile(p *model.SearchQueryProfile) error
 	ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error)
 	DeleteQueryProfile(id string) error
+
+	GetSearchAnalytics(workspaceID string) (*model.SearchAnalytics, error)
 }
 
 type sqliteSearchRepository struct {
@@ -521,4 +523,73 @@ func (r *sqliteSearchRepository) DeleteQueryProfile(id string) error {
 		return fmt.Errorf("query profile not found: %s", id)
 	}
 	return nil
+}
+
+func (r *sqliteSearchRepository) GetSearchAnalytics(workspaceID string) (*model.SearchAnalytics, error) {
+	a := &model.SearchAnalytics{
+		WorkspaceID:     workspaceID,
+		EngineBreakdown: make(map[string]int),
+		EvaluatedAt:     time.Now().UTC(),
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_indices WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalIndices)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_indices WHERE workspace_id = ? AND status = 'green'`, workspaceID).Scan(&a.GreenIndices)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_indices WHERE workspace_id = ? AND status = 'yellow'`, workspaceID).Scan(&a.YellowIndices)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_indices WHERE workspace_id = ? AND status = 'red'`, workspaceID).Scan(&a.RedIndices)
+
+	var sumDocs sql.NullInt64
+	_ = r.db.QueryRow(`SELECT SUM(doc_count) FROM search_indices WHERE workspace_id = ?`, workspaceID).Scan(&sumDocs)
+	if sumDocs.Valid {
+		a.TotalDocs = sumDocs.Int64
+	}
+	var sumSize sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT SUM(size_mb) FROM search_indices WHERE workspace_id = ?`, workspaceID).Scan(&sumSize)
+	if sumSize.Valid {
+		a.TotalSizeMB = sumSize.Float64
+	}
+
+	engRows, err := r.db.Query(`SELECT engine, COUNT(*) FROM search_indices WHERE workspace_id = ? GROUP BY engine`, workspaceID)
+	if err == nil {
+		defer engRows.Close()
+		for engRows.Next() {
+			var eng string
+			var cnt int
+			if err := engRows.Scan(&eng, &cnt); err == nil {
+				a.EngineBreakdown[eng] = cnt
+			}
+		}
+	}
+
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_aliases WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalAliases)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_synonyms WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalSynonyms)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_reindex_jobs WHERE workspace_id = ?`, workspaceID).Scan(&a.TotalReindexJobs)
+	_ = r.db.QueryRow(`SELECT COUNT(*) FROM search_reindex_jobs WHERE workspace_id = ? AND status = 'completed'`, workspaceID).Scan(&a.CompletedReindexes)
+
+	var avgP95, avgZRR, avgCTR sql.NullFloat64
+	_ = r.db.QueryRow(`SELECT AVG(p95_latency_ms), AVG(zero_result_rate), AVG(click_through_rate) FROM search_query_profiles WHERE workspace_id = ?`, workspaceID).Scan(&avgP95, &avgZRR, &avgCTR)
+	if avgP95.Valid {
+		a.AvgQueryP95Ms = avgP95.Float64
+	}
+	if avgZRR.Valid {
+		a.AvgZeroResultRate = avgZRR.Float64
+	}
+	if avgCTR.Valid {
+		a.AvgClickThruRate = avgCTR.Float64
+	}
+
+	// Composite Search Health Score (0-100)
+	score := 100.0
+	if a.TotalIndices > 0 {
+		score = (float64(a.GreenIndices) / float64(a.TotalIndices)) * 100.0
+	}
+	score -= float64(a.RedIndices) * 20.0
+	score -= float64(a.YellowIndices) * 5.0
+	if score < 0 {
+		score = 0
+	}
+	if score > 100 {
+		score = 100
+	}
+	a.SearchHealthScore = score
+	return a, nil
 }
