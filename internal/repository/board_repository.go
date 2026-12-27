@@ -22,6 +22,12 @@ type BoardRepository interface {
 	UpdateColumn(c *model.BoardColumn) error
 	DeleteColumn(id string) error
 	NextColumnPosition(boardID string) (int, error)
+
+	CreateSwimlane(s *model.BoardSwimlane) error
+	GetSwimlaneByID(id string) (*model.BoardSwimlane, error)
+	ListSwimlanes(boardID string) ([]model.BoardSwimlane, error)
+	DeleteSwimlane(id string) error
+	NextSwimlanePosition(boardID string) (int, error)
 }
 
 type sqliteBoardRepository struct {
@@ -260,6 +266,89 @@ func (r *sqliteBoardRepository) DeleteColumn(id string) error {
 func (r *sqliteBoardRepository) NextColumnPosition(boardID string) (int, error) {
 	var maxPos sql.NullInt64
 	if err := r.db.QueryRow(`SELECT MAX(position) FROM board_columns WHERE board_id = ?`, boardID).Scan(&maxPos); err != nil {
+		return 0, err
+	}
+	return int(maxPos.Int64) + 1, nil
+}
+
+const swimlaneSelect = `id, workspace_id, board_id, name, position, color, created_at`
+
+func scanBoardSwimlane(row interface{ Scan(...any) error }) (*model.BoardSwimlane, error) {
+	var s model.BoardSwimlane
+	var color sql.NullString
+	if err := row.Scan(&s.ID, &s.WorkspaceID, &s.BoardID, &s.Name, &s.Position, &color, &s.CreatedAt); err != nil {
+		return nil, err
+	}
+	s.Color = color.String
+	return &s, nil
+}
+
+func (r *sqliteBoardRepository) CreateSwimlane(s *model.BoardSwimlane) error {
+	_, err := r.db.Exec(`
+		INSERT INTO board_swimlanes (`+swimlaneSelect+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.WorkspaceID, s.BoardID, s.Name, s.Position, s.Color, s.CreatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBoardRepository) GetSwimlaneByID(id string) (*model.BoardSwimlane, error) {
+	row := r.db.QueryRow(`SELECT `+swimlaneSelect+` FROM board_swimlanes WHERE id = ?`, id)
+	s, err := scanBoardSwimlane(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("board swimlane not found: %s", id)
+		}
+		return nil, err
+	}
+	return s, nil
+}
+
+func (r *sqliteBoardRepository) ListSwimlanes(boardID string) ([]model.BoardSwimlane, error) {
+	rows, err := r.db.Query(
+		`SELECT `+swimlaneSelect+` FROM board_swimlanes WHERE board_id = ? ORDER BY position ASC, created_at ASC`,
+		boardID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.BoardSwimlane{}
+	for rows.Next() {
+		s, err := scanBoardSwimlane(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *s)
+	}
+	return items, rows.Err()
+}
+
+// DeleteSwimlane removes a swimlane and moves its cards back to the default (unassigned) lane
+func (r *sqliteBoardRepository) DeleteSwimlane(id string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`UPDATE board_cards SET swimlane_id = '' WHERE swimlane_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM board_swimlanes WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "board swimlane", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *sqliteBoardRepository) NextSwimlanePosition(boardID string) (int, error) {
+	var maxPos sql.NullInt64
+	if err := r.db.QueryRow(`SELECT MAX(position) FROM board_swimlanes WHERE board_id = ?`, boardID).Scan(&maxPos); err != nil {
 		return 0, err
 	}
 	return int(maxPos.Int64) + 1, nil
