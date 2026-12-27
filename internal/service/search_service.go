@@ -21,6 +21,10 @@ type SearchService interface {
 	ListAliases(workspaceID, indexID string) ([]model.SearchAlias, error)
 	SwapAlias(id string, targetIndexID string) (*model.SearchAlias, error)
 	DeleteAlias(id string) error
+
+	AddSynonym(req model.CreateSearchSynonymRequest) (*model.SearchSynonym, error)
+	ListSynonyms(indexID string) ([]model.SearchSynonym, error)
+	DeleteSynonym(id string) error
 }
 
 type searchService struct {
@@ -160,4 +164,45 @@ func (s *searchService) SwapAlias(id string, targetIndexID string) (*model.Searc
 
 func (s *searchService) DeleteAlias(id string) error {
 	return s.repo.DeleteAlias(id)
+}
+
+func (s *searchService) AddSynonym(req model.CreateSearchSynonymRequest) (*model.SearchSynonym, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	idx, err := s.repo.GetIndexByID(req.IndexID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = idx.WorkspaceID
+	}
+	ruleType := strings.TrimSpace(req.RuleType)
+	if ruleType == "" {
+		ruleType = "equivalent"
+	}
+
+	syn := &model.SearchSynonym{
+		ID:          "srcs_" + uuid.New().String(),
+		WorkspaceID: ws,
+		IndexID:     idx.ID,
+		SourceTerm:  strings.TrimSpace(req.SourceTerm),
+		Synonyms:    strings.TrimSpace(req.Synonyms),
+		RuleType:    ruleType,
+		Enabled:     true,
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateSynonym(syn); err != nil {
+		return nil, err
+	}
+	return syn, nil
+}
+
+func (s *searchService) ListSynonyms(indexID string) ([]model.SearchSynonym, error) {
+	return s.repo.ListSynonymsByIndex(indexID)
+}
+
+func (s *searchService) DeleteSynonym(id string) error {
+	return s.repo.DeleteSynonym(id)
 }
