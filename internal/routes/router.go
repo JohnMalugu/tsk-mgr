@@ -660,6 +660,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Enterprise Distributed Search Indices, Aliases, Synonyms, Reindex Jobs & Query Profiles
+	if r.URL.Path == "/v2/search" || strings.HasPrefix(r.URL.Path, "/v2/search/") {
+		if handler.GlobalSearchHandler == nil {
+			http.Error(w, "Search handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalSearchHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
