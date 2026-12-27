@@ -35,6 +35,9 @@ type BoardRepository interface {
 	UpdateCard(c *model.BoardCard) error
 	DeleteCard(id string) error
 	CountCardsInColumn(columnID string) (int, error)
+
+	MoveCard(c *model.BoardCard, fromColumnID string, fromPosition int, t *model.BoardCardTransition) error
+	ListTransitions(cardID string) ([]model.BoardCardTransition, error)
 }
 
 type sqliteBoardRepository struct {
@@ -535,4 +538,84 @@ func (r *sqliteBoardRepository) CountCardsInColumn(columnID string) (int, error)
 	var n int
 	err := r.db.QueryRow(`SELECT COUNT(*) FROM board_cards WHERE column_id = ?`, columnID).Scan(&n)
 	return n, err
+}
+
+// MoveCard relocates a card to c.ColumnID/c.Position in one transaction: it closes the gap left in the
+// source column, opens a slot in the target column, saves the card, and records the transition (if any).
+func (r *sqliteBoardRepository) MoveCard(c *model.BoardCard, fromColumnID string, fromPosition int, t *model.BoardCardTransition) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`
+		UPDATE board_cards SET position = position - 1
+		WHERE column_id = ? AND position > ? AND id != ?`,
+		fromColumnID, fromPosition, c.ID,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		UPDATE board_cards SET position = position + 1
+		WHERE column_id = ? AND position >= ? AND id != ?`,
+		c.ColumnID, c.Position, c.ID,
+	); err != nil {
+		return err
+	}
+
+	started, completed := cardTimeArgs(c)
+	res, err := tx.Exec(`
+		UPDATE board_cards SET column_id = ?, swimlane_id = ?, position = ?, entered_column_at = ?,
+			started_at = ?, completed_at = ?, updated_at = ?
+		WHERE id = ?`,
+		c.ColumnID, c.SwimlaneID, c.Position, c.EnteredColumnAt, started, completed, c.UpdatedAt, c.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "board card", c.ID); err != nil {
+		return err
+	}
+
+	if t != nil {
+		if _, err := tx.Exec(`
+			INSERT INTO board_card_transitions (
+				id, workspace_id, board_id, card_id, from_column_id, to_column_id,
+				moved_by, wip_override, dwell_seconds, transitioned_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.WorkspaceID, t.BoardID, t.CardID, t.FromColumnID, t.ToColumnID,
+			t.MovedBy, t.WIPOverride, t.DwellSeconds, t.TransitionedAt,
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *sqliteBoardRepository) ListTransitions(cardID string) ([]model.BoardCardTransition, error) {
+	rows, err := r.db.Query(`
+		SELECT id, workspace_id, board_id, card_id, from_column_id, to_column_id,
+		       moved_by, wip_override, dwell_seconds, transitioned_at
+		FROM board_card_transitions WHERE card_id = ? ORDER BY transitioned_at ASC`, cardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.BoardCardTransition{}
+	for rows.Next() {
+		var t model.BoardCardTransition
+		var fromCol, movedBy sql.NullString
+		if err := rows.Scan(
+			&t.ID, &t.WorkspaceID, &t.BoardID, &t.CardID, &fromCol, &t.ToColumnID,
+			&movedBy, &t.WIPOverride, &t.DwellSeconds, &t.TransitionedAt,
+		); err != nil {
+			return nil, err
+		}
+		t.FromColumnID = fromCol.String
+		t.MovedBy = movedBy.String
+		items = append(items, t)
+	}
+	return items, rows.Err()
 }
