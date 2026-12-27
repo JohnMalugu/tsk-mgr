@@ -134,3 +134,62 @@ func (h *SearchHandler) HandleDeleteIndex(w http.ResponseWriter, r *http.Request
 	}
 	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateAlias handles POST /v2/search/aliases
+func (h *SearchHandler) HandleCreateAlias(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSearchAliasRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSearchWorkspaceID(r)
+	}
+	a, err := h.svc.CreateAlias(req)
+	if err != nil {
+		writeSearchError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusCreated, a)
+}
+
+// HandleListAliases handles GET /v2/search/aliases
+func (h *SearchHandler) HandleListAliases(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListAliases(getSearchWorkspaceID(r), r.URL.Query().Get("index_id"))
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]any{
+		"aliases": items,
+		"total":   len(items),
+	})
+}
+
+// HandleSwapAlias handles POST /v2/search/aliases/{id}/swap
+func (h *SearchHandler) HandleSwapAlias(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.SwapSearchAliasRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.TargetIndexID == "" {
+		writeSearchError(w, http.StatusBadRequest, "target_index_id is required")
+		return
+	}
+	a, err := h.svc.SwapAlias(id, req.TargetIndexID)
+	if err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, a)
+}
+
+// HandleDeleteAlias handles DELETE /v2/search/aliases/{id}
+func (h *SearchHandler) HandleDeleteAlias(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAlias(id); err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
