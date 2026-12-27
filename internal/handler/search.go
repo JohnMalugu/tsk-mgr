@@ -1,0 +1,136 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// SearchHandler exposes HTTP endpoints for Distributed Search Indices, Aliases, Synonyms, Reindex Jobs & Query Profiles
+type SearchHandler struct {
+	svc service.SearchService
+}
+
+// GlobalSearchHandler is the singleton handler instance
+var GlobalSearchHandler *SearchHandler
+
+// InitSearchHandler initializes the global SearchHandler singleton
+func InitSearchHandler(svc service.SearchService) {
+	GlobalSearchHandler = &SearchHandler{svc: svc}
+}
+
+func getSearchWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeSearchJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeSearchError(w http.ResponseWriter, status int, msg string) {
+	writeSearchJSON(w, status, map[string]string{"error": msg})
+}
+
+func parseSearchPagination(r *http.Request) (int, int) {
+	limit := 50
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateIndex handles POST /v2/search/indices
+func (h *SearchHandler) HandleCreateIndex(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateSearchIndexRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getSearchWorkspaceID(r)
+	}
+	idx, err := h.svc.CreateIndex(req)
+	if err != nil {
+		writeSearchError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusCreated, idx)
+}
+
+// HandleListIndices handles GET /v2/search/indices
+func (h *SearchHandler) HandleListIndices(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseSearchPagination(r)
+	q := r.URL.Query()
+	filter := model.SearchIndexFilter{
+		WorkspaceID: getSearchWorkspaceID(r),
+		Engine:      q.Get("engine"),
+		Status:      q.Get("status"),
+		Search:      q.Get("search"),
+		Limit:       limit,
+		Offset:      offset,
+	}
+	items, total, err := h.svc.ListIndices(filter)
+	if err != nil {
+		writeSearchError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]any{
+		"indices": items,
+		"total":   total,
+		"limit":   limit,
+		"offset":  offset,
+	})
+}
+
+// HandleGetIndex handles GET /v2/search/indices/{id}
+func (h *SearchHandler) HandleGetIndex(w http.ResponseWriter, r *http.Request, id string) {
+	idx, err := h.svc.GetIndex(id)
+	if err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, idx)
+}
+
+// HandleUpdateIndex handles PUT/PATCH /v2/search/indices/{id}
+func (h *SearchHandler) HandleUpdateIndex(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateSearchIndexRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeSearchError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	idx, err := h.svc.UpdateIndex(id, req)
+	if err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, idx)
+}
+
+// HandleDeleteIndex handles DELETE /v2/search/indices/{id}
+func (h *SearchHandler) HandleDeleteIndex(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteIndex(id); err != nil {
+		writeSearchError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeSearchJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
