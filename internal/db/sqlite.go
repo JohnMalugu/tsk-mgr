@@ -6240,6 +6240,47 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	searchReindexJobsQuery := `
+	CREATE TABLE IF NOT EXISTS search_reindex_jobs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		source_index_id TEXT NOT NULL,
+		target_index_id TEXT NOT NULL,
+		docs_migrated INTEGER NOT NULL DEFAULT 0,
+		duration_seconds INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'running',
+		error_message TEXT,
+		requested_by TEXT,
+		started_at DATETIME NOT NULL,
+		completed_at DATETIME,
+		FOREIGN KEY (source_index_id) REFERENCES search_indices(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(searchReindexJobsQuery)
+	if err != nil {
+		return err
+	}
+
+	searchQueryProfilesQuery := `
+	CREATE TABLE IF NOT EXISTS search_query_profiles (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		index_id TEXT NOT NULL,
+		query_pattern TEXT NOT NULL,
+		avg_latency_ms REAL NOT NULL DEFAULT 0,
+		p95_latency_ms REAL NOT NULL DEFAULT 0,
+		zero_result_rate REAL NOT NULL DEFAULT 0,
+		click_through_rate REAL NOT NULL DEFAULT 0,
+		sample_count INTEGER NOT NULL DEFAULT 0,
+		recorded_at DATETIME NOT NULL,
+		FOREIGN KEY (index_id) REFERENCES search_indices(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(searchQueryProfilesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
