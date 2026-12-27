@@ -6204,6 +6204,24 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	searchAliasesQuery := `
+	CREATE TABLE IF NOT EXISTS search_aliases (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		index_id TEXT NOT NULL,
+		alias_name TEXT NOT NULL,
+		is_write_index BOOLEAN NOT NULL DEFAULT 0,
+		filter_json TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (index_id) REFERENCES search_indices(id) ON DELETE CASCADE
+	);`
+
+	_, err = db.Exec(searchAliasesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
