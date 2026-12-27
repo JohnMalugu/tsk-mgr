@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 )
@@ -38,6 +39,8 @@ type BoardRepository interface {
 
 	MoveCard(c *model.BoardCard, fromColumnID string, fromPosition int, t *model.BoardCardTransition) error
 	ListTransitions(cardID string) ([]model.BoardCardTransition, error)
+
+	GetBoardAnalytics(boardID string, now time.Time) (*model.BoardAnalytics, error)
 }
 
 type sqliteBoardRepository struct {
@@ -618,4 +621,121 @@ func (r *sqliteBoardRepository) ListTransitions(cardID string) ([]model.BoardCar
 		items = append(items, t)
 	}
 	return items, rows.Err()
+}
+
+// GetBoardAnalytics computes Kanban flow metrics for a board as of now
+func (r *sqliteBoardRepository) GetBoardAnalytics(boardID string, now time.Time) (*model.BoardAnalytics, error) {
+	board, err := r.GetBoardByID(boardID)
+	if err != nil {
+		return nil, err
+	}
+	columns, err := r.ListColumns(boardID)
+	if err != nil {
+		return nil, err
+	}
+	cards, _, err := r.ListCards(model.BoardCardFilter{BoardID: boardID, Limit: 1 << 30})
+	if err != nil {
+		return nil, err
+	}
+
+	a := &model.BoardAnalytics{
+		BoardID:           boardID,
+		WorkspaceID:       board.WorkspaceID,
+		TotalCards:        len(cards),
+		ColumnLoad:        []model.BoardColumnLoad{},
+		PriorityBreakdown: make(map[string]int),
+		EvaluatedAt:       now,
+	}
+
+	category := make(map[string]model.BoardColumnCategory, len(columns))
+	counts := make(map[string]int, len(columns))
+	for _, col := range columns {
+		category[col.ID] = col.Category
+	}
+
+	var cycleSum, leadSum, ageSum float64
+	var cycleN, leadN int
+	weekAgo, monthAgo := now.AddDate(0, 0, -7), now.AddDate(0, 0, -30)
+	for _, c := range cards {
+		counts[c.ColumnID]++
+		a.PriorityBreakdown[string(c.Priority)]++
+		cat := category[c.ColumnID]
+
+		if cat == model.ColumnCategoryDone && c.CompletedAt != nil {
+			a.CompletedCards++
+			done := *c.CompletedAt
+			if !done.Before(weekAgo) {
+				a.Throughput7d++
+			}
+			if !done.Before(monthAgo) {
+				a.Throughput30d++
+			}
+			leadSum += done.Sub(c.CreatedAt).Hours()
+			leadN++
+			if c.StartedAt != nil {
+				cycleSum += done.Sub(*c.StartedAt).Hours()
+				cycleN++
+			}
+			continue
+		}
+
+		if c.Blocked {
+			a.BlockedCards++
+		}
+		if cat.IsActive() {
+			a.ActiveCards++
+			since := c.EnteredColumnAt
+			if c.StartedAt != nil {
+				since = *c.StartedAt
+			}
+			age := now.Sub(since).Hours()
+			ageSum += age
+			if age > a.OldestWIPAgeHours {
+				a.OldestWIPAgeHours = age
+			}
+		}
+	}
+	a.OpenCards = a.TotalCards - a.CompletedCards
+	if cycleN > 0 {
+		a.AvgCycleTimeHours = cycleSum / float64(cycleN)
+	}
+	if leadN > 0 {
+		a.AvgLeadTimeHours = leadSum / float64(leadN)
+	}
+	if a.ActiveCards > 0 {
+		a.AvgWIPAgeHours = ageSum / float64(a.ActiveCards)
+	}
+
+	for _, col := range columns {
+		load := model.BoardColumnLoad{
+			ColumnID:  col.ID,
+			Name:      col.Name,
+			Category:  col.Category,
+			WIPLimit:  col.WIPLimit,
+			CardCount: counts[col.ID],
+			OverLimit: col.WIPLimit > 0 && counts[col.ID] > col.WIPLimit,
+		}
+		if load.OverLimit {
+			a.ColumnsOverWIP++
+		}
+		a.ColumnLoad = append(a.ColumnLoad, load)
+	}
+
+	var overrides sql.NullInt64
+	if err := r.db.QueryRow(
+		`SELECT COUNT(*), SUM(wip_override) FROM board_card_transitions WHERE board_id = ?`, boardID,
+	).Scan(&a.TotalTransitions, &overrides); err != nil {
+		return nil, err
+	}
+	a.WIPOverrides = int(overrides.Int64)
+
+	// Composite Flow Health Score (0-100): penalize columns over WIP, blocked open work, and WIP overrides
+	score := 100.0
+	score -= 15.0 * float64(a.ColumnsOverWIP)
+	if a.OpenCards > 0 {
+		score -= 40.0 * float64(a.BlockedCards) / float64(a.OpenCards)
+	}
+	score -= 5.0 * float64(min(a.WIPOverrides, 4))
+	a.FlowHealthScore = max(0, min(100, score))
+	return a, nil
 }
