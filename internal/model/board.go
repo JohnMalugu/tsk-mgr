@@ -289,3 +289,67 @@ type BoardCardTransition struct {
 
 // ErrWIPLimitExceeded is returned when a card would push a column past its WIP limit
 var ErrWIPLimitExceeded = errors.New("WIP limit reached for column")
+
+// BoardFilter filters board listing queries
+type BoardFilter struct {
+	WorkspaceID     string
+	ProjectID       string
+	Type            string
+	Search          string
+	IncludeArchived bool
+	Limit           int
+	Offset          int
+}
+
+// BoardCardFilter filters card listing queries on a board
+type BoardCardFilter struct {
+	BoardID    string
+	ColumnID   string
+	SwimlaneID string
+	Assignee   string
+	Blocked    *bool
+	Limit      int
+	Offset     int
+}
+
+// BoardView is the full renderable state of a board: columns, swimlanes, and cards in order
+type BoardView struct {
+	Board     Board           `json:"board"`
+	Columns   []BoardColumn   `json:"columns"`
+	Swimlanes []BoardSwimlane `json:"swimlanes"`
+	Cards     []BoardCard     `json:"cards"`
+}
+
+// BoardColumnLoad reports current work-in-progress for a single column against its limit
+type BoardColumnLoad struct {
+	ColumnID  string              `json:"column_id"`
+	Name      string              `json:"name"`
+	Category  BoardColumnCategory `json:"category"`
+	WIPLimit  int                 `json:"wip_limit"`
+	CardCount int                 `json:"card_count"`
+	OverLimit bool                `json:"over_limit"`
+}
+
+// BoardAnalytics summarizes Kanban flow metrics for a board: WIP, throughput, cycle/lead time, and aging
+type BoardAnalytics struct {
+	BoardID           string            `json:"board_id"`
+	WorkspaceID       string            `json:"workspace_id"`
+	TotalCards        int               `json:"total_cards"`
+	OpenCards         int               `json:"open_cards"`
+	ActiveCards       int               `json:"active_cards"`
+	CompletedCards    int               `json:"completed_cards"`
+	BlockedCards      int               `json:"blocked_cards"`
+	ColumnsOverWIP    int               `json:"columns_over_wip"`
+	WIPOverrides      int               `json:"wip_overrides"`
+	TotalTransitions  int               `json:"total_transitions"`
+	Throughput7d      int               `json:"throughput_7d"`
+	Throughput30d     int               `json:"throughput_30d"`
+	AvgCycleTimeHours float64           `json:"avg_cycle_time_hours"`
+	AvgLeadTimeHours  float64           `json:"avg_lead_time_hours"`
+	AvgWIPAgeHours    float64           `json:"avg_wip_age_hours"`
+	OldestWIPAgeHours float64           `json:"oldest_wip_age_hours"`
+	ColumnLoad        []BoardColumnLoad `json:"column_load"`
+	PriorityBreakdown map[string]int    `json:"priority_breakdown"`
+	FlowHealthScore   float64           `json:"flow_health_score"`
+	EvaluatedAt       time.Time         `json:"evaluated_at"`
+}
