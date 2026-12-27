@@ -6323,6 +6323,24 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	boardSwimlanesQuery := `
+	CREATE TABLE IF NOT EXISTS board_swimlanes (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		board_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		position INTEGER NOT NULL DEFAULT 0,
+		color TEXT,
+		created_at DATETIME NOT NULL,
+		FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+	);
+`
+
+	_, err = db.Exec(boardSwimlanesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
