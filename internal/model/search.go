@@ -72,3 +72,40 @@ type UpdateSearchIndexRequest struct {
 	SizeMB   *float64           `json:"size_mb,omitempty"`
 	Status   *SearchIndexStatus `json:"status,omitempty"`
 }
+
+// SearchAlias maps a logical alias name to a backing search index for zero-downtime swaps
+type SearchAlias struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	IndexID     string    `json:"index_id"`
+	AliasName   string    `json:"alias_name"`
+	IsWriteIdx  bool      `json:"is_write_index"`
+	FilterJSON  string    `json:"filter_json,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// CreateSearchAliasRequest binds a logical alias to a search index
+type CreateSearchAliasRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	IndexID     string `json:"index_id"`
+	AliasName   string `json:"alias_name"`
+	IsWriteIdx  bool   `json:"is_write_index"`
+	FilterJSON  string `json:"filter_json,omitempty"`
+}
+
+// Validate checks CreateSearchAliasRequest fields
+func (r *CreateSearchAliasRequest) Validate() error {
+	if strings.TrimSpace(r.IndexID) == "" {
+		return errors.New("index_id is required")
+	}
+	if strings.TrimSpace(r.AliasName) == "" {
+		return errors.New("alias_name is required")
+	}
+	return nil
+}
+
+// SwapSearchAliasRequest atomically repoints an alias to a new backing index
+type SwapSearchAliasRequest struct {
+	TargetIndexID string `json:"target_index_id"`
+}
