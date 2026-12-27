@@ -6975,6 +6975,13 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_search_syn_idx ON search_synonyms(index_id);
 	CREATE INDEX IF NOT EXISTS idx_search_reindex_ws_status ON search_reindex_jobs(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_search_prof_idx ON search_query_profiles(index_id, recorded_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_boards_ws_project ON boards(workspace_id, project_id);
+	CREATE INDEX IF NOT EXISTS idx_board_columns_board_pos ON board_columns(board_id, position);
+	CREATE INDEX IF NOT EXISTS idx_board_swimlanes_board_pos ON board_swimlanes(board_id, position);
+	CREATE INDEX IF NOT EXISTS idx_board_cards_column_pos ON board_cards(column_id, position);
+	CREATE INDEX IF NOT EXISTS idx_board_cards_board_completed ON board_cards(board_id, completed_at);
+	CREATE INDEX IF NOT EXISTS idx_board_transitions_card ON board_card_transitions(card_id, transitioned_at);
+	CREATE INDEX IF NOT EXISTS idx_board_transitions_board ON board_card_transitions(board_id, transitioned_at DESC);
 	`
 
 	_, err = db.Exec(indexQuery)
