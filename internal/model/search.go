@@ -229,3 +229,51 @@ func (r *RecordQueryProfileRequest) Validate() error {
 	}
 	return nil
 }
+
+// SearchIndexFilter filters search index listing queries
+type SearchIndexFilter struct {
+	WorkspaceID string
+	Engine      string
+	Status      string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// SearchReindexFilter filters reindex migration job queries
+type SearchReindexFilter struct {
+	WorkspaceID   string
+	SourceIndexID string
+	Status        string
+	Limit         int
+	Offset        int
+}
+
+// SearchQueryProfileFilter filters query performance profile queries
+type SearchQueryProfileFilter struct {
+	WorkspaceID string
+	IndexID     string
+	Limit       int
+	Offset      int
+}
+
+// SearchAnalytics summarizes workspace search cluster health, reindex operations, and relevance KPIs
+type SearchAnalytics struct {
+	WorkspaceID         string         `json:"workspace_id"`
+	TotalIndices        int            `json:"total_indices"`
+	GreenIndices        int            `json:"green_indices"`
+	YellowIndices       int            `json:"yellow_indices"`
+	RedIndices          int            `json:"red_indices"`
+	TotalDocs           int64          `json:"total_docs"`
+	TotalSizeMB         float64        `json:"total_size_mb"`
+	TotalAliases        int            `json:"total_aliases"`
+	TotalSynonyms       int            `json:"total_synonyms"`
+	TotalReindexJobs    int            `json:"total_reindex_jobs"`
+	CompletedReindexes  int            `json:"completed_reindexes"`
+	AvgQueryP95Ms       float64        `json:"avg_query_p95_ms"`
+	AvgZeroResultRate   float64        `json:"avg_zero_result_rate"`
+	AvgClickThruRate    float64        `json:"avg_click_through_rate"`
+	EngineBreakdown     map[string]int `json:"engine_breakdown"`
+	SearchHealthScore   float64        `json:"search_health_score"`
+	EvaluatedAt         time.Time      `json:"evaluated_at"`
+}
