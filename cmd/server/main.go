@@ -343,6 +343,10 @@ func main() {
 	streamingSvc := service.NewStreamingService(streamingRepo)
 	handler.InitStreamingHandler(streamingSvc)
 
+	searchRepo := repository.NewSearchRepository(sqliteDB)
+	searchSvc := service.NewSearchService(searchRepo)
+	handler.InitSearchHandler(searchSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
