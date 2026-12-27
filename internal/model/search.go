@@ -109,3 +109,35 @@ func (r *CreateSearchAliasRequest) Validate() error {
 type SwapSearchAliasRequest struct {
 	TargetIndexID string `json:"target_index_id"`
 }
+
+// SearchSynonym represents a query expansion or equivalency synonym rule for an index
+type SearchSynonym struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	IndexID     string    `json:"index_id"`
+	SourceTerm  string    `json:"source_term"`
+	Synonyms    string    `json:"synonyms"`
+	RuleType    string    `json:"rule_type"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// CreateSearchSynonymRequest registers a synonym rule on a search index
+type CreateSearchSynonymRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	IndexID     string `json:"index_id"`
+	SourceTerm  string `json:"source_term"`
+	Synonyms    string `json:"synonyms"`
+	RuleType    string `json:"rule_type,omitempty"`
+}
+
+// Validate checks CreateSearchSynonymRequest fields
+func (r *CreateSearchSynonymRequest) Validate() error {
+	if strings.TrimSpace(r.IndexID) == "" {
+		return errors.New("index_id is required")
+	}
+	if strings.TrimSpace(r.SourceTerm) == "" || strings.TrimSpace(r.Synonyms) == "" {
+		return errors.New("source_term and synonyms are required")
+	}
+	return nil
+}
