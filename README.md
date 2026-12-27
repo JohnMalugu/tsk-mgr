@@ -700,6 +700,12 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/streaming/consumer-groups` and `GET|PUT|PATCH|DELETE /v2/streaming/consumer-groups/{id}` to register consumer groups and track committed offsets, lag thresholds, and lagging alerts
 - `GET|POST /v2/streaming/dlq`, `GET|DELETE /v2/streaming/dlq/{id}`, and `POST /v2/streaming/dlq/{id}/replay` to inspect and replay poison events from dead-letter queues
 - `GET /v2/streaming/analytics?workspace_id={id}` for executive Event Streaming posture reporting, total partitions, messages published, lagging consumer groups, pending/replayed DLQ counts, broker breakdown, and composite Streaming Health Score (0–100)
+- `GET|POST /v2/search/indices` and `GET|PUT|PATCH|DELETE /v2/search/indices/{id}` to provision sharded full-text and vector search indices (`opensearch`, `elasticsearch`, `typesense`, `meilisearch`, `qdrant`) and track replicas, doc counts, size, and cluster health (`green`, `yellow`, `red`, `read_only`)
+- `GET|POST /v2/search/aliases`, `DELETE /v2/search/aliases/{id}`, and `POST /v2/search/aliases/{id}/swap` to bind logical aliases to backing indices and repoint them atomically for zero-downtime cutovers
+- `GET|POST /v2/search/synonyms?index_id={id}` and `DELETE /v2/search/synonyms/{id}` to manage query-expansion synonym rules per index
+- `GET|POST /v2/search/reindex-jobs`, `GET|DELETE /v2/search/reindex-jobs/{id}`, and `POST /v2/search/reindex-jobs/{id}/complete` to run reindex migrations between indices (a completed job updates the target index doc count)
+- `GET|POST /v2/search/query-profiles` and `DELETE /v2/search/query-profiles/{id}` to record query latency (avg/P95), zero-result rate, and click-through telemetry
+- `GET /v2/search/analytics?workspace_id={id}` for executive Search posture reporting, index health breakdown, total docs/size, aliases and synonyms, completed reindexes, average P95 latency, zero-result and click-through rates, engine breakdown, and composite Search Health Score (0–100)
 
 ## Current limitations
 
