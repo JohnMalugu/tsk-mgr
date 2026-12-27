@@ -1,0 +1,110 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// SearchService defines business logic for distributed search indices, aliases, synonyms, reindex jobs, and query profiles
+type SearchService interface {
+	CreateIndex(req model.CreateSearchIndexRequest) (*model.SearchIndex, error)
+	GetIndex(id string) (*model.SearchIndex, error)
+	ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error)
+	UpdateIndex(id string, req model.UpdateSearchIndexRequest) (*model.SearchIndex, error)
+	DeleteIndex(id string) error
+}
+
+type searchService struct {
+	repo repository.SearchRepository
+}
+
+// NewSearchService creates a new SearchService
+func NewSearchService(repo repository.SearchRepository) SearchService {
+	return &searchService{repo: repo}
+}
+
+func (s *searchService) CreateIndex(req model.CreateSearchIndexRequest) (*model.SearchIndex, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	engine := req.Engine
+	if engine == "" {
+		engine = model.SearchEngineOpenSearch
+	}
+	shards := req.PrimaryShards
+	if shards <= 0 {
+		shards = 5
+	}
+	replicas := req.Replicas
+	if replicas < 0 {
+		replicas = 1
+	}
+	status := req.Status
+	if status == "" {
+		status = model.SearchIndexGreen
+	}
+
+	idx := &model.SearchIndex{
+		ID:            "srci_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		Code:          "SRC-" + strings.ToUpper(uuid.New().String()[:6]),
+		Name:          strings.TrimSpace(req.Name),
+		Engine:        engine,
+		PrimaryShards: shards,
+		Replicas:      replicas,
+		DocCount:      req.DocCount,
+		SizeMB:        req.SizeMB,
+		Status:        status,
+		Owner:         strings.TrimSpace(req.Owner),
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := s.repo.CreateIndex(idx); err != nil {
+		return nil, err
+	}
+	return idx, nil
+}
+
+func (s *searchService) GetIndex(id string) (*model.SearchIndex, error) {
+	return s.repo.GetIndexByID(id)
+}
+
+func (s *searchService) ListIndices(filter model.SearchIndexFilter) ([]model.SearchIndex, int, error) {
+	return s.repo.ListIndices(filter)
+}
+
+func (s *searchService) UpdateIndex(id string, req model.UpdateSearchIndexRequest) (*model.SearchIndex, error) {
+	idx, err := s.repo.GetIndexByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Replicas != nil && *req.Replicas >= 0 {
+		idx.Replicas = *req.Replicas
+	}
+	if req.DocCount != nil && *req.DocCount >= 0 {
+		idx.DocCount = *req.DocCount
+	}
+	if req.SizeMB != nil && *req.SizeMB >= 0 {
+		idx.SizeMB = *req.SizeMB
+	}
+	if req.Status != nil {
+		idx.Status = *req.Status
+	}
+	if err := s.repo.UpdateIndex(idx); err != nil {
+		return nil, err
+	}
+	return idx, nil
+}
+
+func (s *searchService) DeleteIndex(id string) error {
+	return s.repo.DeleteIndex(id)
+}
