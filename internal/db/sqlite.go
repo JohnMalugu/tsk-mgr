@@ -6302,6 +6302,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	boardColumnsQuery := `
+	CREATE TABLE IF NOT EXISTS board_columns (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		board_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'todo',
+		position INTEGER NOT NULL DEFAULT 0,
+		wip_limit INTEGER NOT NULL DEFAULT 0,
+		policy TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE
+	);
+`
+
+	_, err = db.Exec(boardColumnsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
