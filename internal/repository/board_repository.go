@@ -15,6 +15,13 @@ type BoardRepository interface {
 	ListBoards(filter model.BoardFilter) ([]model.Board, int, error)
 	UpdateBoard(b *model.Board) error
 	DeleteBoard(id string) error
+
+	CreateColumn(c *model.BoardColumn) error
+	GetColumnByID(id string) (*model.BoardColumn, error)
+	ListColumns(boardID string) ([]model.BoardColumn, error)
+	UpdateColumn(c *model.BoardColumn) error
+	DeleteColumn(id string) error
+	NextColumnPosition(boardID string) (int, error)
 }
 
 type sqliteBoardRepository struct {
@@ -26,7 +33,7 @@ func NewBoardRepository(db *sql.DB) BoardRepository {
 	return &sqliteBoardRepository{db: db}
 }
 
-const boardColumns = `id, workspace_id, project_id, code, name, description, type, archived, owner, created_at, updated_at`
+const boardSelect = `id, workspace_id, project_id, code, name, description, type, archived, owner, created_at, updated_at`
 
 func scanBoard(row interface{ Scan(...any) error }) (*model.Board, error) {
 	var b model.Board
@@ -46,7 +53,7 @@ func scanBoard(row interface{ Scan(...any) error }) (*model.Board, error) {
 
 func (r *sqliteBoardRepository) CreateBoard(b *model.Board) error {
 	_, err := r.db.Exec(`
-		INSERT INTO boards (`+boardColumns+`)
+		INSERT INTO boards (`+boardSelect+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		b.ID, b.WorkspaceID, b.ProjectID, b.Code, b.Name, b.Description,
 		b.Type, b.Archived, b.Owner, b.CreatedAt, b.UpdatedAt,
@@ -55,7 +62,7 @@ func (r *sqliteBoardRepository) CreateBoard(b *model.Board) error {
 }
 
 func (r *sqliteBoardRepository) GetBoardByID(id string) (*model.Board, error) {
-	row := r.db.QueryRow(`SELECT `+boardColumns+` FROM boards WHERE id = ?`, id)
+	row := r.db.QueryRow(`SELECT `+boardSelect+` FROM boards WHERE id = ?`, id)
 	b, err := scanBoard(row)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -105,7 +112,7 @@ func (r *sqliteBoardRepository) ListBoards(filter model.BoardFilter) ([]model.Bo
 		offset = 0
 	}
 	rows, err := r.db.Query(
-		"SELECT "+boardColumns+" FROM boards "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?",
+		"SELECT "+boardSelect+" FROM boards "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?",
 		append(args, limit, offset)...,
 	)
 	if err != nil {
@@ -169,4 +176,91 @@ func requireBoardRowAffected(res sql.Result, entity, id string) error {
 		return fmt.Errorf("%s not found: %s", entity, id)
 	}
 	return nil
+}
+
+const columnSelect = `id, workspace_id, board_id, name, category, position, wip_limit, policy, created_at, updated_at`
+
+func scanBoardColumn(row interface{ Scan(...any) error }) (*model.BoardColumn, error) {
+	var c model.BoardColumn
+	var policy sql.NullString
+	err := row.Scan(
+		&c.ID, &c.WorkspaceID, &c.BoardID, &c.Name, &c.Category,
+		&c.Position, &c.WIPLimit, &policy, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.Policy = policy.String
+	return &c, nil
+}
+
+func (r *sqliteBoardRepository) CreateColumn(c *model.BoardColumn) error {
+	_, err := r.db.Exec(`
+		INSERT INTO board_columns (`+columnSelect+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.WorkspaceID, c.BoardID, c.Name, c.Category,
+		c.Position, c.WIPLimit, c.Policy, c.CreatedAt, c.UpdatedAt,
+	)
+	return err
+}
+
+func (r *sqliteBoardRepository) GetColumnByID(id string) (*model.BoardColumn, error) {
+	row := r.db.QueryRow(`SELECT `+columnSelect+` FROM board_columns WHERE id = ?`, id)
+	c, err := scanBoardColumn(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("board column not found: %s", id)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+func (r *sqliteBoardRepository) ListColumns(boardID string) ([]model.BoardColumn, error) {
+	rows, err := r.db.Query(
+		`SELECT `+columnSelect+` FROM board_columns WHERE board_id = ? ORDER BY position ASC, created_at ASC`,
+		boardID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.BoardColumn{}
+	for rows.Next() {
+		c, err := scanBoardColumn(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *c)
+	}
+	return items, rows.Err()
+}
+
+func (r *sqliteBoardRepository) UpdateColumn(c *model.BoardColumn) error {
+	res, err := r.db.Exec(`
+		UPDATE board_columns SET name = ?, category = ?, position = ?, wip_limit = ?, policy = ?, updated_at = ?
+		WHERE id = ?`,
+		c.Name, c.Category, c.Position, c.WIPLimit, c.Policy, c.UpdatedAt, c.ID,
+	)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "board column", c.ID)
+}
+
+func (r *sqliteBoardRepository) DeleteColumn(id string) error {
+	res, err := r.db.Exec(`DELETE FROM board_columns WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "board column", id)
+}
+
+func (r *sqliteBoardRepository) NextColumnPosition(boardID string) (int, error) {
+	var maxPos sql.NullInt64
+	if err := r.db.QueryRow(`SELECT MAX(position) FROM board_columns WHERE board_id = ?`, boardID).Scan(&maxPos); err != nil {
+		return 0, err
+	}
+	return int(maxPos.Int64) + 1, nil
 }
