@@ -32,6 +32,10 @@ type SearchRepository interface {
 	ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error)
 	UpdateReindexJob(j *model.SearchReindexJob) error
 	DeleteReindexJob(id string) error
+
+	CreateQueryProfile(p *model.SearchQueryProfile) error
+	ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error)
+	DeleteQueryProfile(id string) error
 }
 
 type sqliteSearchRepository struct {
@@ -440,6 +444,81 @@ func (r *sqliteSearchRepository) DeleteReindexJob(id string) error {
 	}
 	if cnt, _ := res.RowsAffected(); cnt == 0 {
 		return fmt.Errorf("reindex job not found: %s", id)
+	}
+	return nil
+}
+
+func (r *sqliteSearchRepository) CreateQueryProfile(p *model.SearchQueryProfile) error {
+	_, err := r.db.Exec(`
+		INSERT INTO search_query_profiles (
+			id, workspace_id, index_id, query_pattern, avg_latency_ms, p95_latency_ms,
+			zero_result_rate, click_through_rate, sample_count, recorded_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.WorkspaceID, p.IndexID, p.QueryPattern, p.AvgLatencyMs, p.P95LatencyMs,
+		p.ZeroResultRate, p.ClickThruRate, p.SampleCount, p.RecordedAt,
+	)
+	return err
+}
+
+func (r *sqliteSearchRepository) ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	if filter.WorkspaceID != "" {
+		conds = append(conds, "workspace_id = ?")
+		args = append(args, filter.WorkspaceID)
+	}
+	if filter.IndexID != "" {
+		conds = append(conds, "index_id = ?")
+		args = append(args, filter.IndexID)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM search_query_profiles "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, workspace_id, index_id, query_pattern, avg_latency_ms, p95_latency_ms,
+		       zero_result_rate, click_through_rate, sample_count, recorded_at
+		FROM search_query_profiles %s
+		ORDER BY recorded_at DESC LIMIT ? OFFSET ?`, where)
+	rows, err := r.db.Query(query, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]model.SearchQueryProfile, 0)
+	for rows.Next() {
+		var p model.SearchQueryProfile
+		if err := rows.Scan(
+			&p.ID, &p.WorkspaceID, &p.IndexID, &p.QueryPattern, &p.AvgLatencyMs,
+			&p.P95LatencyMs, &p.ZeroResultRate, &p.ClickThruRate, &p.SampleCount, &p.RecordedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, p)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *sqliteSearchRepository) DeleteQueryProfile(id string) error {
+	res, err := r.db.Exec("DELETE FROM search_query_profiles WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if cnt, _ := res.RowsAffected(); cnt == 0 {
+		return fmt.Errorf("query profile not found: %s", id)
 	}
 	return nil
 }
