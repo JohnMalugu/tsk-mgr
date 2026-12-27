@@ -141,3 +141,91 @@ func (r *CreateSearchSynonymRequest) Validate() error {
 	}
 	return nil
 }
+
+// ReindexJobStatus represents the execution state of a reindex migration job
+type ReindexJobStatus string
+
+const (
+	ReindexStatusRunning   ReindexJobStatus = "running"
+	ReindexStatusCompleted ReindexJobStatus = "completed"
+	ReindexStatusFailed    ReindexJobStatus = "failed"
+)
+
+// SearchReindexJob tracks an asynchronous reindex operation between source and target indices
+type SearchReindexJob struct {
+	ID              string           `json:"id"`
+	WorkspaceID     string           `json:"workspace_id"`
+	SourceIndexID   string           `json:"source_index_id"`
+	TargetIndexID   string           `json:"target_index_id"`
+	DocsMigrated    int64            `json:"docs_migrated"`
+	DurationSeconds int              `json:"duration_seconds"`
+	Status          ReindexJobStatus `json:"status"`
+	ErrorMessage    string           `json:"error_message,omitempty"`
+	RequestedBy     string           `json:"requested_by,omitempty"`
+	StartedAt       time.Time        `json:"started_at"`
+	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
+}
+
+// StartReindexJobRequest initiates a reindex job between two search indices
+type StartReindexJobRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	SourceIndexID string `json:"source_index_id"`
+	TargetIndexID string `json:"target_index_id"`
+	RequestedBy   string `json:"requested_by,omitempty"`
+}
+
+// Validate checks StartReindexJobRequest fields
+func (r *StartReindexJobRequest) Validate() error {
+	if strings.TrimSpace(r.SourceIndexID) == "" || strings.TrimSpace(r.TargetIndexID) == "" {
+		return errors.New("source_index_id and target_index_id are required")
+	}
+	if strings.TrimSpace(r.SourceIndexID) == strings.TrimSpace(r.TargetIndexID) {
+		return errors.New("source and target indices must differ")
+	}
+	return nil
+}
+
+// CompleteReindexJobRequest finalizes a running reindex job
+type CompleteReindexJobRequest struct {
+	Status          ReindexJobStatus `json:"status"`
+	DocsMigrated    int64            `json:"docs_migrated"`
+	DurationSeconds int              `json:"duration_seconds"`
+	ErrorMessage    string           `json:"error_message,omitempty"`
+}
+
+// SearchQueryProfile records latency and relevance metrics for a search query workload
+type SearchQueryProfile struct {
+	ID             string    `json:"id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	IndexID        string    `json:"index_id"`
+	QueryPattern   string    `json:"query_pattern"`
+	AvgLatencyMs   float64   `json:"avg_latency_ms"`
+	P95LatencyMs   float64   `json:"p95_latency_ms"`
+	ZeroResultRate float64   `json:"zero_result_rate"`
+	ClickThruRate  float64   `json:"click_through_rate"`
+	SampleCount    int64     `json:"sample_count"`
+	RecordedAt     time.Time `json:"recorded_at"`
+}
+
+// RecordQueryProfileRequest logs search latency and relevance telemetry
+type RecordQueryProfileRequest struct {
+	WorkspaceID    string  `json:"workspace_id"`
+	IndexID        string  `json:"index_id"`
+	QueryPattern   string  `json:"query_pattern"`
+	AvgLatencyMs   float64 `json:"avg_latency_ms"`
+	P95LatencyMs   float64 `json:"p95_latency_ms"`
+	ZeroResultRate float64 `json:"zero_result_rate"`
+	ClickThruRate  float64 `json:"click_through_rate"`
+	SampleCount    int64   `json:"sample_count"`
+}
+
+// Validate checks RecordQueryProfileRequest fields
+func (r *RecordQueryProfileRequest) Validate() error {
+	if strings.TrimSpace(r.IndexID) == "" {
+		return errors.New("index_id is required")
+	}
+	if strings.TrimSpace(r.QueryPattern) == "" {
+		return errors.New("query_pattern is required")
+	}
+	return nil
+}
