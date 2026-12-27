@@ -63,3 +63,106 @@ type UpdateBoardRequest struct {
 
 // ErrBoardArchived is returned when a write targets an archived board
 var ErrBoardArchived = errors.New("board is archived")
+
+// BoardColumnCategory maps a column onto a normalized workflow stage used for flow metrics
+type BoardColumnCategory string
+
+const (
+	ColumnCategoryBacklog    BoardColumnCategory = "backlog"
+	ColumnCategoryTodo       BoardColumnCategory = "todo"
+	ColumnCategoryInProgress BoardColumnCategory = "in_progress"
+	ColumnCategoryReview     BoardColumnCategory = "review"
+	ColumnCategoryDone       BoardColumnCategory = "done"
+)
+
+// IsValid reports whether the column category is a known workflow stage
+func (c BoardColumnCategory) IsValid() bool {
+	switch c {
+	case ColumnCategoryBacklog, ColumnCategoryTodo, ColumnCategoryInProgress, ColumnCategoryReview, ColumnCategoryDone:
+		return true
+	}
+	return false
+}
+
+// IsActive reports whether cards in this category count as work in progress
+func (c BoardColumnCategory) IsActive() bool {
+	return c == ColumnCategoryInProgress || c == ColumnCategoryReview
+}
+
+// BoardColumn is an ordered workflow stage on a board with an optional work-in-progress limit
+type BoardColumn struct {
+	ID          string              `json:"id"`
+	WorkspaceID string              `json:"workspace_id"`
+	BoardID     string              `json:"board_id"`
+	Name        string              `json:"name"`
+	Category    BoardColumnCategory `json:"category"`
+	Position    int                 `json:"position"`
+	WIPLimit    int                 `json:"wip_limit"`
+	Policy      string              `json:"policy,omitempty"`
+	CreatedAt   time.Time           `json:"created_at"`
+	UpdatedAt   time.Time           `json:"updated_at"`
+}
+
+// CreateBoardColumnRequest adds a workflow column to a board (WIP limit 0 means unlimited)
+type CreateBoardColumnRequest struct {
+	BoardID  string              `json:"board_id"`
+	Name     string              `json:"name"`
+	Category BoardColumnCategory `json:"category,omitempty"`
+	WIPLimit int                 `json:"wip_limit"`
+	Policy   string              `json:"policy,omitempty"`
+}
+
+// Validate checks CreateBoardColumnRequest fields
+func (r *CreateBoardColumnRequest) Validate() error {
+	if strings.TrimSpace(r.BoardID) == "" {
+		return errors.New("board_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("column name is required")
+	}
+	if r.Category != "" && !r.Category.IsValid() {
+		return errors.New("column category must be backlog, todo, in_progress, review, or done")
+	}
+	if r.WIPLimit < 0 {
+		return errors.New("wip_limit cannot be negative")
+	}
+	return nil
+}
+
+// UpdateBoardColumnRequest renames, recategorizes, reorders, or re-limits a column
+type UpdateBoardColumnRequest struct {
+	Name     *string              `json:"name,omitempty"`
+	Category *BoardColumnCategory `json:"category,omitempty"`
+	Position *int                 `json:"position,omitempty"`
+	WIPLimit *int                 `json:"wip_limit,omitempty"`
+	Policy   *string              `json:"policy,omitempty"`
+}
+
+// BoardSwimlane is a horizontal lane that groups cards across columns (by team, class of service, etc.)
+type BoardSwimlane struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	BoardID     string    `json:"board_id"`
+	Name        string    `json:"name"`
+	Position    int       `json:"position"`
+	Color       string    `json:"color,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// CreateBoardSwimlaneRequest adds a swimlane to a board
+type CreateBoardSwimlaneRequest struct {
+	BoardID string `json:"board_id"`
+	Name    string `json:"name"`
+	Color   string `json:"color,omitempty"`
+}
+
+// Validate checks CreateBoardSwimlaneRequest fields
+func (r *CreateBoardSwimlaneRequest) Validate() error {
+	if strings.TrimSpace(r.BoardID) == "" {
+		return errors.New("board_id is required")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return errors.New("swimlane name is required")
+	}
+	return nil
+}
