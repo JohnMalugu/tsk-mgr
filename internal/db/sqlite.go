@@ -6182,6 +6182,28 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	searchIndicesQuery := `
+	CREATE TABLE IF NOT EXISTS search_indices (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		engine TEXT NOT NULL DEFAULT 'opensearch',
+		primary_shards INTEGER NOT NULL DEFAULT 5,
+		replicas INTEGER NOT NULL DEFAULT 1,
+		doc_count INTEGER NOT NULL DEFAULT 0,
+		size_mb REAL NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'green',
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);`
+
+	_, err = db.Exec(searchIndicesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
