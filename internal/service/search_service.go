@@ -31,6 +31,10 @@ type SearchService interface {
 	ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error)
 	CompleteReindex(id string, req model.CompleteReindexJobRequest) (*model.SearchReindexJob, error)
 	DeleteReindexJob(id string) error
+
+	RecordQueryProfile(req model.RecordQueryProfileRequest) (*model.SearchQueryProfile, error)
+	ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error)
+	DeleteQueryProfile(id string) error
 }
 
 type searchService struct {
@@ -286,4 +290,43 @@ func (s *searchService) CompleteReindex(id string, req model.CompleteReindexJobR
 
 func (s *searchService) DeleteReindexJob(id string) error {
 	return s.repo.DeleteReindexJob(id)
+}
+
+func (s *searchService) RecordQueryProfile(req model.RecordQueryProfileRequest) (*model.SearchQueryProfile, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	idx, err := s.repo.GetIndexByID(req.IndexID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = idx.WorkspaceID
+	}
+
+	p := &model.SearchQueryProfile{
+		ID:             "srcp_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		IndexID:        idx.ID,
+		QueryPattern:   strings.TrimSpace(req.QueryPattern),
+		AvgLatencyMs:   req.AvgLatencyMs,
+		P95LatencyMs:   req.P95LatencyMs,
+		ZeroResultRate: req.ZeroResultRate,
+		ClickThruRate:  req.ClickThruRate,
+		SampleCount:    req.SampleCount,
+		RecordedAt:     time.Now().UTC(),
+	}
+	if err := s.repo.CreateQueryProfile(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *searchService) ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error) {
+	return s.repo.ListQueryProfiles(filter)
+}
+
+func (s *searchService) DeleteQueryProfile(id string) error {
+	return s.repo.DeleteQueryProfile(id)
 }
