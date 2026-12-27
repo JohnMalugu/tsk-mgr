@@ -166,3 +166,126 @@ func (r *CreateBoardSwimlaneRequest) Validate() error {
 	}
 	return nil
 }
+
+// BoardCardPriority expresses the class of service of a card
+type BoardCardPriority string
+
+const (
+	CardPriorityLow    BoardCardPriority = "low"
+	CardPriorityMedium BoardCardPriority = "medium"
+	CardPriorityHigh   BoardCardPriority = "high"
+	CardPriorityUrgent BoardCardPriority = "urgent"
+)
+
+// IsValid reports whether the card priority is known
+func (p BoardCardPriority) IsValid() bool {
+	switch p {
+	case CardPriorityLow, CardPriorityMedium, CardPriorityHigh, CardPriorityUrgent:
+		return true
+	}
+	return false
+}
+
+// BoardCard places a unit of work (optionally linked to a task) in a column and swimlane
+type BoardCard struct {
+	ID              string            `json:"id"`
+	WorkspaceID     string            `json:"workspace_id"`
+	BoardID         string            `json:"board_id"`
+	ColumnID        string            `json:"column_id"`
+	SwimlaneID      string            `json:"swimlane_id,omitempty"`
+	TaskID          string            `json:"task_id,omitempty"`
+	Title           string            `json:"title"`
+	Assignee        string            `json:"assignee,omitempty"`
+	Priority        BoardCardPriority `json:"priority"`
+	StoryPoints     int               `json:"story_points"`
+	Position        int               `json:"position"`
+	Blocked         bool              `json:"blocked"`
+	BlockedReason   string            `json:"blocked_reason,omitempty"`
+	EnteredColumnAt time.Time         `json:"entered_column_at"`
+	StartedAt       *time.Time        `json:"started_at,omitempty"`
+	CompletedAt     *time.Time        `json:"completed_at,omitempty"`
+	CreatedAt       time.Time         `json:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at"`
+}
+
+// CreateBoardCardRequest adds a card to a board; ColumnID defaults to the board's first column
+type CreateBoardCardRequest struct {
+	BoardID     string            `json:"board_id"`
+	ColumnID    string            `json:"column_id,omitempty"`
+	SwimlaneID  string            `json:"swimlane_id,omitempty"`
+	TaskID      string            `json:"task_id,omitempty"`
+	Title       string            `json:"title"`
+	Assignee    string            `json:"assignee,omitempty"`
+	Priority    BoardCardPriority `json:"priority,omitempty"`
+	StoryPoints int               `json:"story_points"`
+	Force       bool              `json:"force"`
+}
+
+// Validate checks CreateBoardCardRequest fields
+func (r *CreateBoardCardRequest) Validate() error {
+	if strings.TrimSpace(r.BoardID) == "" {
+		return errors.New("board_id is required")
+	}
+	if strings.TrimSpace(r.Title) == "" {
+		return errors.New("card title is required")
+	}
+	if r.Priority != "" && !r.Priority.IsValid() {
+		return errors.New("priority must be low, medium, high, or urgent")
+	}
+	if r.StoryPoints < 0 {
+		return errors.New("story_points cannot be negative")
+	}
+	return nil
+}
+
+// UpdateBoardCardRequest edits card details without moving it between columns
+type UpdateBoardCardRequest struct {
+	Title       *string            `json:"title,omitempty"`
+	Assignee    *string            `json:"assignee,omitempty"`
+	Priority    *BoardCardPriority `json:"priority,omitempty"`
+	StoryPoints *int               `json:"story_points,omitempty"`
+	TaskID      *string            `json:"task_id,omitempty"`
+}
+
+// MoveBoardCardRequest moves a card to a column/swimlane and position.
+// Position 0 appends to the end of the target column; Force overrides a full WIP limit.
+type MoveBoardCardRequest struct {
+	ColumnID   string  `json:"column_id"`
+	SwimlaneID *string `json:"swimlane_id,omitempty"`
+	Position   int     `json:"position"`
+	MovedBy    string  `json:"moved_by,omitempty"`
+	Force      bool    `json:"force"`
+}
+
+// Validate checks MoveBoardCardRequest fields
+func (r *MoveBoardCardRequest) Validate() error {
+	if strings.TrimSpace(r.ColumnID) == "" {
+		return errors.New("column_id is required")
+	}
+	if r.Position < 0 {
+		return errors.New("position cannot be negative")
+	}
+	return nil
+}
+
+// BlockBoardCardRequest flags a card as blocked with a reason
+type BlockBoardCardRequest struct {
+	Reason string `json:"reason"`
+}
+
+// BoardCardTransition records a card moving between columns, used for cycle time and flow analytics
+type BoardCardTransition struct {
+	ID             string    `json:"id"`
+	WorkspaceID    string    `json:"workspace_id"`
+	BoardID        string    `json:"board_id"`
+	CardID         string    `json:"card_id"`
+	FromColumnID   string    `json:"from_column_id,omitempty"`
+	ToColumnID     string    `json:"to_column_id"`
+	MovedBy        string    `json:"moved_by,omitempty"`
+	WIPOverride    bool      `json:"wip_override"`
+	DwellSeconds   int64     `json:"dwell_seconds"`
+	TransitionedAt time.Time `json:"transitioned_at"`
+}
+
+// ErrWIPLimitExceeded is returned when a card would push a column past its WIP limit
+var ErrWIPLimitExceeded = errors.New("WIP limit reached for column")
