@@ -35,6 +35,8 @@ type SearchService interface {
 	RecordQueryProfile(req model.RecordQueryProfileRequest) (*model.SearchQueryProfile, error)
 	ListQueryProfiles(filter model.SearchQueryProfileFilter) ([]model.SearchQueryProfile, int, error)
 	DeleteQueryProfile(id string) error
+
+	GetAnalytics(workspaceID string) (*model.SearchAnalytics, error)
 }
 
 type searchService struct {
@@ -329,4 +331,11 @@ func (s *searchService) ListQueryProfiles(filter model.SearchQueryProfileFilter)
 
 func (s *searchService) DeleteQueryProfile(id string) error {
 	return s.repo.DeleteQueryProfile(id)
+}
+
+func (s *searchService) GetAnalytics(workspaceID string) (*model.SearchAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetSearchAnalytics(workspaceID)
 }
