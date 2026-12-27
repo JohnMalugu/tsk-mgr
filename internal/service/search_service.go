@@ -25,6 +25,12 @@ type SearchService interface {
 	AddSynonym(req model.CreateSearchSynonymRequest) (*model.SearchSynonym, error)
 	ListSynonyms(indexID string) ([]model.SearchSynonym, error)
 	DeleteSynonym(id string) error
+
+	StartReindex(req model.StartReindexJobRequest) (*model.SearchReindexJob, error)
+	GetReindexJob(id string) (*model.SearchReindexJob, error)
+	ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error)
+	CompleteReindex(id string, req model.CompleteReindexJobRequest) (*model.SearchReindexJob, error)
+	DeleteReindexJob(id string) error
 }
 
 type searchService struct {
@@ -205,4 +211,79 @@ func (s *searchService) ListSynonyms(indexID string) ([]model.SearchSynonym, err
 
 func (s *searchService) DeleteSynonym(id string) error {
 	return s.repo.DeleteSynonym(id)
+}
+
+func (s *searchService) StartReindex(req model.StartReindexJobRequest) (*model.SearchReindexJob, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	src, err := s.repo.GetIndexByID(req.SourceIndexID)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := s.repo.GetIndexByID(req.TargetIndexID)
+	if err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = src.WorkspaceID
+	}
+	reqBy := strings.TrimSpace(req.RequestedBy)
+	if reqBy == "" {
+		reqBy = "search-ops"
+	}
+
+	j := &model.SearchReindexJob{
+		ID:            "srcr_" + uuid.New().String(),
+		WorkspaceID:   ws,
+		SourceIndexID: src.ID,
+		TargetIndexID: dst.ID,
+		Status:        model.ReindexStatusRunning,
+		RequestedBy:   reqBy,
+		StartedAt:     time.Now().UTC(),
+	}
+	if err := s.repo.CreateReindexJob(j); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+func (s *searchService) GetReindexJob(id string) (*model.SearchReindexJob, error) {
+	return s.repo.GetReindexJobByID(id)
+}
+
+func (s *searchService) ListReindexJobs(filter model.SearchReindexFilter) ([]model.SearchReindexJob, int, error) {
+	return s.repo.ListReindexJobs(filter)
+}
+
+func (s *searchService) CompleteReindex(id string, req model.CompleteReindexJobRequest) (*model.SearchReindexJob, error) {
+	j, err := s.repo.GetReindexJobByID(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	st := req.Status
+	if st == "" {
+		st = model.ReindexStatusCompleted
+	}
+	j.Status = st
+	j.DocsMigrated = req.DocsMigrated
+	j.DurationSeconds = req.DurationSeconds
+	j.ErrorMessage = strings.TrimSpace(req.ErrorMessage)
+	j.CompletedAt = &now
+	if err := s.repo.UpdateReindexJob(j); err != nil {
+		return nil, err
+	}
+	if st == model.ReindexStatusCompleted && req.DocsMigrated > 0 {
+		if dst, err := s.repo.GetIndexByID(j.TargetIndexID); err == nil {
+			dst.DocCount = req.DocsMigrated
+			_ = s.repo.UpdateIndex(dst)
+		}
+	}
+	return j, nil
+}
+
+func (s *searchService) DeleteReindexJob(id string) error {
+	return s.repo.DeleteReindexJob(id)
 }
