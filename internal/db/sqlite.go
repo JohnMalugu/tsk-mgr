@@ -6341,6 +6341,36 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	boardCardsQuery := `
+	CREATE TABLE IF NOT EXISTS board_cards (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		board_id TEXT NOT NULL,
+		column_id TEXT NOT NULL,
+		swimlane_id TEXT,
+		task_id TEXT,
+		title TEXT NOT NULL,
+		assignee TEXT,
+		priority TEXT NOT NULL DEFAULT 'medium',
+		story_points INTEGER NOT NULL DEFAULT 0,
+		position INTEGER NOT NULL DEFAULT 0,
+		blocked INTEGER NOT NULL DEFAULT 0,
+		blocked_reason TEXT,
+		entered_column_at DATETIME NOT NULL,
+		started_at DATETIME,
+		completed_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
+		FOREIGN KEY (column_id) REFERENCES board_columns(id)
+	);
+`
+
+	_, err = db.Exec(boardCardsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
