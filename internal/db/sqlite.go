@@ -6281,6 +6281,27 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	boardsQuery := `
+	CREATE TABLE IF NOT EXISTS boards (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		project_id TEXT,
+		code TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		type TEXT NOT NULL DEFAULT 'kanban',
+		archived INTEGER NOT NULL DEFAULT 0,
+		owner TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(boardsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
