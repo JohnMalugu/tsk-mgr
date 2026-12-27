@@ -24,6 +24,10 @@ type BoardService interface {
 	ListColumns(boardID string) ([]model.BoardColumn, error)
 	UpdateColumn(id string, req model.UpdateBoardColumnRequest) (*model.BoardColumn, error)
 	DeleteColumn(id string) error
+
+	AddSwimlane(req model.CreateBoardSwimlaneRequest) (*model.BoardSwimlane, error)
+	ListSwimlanes(boardID string) ([]model.BoardSwimlane, error)
+	DeleteSwimlane(id string) error
 }
 
 type boardService struct {
@@ -285,4 +289,50 @@ func (s *boardService) DeleteColumn(id string) error {
 		return fmt.Errorf("column %q still holds %d card(s); move them before deleting", col.Name, n)
 	}
 	return s.repo.DeleteColumn(id)
+}
+
+func (s *boardService) AddSwimlane(req model.CreateBoardSwimlaneRequest) (*model.BoardSwimlane, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	b, err := s.writableBoard(req.BoardID)
+	if err != nil {
+		return nil, err
+	}
+	pos, err := s.repo.NextSwimlanePosition(b.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	lane := &model.BoardSwimlane{
+		ID:          "blane_" + uuid.New().String(),
+		WorkspaceID: b.WorkspaceID,
+		BoardID:     b.ID,
+		Name:        strings.TrimSpace(req.Name),
+		Position:    pos,
+		Color:       strings.TrimSpace(req.Color),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateSwimlane(lane); err != nil {
+		return nil, err
+	}
+	return lane, nil
+}
+
+func (s *boardService) ListSwimlanes(boardID string) ([]model.BoardSwimlane, error) {
+	if _, err := s.repo.GetBoardByID(boardID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListSwimlanes(boardID)
+}
+
+func (s *boardService) DeleteSwimlane(id string) error {
+	lane, err := s.repo.GetSwimlaneByID(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.writableBoard(lane.BoardID); err != nil {
+		return err
+	}
+	return s.repo.DeleteSwimlane(id)
 }
