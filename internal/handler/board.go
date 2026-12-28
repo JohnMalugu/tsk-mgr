@@ -1,0 +1,152 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/service"
+)
+
+// BoardHandler exposes HTTP endpoints for Kanban boards, WIP-limited columns, swimlanes, cards, and flow metrics
+type BoardHandler struct {
+	svc service.BoardService
+}
+
+// GlobalBoardHandler is the singleton handler instance
+var GlobalBoardHandler *BoardHandler
+
+// InitBoardHandler initializes the global BoardHandler singleton
+func InitBoardHandler(svc service.BoardService) {
+	GlobalBoardHandler = &BoardHandler{svc: svc}
+}
+
+func getBoardWorkspaceID(r *http.Request) string {
+	if ws := r.URL.Query().Get("workspace_id"); ws != "" {
+		return ws
+	}
+	if ws := r.Header.Get("X-Workspace-ID"); ws != "" {
+		return ws
+	}
+	return "ws_1"
+}
+
+func writeBoardJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeBoardError(w http.ResponseWriter, status int, msg string) {
+	writeBoardJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeBoardServiceError maps service errors to HTTP status codes:
+// WIP limit breaches and archived boards are 409, missing resources 404, everything else 400.
+func writeBoardServiceError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	switch {
+	case errors.Is(err, model.ErrWIPLimitExceeded), errors.Is(err, model.ErrBoardArchived):
+		status = http.StatusConflict
+	case strings.Contains(err.Error(), "not found"):
+		status = http.StatusNotFound
+	}
+	writeBoardError(w, status, err.Error())
+}
+
+func parseBoardPagination(r *http.Request, defaultLimit int) (int, int) {
+	limit := defaultLimit
+	offset := 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
+}
+
+// HandleCreateBoard handles POST /v2/boards
+func (h *BoardHandler) HandleCreateBoard(w http.ResponseWriter, r *http.Request) {
+	var req model.CreateBoardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if req.WorkspaceID == "" {
+		req.WorkspaceID = getBoardWorkspaceID(r)
+	}
+	b, err := h.svc.CreateBoard(req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusCreated, b)
+}
+
+// HandleListBoards handles GET /v2/boards
+func (h *BoardHandler) HandleListBoards(w http.ResponseWriter, r *http.Request) {
+	limit, offset := parseBoardPagination(r, 50)
+	q := r.URL.Query()
+	filter := model.BoardFilter{
+		WorkspaceID:     getBoardWorkspaceID(r),
+		ProjectID:       q.Get("project_id"),
+		Type:            q.Get("type"),
+		Search:          q.Get("search"),
+		IncludeArchived: q.Get("include_archived") == "true",
+		Limit:           limit,
+		Offset:          offset,
+	}
+	items, total, err := h.svc.ListBoards(filter)
+	if err != nil {
+		writeBoardError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]any{
+		"boards": items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetBoard handles GET /v2/boards/{id}
+func (h *BoardHandler) HandleGetBoard(w http.ResponseWriter, r *http.Request, id string) {
+	b, err := h.svc.GetBoard(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, b)
+}
+
+// HandleUpdateBoard handles PUT/PATCH /v2/boards/{id}
+func (h *BoardHandler) HandleUpdateBoard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateBoardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	b, err := h.svc.UpdateBoard(id, req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, b)
+}
+
+// HandleDeleteBoard handles DELETE /v2/boards/{id}
+func (h *BoardHandler) HandleDeleteBoard(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteBoard(id); err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
