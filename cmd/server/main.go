@@ -347,6 +347,10 @@ func main() {
 	searchSvc := service.NewSearchService(searchRepo)
 	handler.InitSearchHandler(searchSvc)
 
+	boardRepo := repository.NewBoardRepository(sqliteDB)
+	boardSvc := service.NewBoardService(boardRepo)
+	handler.InitBoardHandler(boardSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
