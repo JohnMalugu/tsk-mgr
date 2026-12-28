@@ -6392,6 +6392,33 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	taskRemindersQuery := `
+	CREATE TABLE IF NOT EXISTS task_reminders (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		recipient TEXT NOT NULL,
+		note TEXT,
+		channel TEXT NOT NULL DEFAULT 'in_app',
+		recurrence TEXT NOT NULL DEFAULT 'none',
+		notify_watchers INTEGER NOT NULL DEFAULT 0,
+		remind_at DATETIME NOT NULL,
+		due_unix INTEGER NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending',
+		snooze_count INTEGER NOT NULL DEFAULT 0,
+		sent_count INTEGER NOT NULL DEFAULT 0,
+		last_sent_at DATETIME,
+		created_by TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(taskRemindersQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
