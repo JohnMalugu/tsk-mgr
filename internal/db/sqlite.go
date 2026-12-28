@@ -6419,6 +6419,23 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	taskWatchersQuery := `
+	CREATE TABLE IF NOT EXISTS task_watchers (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		user_id TEXT NOT NULL,
+		reason TEXT,
+		created_at DATETIME NOT NULL,
+		UNIQUE (task_id, user_id)
+	);
+`
+
+	_, err = db.Exec(taskWatchersQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7009,6 +7026,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_board_cards_board_completed ON board_cards(board_id, completed_at);
 	CREATE INDEX IF NOT EXISTS idx_board_transitions_card ON board_card_transitions(card_id, transitioned_at);
 	CREATE INDEX IF NOT EXISTS idx_board_transitions_board ON board_card_transitions(board_id, transitioned_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON task_reminders(status, due_unix);
+	CREATE INDEX IF NOT EXISTS idx_reminders_ws_task ON task_reminders(workspace_id, task_id);
+	CREATE INDEX IF NOT EXISTS idx_reminders_recipient ON task_reminders(recipient, due_unix);
+	CREATE INDEX IF NOT EXISTS idx_watchers_ws_user ON task_watchers(workspace_id, user_id);
 	`
 
 	_, err = db.Exec(indexQuery)
