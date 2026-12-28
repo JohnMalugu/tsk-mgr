@@ -218,7 +218,6 @@ type CreateBoardCardRequest struct {
 	Assignee    string            `json:"assignee,omitempty"`
 	Priority    BoardCardPriority `json:"priority,omitempty"`
 	StoryPoints int               `json:"story_points"`
-	Force       bool              `json:"force"`
 }
 
 // Validate checks CreateBoardCardRequest fields

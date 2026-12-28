@@ -28,6 +28,12 @@ type BoardService interface {
 	AddSwimlane(req model.CreateBoardSwimlaneRequest) (*model.BoardSwimlane, error)
 	ListSwimlanes(boardID string) ([]model.BoardSwimlane, error)
 	DeleteSwimlane(id string) error
+
+	CreateCard(req model.CreateBoardCardRequest) (*model.BoardCard, error)
+	GetCard(id string) (*model.BoardCard, error)
+	ListCards(filter model.BoardCardFilter) ([]model.BoardCard, int, error)
+	UpdateCard(id string, req model.UpdateBoardCardRequest) (*model.BoardCard, error)
+	DeleteCard(id string) error
 }
 
 type boardService struct {
@@ -335,4 +341,196 @@ func (s *boardService) DeleteSwimlane(id string) error {
 		return err
 	}
 	return s.repo.DeleteSwimlane(id)
+}
+
+// columnOnBoard loads a column and verifies it belongs to the given board
+func (s *boardService) columnOnBoard(boardID, columnID string) (*model.BoardColumn, error) {
+	col, err := s.repo.GetColumnByID(columnID)
+	if err != nil {
+		return nil, err
+	}
+	if col.BoardID != boardID {
+		return nil, fmt.Errorf("column %s does not belong to board %s", columnID, boardID)
+	}
+	return col, nil
+}
+
+// checkSwimlane verifies an optional swimlane belongs to the given board
+func (s *boardService) checkSwimlane(boardID, swimlaneID string) error {
+	if swimlaneID == "" {
+		return nil
+	}
+	lane, err := s.repo.GetSwimlaneByID(swimlaneID)
+	if err != nil {
+		return err
+	}
+	if lane.BoardID != boardID {
+		return fmt.Errorf("swimlane %s does not belong to board %s", swimlaneID, boardID)
+	}
+	return nil
+}
+
+// checkWIP reports whether adding one card to col would breach its WIP limit.
+// With force, a breach is allowed and reported as an override; without it, ErrWIPLimitExceeded is returned.
+func (s *boardService) checkWIP(col *model.BoardColumn, force bool) (bool, error) {
+	if col.WIPLimit <= 0 {
+		return false, nil
+	}
+	n, err := s.repo.CountCardsInColumn(col.ID)
+	if err != nil {
+		return false, err
+	}
+	if n < col.WIPLimit {
+		return false, nil
+	}
+	if force {
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %q holds %d/%d cards", model.ErrWIPLimitExceeded, col.Name, n, col.WIPLimit)
+}
+
+// applyCategoryTimestamps stamps started/completed times as a card enters a column category.
+// StartedAt is set once, on first entry into active or done work; leaving done clears CompletedAt (reopen).
+func applyCategoryTimestamps(c *model.BoardCard, cat model.BoardColumnCategory, now time.Time) {
+	if (cat.IsActive() || cat == model.ColumnCategoryDone) && c.StartedAt == nil {
+		c.StartedAt = &now
+	}
+	if cat == model.ColumnCategoryDone {
+		if c.CompletedAt == nil {
+			c.CompletedAt = &now
+		}
+	} else {
+		c.CompletedAt = nil
+	}
+}
+
+func (s *boardService) CreateCard(req model.CreateBoardCardRequest) (*model.BoardCard, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	b, err := s.writableBoard(req.BoardID)
+	if err != nil {
+		return nil, err
+	}
+	var col *model.BoardColumn
+	if req.ColumnID != "" {
+		if col, err = s.columnOnBoard(b.ID, req.ColumnID); err != nil {
+			return nil, err
+		}
+	} else {
+		cols, err := s.repo.ListColumns(b.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(cols) == 0 {
+			return nil, errors.New("board has no columns; add a column before creating cards")
+		}
+		col = &cols[0]
+	}
+	if err := s.checkSwimlane(b.ID, req.SwimlaneID); err != nil {
+		return nil, err
+	}
+	if _, err := s.checkWIP(col, false); err != nil {
+		return nil, err
+	}
+	count, err := s.repo.CountCardsInColumn(col.ID)
+	if err != nil {
+		return nil, err
+	}
+	priority := req.Priority
+	if priority == "" {
+		priority = model.CardPriorityMedium
+	}
+	now := time.Now().UTC()
+
+	c := &model.BoardCard{
+		ID:              "bcard_" + uuid.New().String(),
+		WorkspaceID:     b.WorkspaceID,
+		BoardID:         b.ID,
+		ColumnID:        col.ID,
+		SwimlaneID:      req.SwimlaneID,
+		TaskID:          strings.TrimSpace(req.TaskID),
+		Title:           strings.TrimSpace(req.Title),
+		Assignee:        strings.TrimSpace(req.Assignee),
+		Priority:        priority,
+		StoryPoints:     req.StoryPoints,
+		Position:        count + 1,
+		EnteredColumnAt: now,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	applyCategoryTimestamps(c, col.Category, now)
+	if err := s.repo.CreateCard(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *boardService) GetCard(id string) (*model.BoardCard, error) {
+	return s.repo.GetCardByID(id)
+}
+
+func (s *boardService) ListCards(filter model.BoardCardFilter) ([]model.BoardCard, int, error) {
+	if filter.BoardID != "" {
+		if _, err := s.repo.GetBoardByID(filter.BoardID); err != nil {
+			return nil, 0, err
+		}
+	}
+	return s.repo.ListCards(filter)
+}
+
+func (s *boardService) UpdateCard(id string, req model.UpdateBoardCardRequest) (*model.BoardCard, error) {
+	c, err := s.repo.GetCardByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.writableBoard(c.BoardID); err != nil {
+		return nil, err
+	}
+	if req.Title != nil {
+		title := strings.TrimSpace(*req.Title)
+		if title == "" {
+			return nil, errors.New("card title is required")
+		}
+		c.Title = title
+	}
+	if req.Assignee != nil {
+		c.Assignee = strings.TrimSpace(*req.Assignee)
+	}
+	if req.Priority != nil {
+		if !req.Priority.IsValid() {
+			return nil, errors.New("priority must be low, medium, high, or urgent")
+		}
+		c.Priority = *req.Priority
+	}
+	if req.StoryPoints != nil {
+		if *req.StoryPoints < 0 {
+			return nil, errors.New("story_points cannot be negative")
+		}
+		c.StoryPoints = *req.StoryPoints
+	}
+	if req.TaskID != nil {
+		c.TaskID = strings.TrimSpace(*req.TaskID)
+	}
+	c.UpdatedAt = time.Now().UTC()
+	if err := s.repo.UpdateCard(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *boardService) DeleteCard(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.repo.GetCardByID(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.writableBoard(c.BoardID); err != nil {
+		return err
+	}
+	return s.repo.DeleteCard(id)
 }
