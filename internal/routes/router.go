@@ -670,6 +670,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Kanban Boards, WIP-Limited Columns, Swimlanes, Cards & Flow Metrics
+	if r.URL.Path == "/v2/boards" || strings.HasPrefix(r.URL.Path, "/v2/boards/") {
+		if handler.GlobalBoardHandler == nil {
+			http.Error(w, "Board handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalBoardHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
