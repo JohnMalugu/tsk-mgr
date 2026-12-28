@@ -314,3 +314,53 @@ func (h *BoardHandler) HandleDeleteCard(w http.ResponseWriter, r *http.Request, 
 	}
 	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleMoveCard handles POST /v2/boards/cards/{id}/move
+func (h *BoardHandler) HandleMoveCard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.MoveBoardCardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	c, err := h.svc.MoveCard(id, req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, c)
+}
+
+// HandleBlockCard handles POST /v2/boards/cards/{id}/block
+func (h *BoardHandler) HandleBlockCard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.BlockBoardCardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	c, err := h.svc.BlockCard(id, req.Reason)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, c)
+}
+
+// HandleUnblockCard handles POST /v2/boards/cards/{id}/unblock
+func (h *BoardHandler) HandleUnblockCard(w http.ResponseWriter, r *http.Request, id string) {
+	c, err := h.svc.UnblockCard(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, c)
+}
+
+// HandleListCardTransitions handles GET /v2/boards/cards/{id}/transitions
+func (h *BoardHandler) HandleListCardTransitions(w http.ResponseWriter, r *http.Request, id string) {
+	items, err := h.svc.ListCardTransitions(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]any{"transitions": items, "total": len(items)})
+}
