@@ -34,6 +34,11 @@ type BoardService interface {
 	ListCards(filter model.BoardCardFilter) ([]model.BoardCard, int, error)
 	UpdateCard(id string, req model.UpdateBoardCardRequest) (*model.BoardCard, error)
 	DeleteCard(id string) error
+
+	MoveCard(id string, req model.MoveBoardCardRequest) (*model.BoardCard, error)
+	BlockCard(id string, reason string) (*model.BoardCard, error)
+	UnblockCard(id string) (*model.BoardCard, error)
+	ListCardTransitions(cardID string) ([]model.BoardCardTransition, error)
 }
 
 type boardService struct {
@@ -533,4 +538,115 @@ func (s *boardService) DeleteCard(id string) error {
 		return err
 	}
 	return s.repo.DeleteCard(id)
+}
+
+// MoveCard moves a card to a column/swimlane/position, enforcing the target column's WIP limit
+// (unless forced, which is recorded as an override) and logging a transition for flow metrics.
+func (s *boardService) MoveCard(id string, req model.MoveBoardCardRequest) (*model.BoardCard, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, err := s.repo.GetCardByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.writableBoard(c.BoardID); err != nil {
+		return nil, err
+	}
+	target, err := s.columnOnBoard(c.BoardID, req.ColumnID)
+	if err != nil {
+		return nil, err
+	}
+	if req.SwimlaneID != nil {
+		if err := s.checkSwimlane(c.BoardID, *req.SwimlaneID); err != nil {
+			return nil, err
+		}
+		c.SwimlaneID = *req.SwimlaneID
+	}
+
+	sameColumn := target.ID == c.ColumnID
+	override := false
+	if !sameColumn {
+		if override, err = s.checkWIP(target, req.Force); err != nil {
+			return nil, err
+		}
+	}
+	count, err := s.repo.CountCardsInColumn(target.ID)
+	if err != nil {
+		return nil, err
+	}
+	maxPos := count + 1
+	if sameColumn {
+		maxPos = count
+	}
+	pos := req.Position
+	if pos == 0 || pos > maxPos {
+		pos = maxPos
+	}
+
+	fromColumn, fromPosition := c.ColumnID, c.Position
+	now := time.Now().UTC()
+	var t *model.BoardCardTransition
+	if !sameColumn {
+		t = &model.BoardCardTransition{
+			ID:             "btrn_" + uuid.New().String(),
+			WorkspaceID:    c.WorkspaceID,
+			BoardID:        c.BoardID,
+			CardID:         c.ID,
+			FromColumnID:   fromColumn,
+			ToColumnID:     target.ID,
+			MovedBy:        strings.TrimSpace(req.MovedBy),
+			WIPOverride:    override,
+			DwellSeconds:   int64(now.Sub(c.EnteredColumnAt).Seconds()),
+			TransitionedAt: now,
+		}
+		c.EnteredColumnAt = now
+		applyCategoryTimestamps(c, target.Category, now)
+	}
+	c.ColumnID = target.ID
+	c.Position = pos
+	c.UpdatedAt = now
+	if err := s.repo.MoveCard(c, fromColumn, fromPosition, t); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *boardService) setBlocked(id string, blocked bool, reason string) (*model.BoardCard, error) {
+	c, err := s.repo.GetCardByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.writableBoard(c.BoardID); err != nil {
+		return nil, err
+	}
+	c.Blocked = blocked
+	c.BlockedReason = reason
+	c.UpdatedAt = time.Now().UTC()
+	if err := s.repo.UpdateCard(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *boardService) BlockCard(id string, reason string) (*model.BoardCard, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, errors.New("a reason is required to block a card")
+	}
+	return s.setBlocked(id, true, reason)
+}
+
+func (s *boardService) UnblockCard(id string) (*model.BoardCard, error) {
+	return s.setBlocked(id, false, "")
+}
+
+func (s *boardService) ListCardTransitions(cardID string) ([]model.BoardCardTransition, error) {
+	if _, err := s.repo.GetCardByID(cardID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListTransitions(cardID)
 }
