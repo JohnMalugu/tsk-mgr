@@ -351,6 +351,10 @@ func main() {
 	boardSvc := service.NewBoardService(boardRepo)
 	handler.InitBoardHandler(boardSvc)
 
+	reminderRepo := repository.NewReminderRepository(sqliteDB)
+	reminderSvc := service.NewReminderService(reminderRepo)
+	handler.InitReminderHandler(reminderSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

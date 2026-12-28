@@ -680,6 +680,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Task Reminders, Snoozing, Recurring Dispatch & Task Watchers
+	if r.URL.Path == "/v2/reminders" || strings.HasPrefix(r.URL.Path, "/v2/reminders/") {
+		if handler.GlobalReminderHandler == nil {
+			http.Error(w, "Reminder handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalReminderHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
