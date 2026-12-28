@@ -706,6 +706,14 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `GET|POST /v2/search/reindex-jobs`, `GET|DELETE /v2/search/reindex-jobs/{id}`, and `POST /v2/search/reindex-jobs/{id}/complete` to run reindex migrations between indices (a completed job updates the target index doc count)
 - `GET|POST /v2/search/query-profiles` and `DELETE /v2/search/query-profiles/{id}` to record query latency (avg/P95), zero-result rate, and click-through telemetry
 - `GET /v2/search/analytics?workspace_id={id}` for executive Search posture reporting, index health breakdown, total docs/size, aliases and synonyms, completed reindexes, average P95 latency, zero-result and click-through rates, engine breakdown, and composite Search Health Score (0–100)
+- `GET|POST /v2/boards` and `GET|PUT|PATCH|DELETE /v2/boards/{id}` to manage Kanban/Scrum boards (`kanban`, `scrum`), optionally seeded with a default Backlog → To Do → In Progress (WIP 5) → Review (WIP 3) → Done workflow via `with_default_columns`; archived boards are read-only and hidden unless `include_archived=true`
+- `GET|POST /v2/boards/{id}/columns` and `PUT|PATCH|DELETE /v2/boards/columns/{id}` to add, recategorize (`backlog`, `todo`, `in_progress`, `review`, `done`), reorder, and WIP-limit workflow columns (`wip_limit` 0 = unlimited; columns that still hold cards cannot be deleted)
+- `GET|POST /v2/boards/{id}/swimlanes` and `DELETE /v2/boards/swimlanes/{id}` to group cards into horizontal lanes (deleting a lane un-assigns its cards)
+- `GET|POST /v2/boards/{id}/cards` (filters: `column_id`, `swimlane_id`, `assignee`, `blocked`) and `GET|PUT|PATCH|DELETE /v2/boards/cards/{id}` to manage cards linked to tasks, with priority (`low`, `medium`, `high`, `urgent`) and story points
+- `POST /v2/boards/cards/{id}/move` with `{"column_id", "swimlane_id", "position", "moved_by", "force"}` to move or reorder a card; moving into a full column returns `409 Conflict` unless `force` is set, which is recorded as a WIP override
+- `POST /v2/boards/cards/{id}/block`, `POST /v2/boards/cards/{id}/unblock`, and `GET /v2/boards/cards/{id}/transitions` to flag blockers and read a card's column history with dwell times
+- `GET /v2/boards/{id}/view` for the full renderable board (ordered columns, swimlanes, and cards) in one payload
+- `GET /v2/boards/{id}/analytics` for Kanban flow metrics: per-column WIP load vs. limit, active/blocked/completed cards, 7- and 30-day throughput, average cycle and lead time, average and oldest WIP age, WIP overrides, priority breakdown, and composite Flow Health Score (0–100)
 
 ## Current limitations
 
