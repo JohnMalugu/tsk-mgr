@@ -364,3 +364,156 @@ func (h *BoardHandler) HandleListCardTransitions(w http.ResponseWriter, r *http.
 	}
 	writeBoardJSON(w, http.StatusOK, map[string]any{"transitions": items, "total": len(items)})
 }
+
+// HandleGetBoardView handles GET /v2/boards/{id}/view
+func (h *BoardHandler) HandleGetBoardView(w http.ResponseWriter, r *http.Request, id string) {
+	v, err := h.svc.GetBoardView(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, v)
+}
+
+// HandleGetAnalytics handles GET /v2/boards/{id}/analytics
+func (h *BoardHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Request, id string) {
+	a, err := h.svc.GetAnalytics(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, a)
+}
+
+func boardMethodNotAllowed(w http.ResponseWriter) {
+	writeBoardError(w, http.StatusMethodNotAllowed, "method not allowed")
+}
+
+// ServeHTTP dispatches /v2/boards/* requests. Column, swimlane, and card routes use the reserved
+// first segments "columns", "swimlanes", and "cards"; any other first segment is a board id.
+func (h *BoardHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v2/boards"), "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateBoard(w, r)
+		case http.MethodGet:
+			h.HandleListBoards(w, r)
+		default:
+			boardMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[0] == "columns":
+		switch r.Method {
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateColumn(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteColumn(w, r, parts[1])
+		default:
+			boardMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[0] == "swimlanes":
+		if r.Method == http.MethodDelete {
+			h.HandleDeleteSwimlane(w, r, parts[1])
+			return
+		}
+		boardMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[0] == "cards":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetCard(w, r, parts[1])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateCard(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteCard(w, r, parts[1])
+		default:
+			boardMethodNotAllowed(w)
+		}
+
+	case len(parts) == 3 && parts[0] == "cards":
+		id := parts[1]
+		switch {
+		case parts[2] == "move" && r.Method == http.MethodPost:
+			h.HandleMoveCard(w, r, id)
+		case parts[2] == "block" && r.Method == http.MethodPost:
+			h.HandleBlockCard(w, r, id)
+		case parts[2] == "unblock" && r.Method == http.MethodPost:
+			h.HandleUnblockCard(w, r, id)
+		case parts[2] == "transitions" && r.Method == http.MethodGet:
+			h.HandleListCardTransitions(w, r, id)
+		case parts[2] == "move" || parts[2] == "block" || parts[2] == "unblock" || parts[2] == "transitions":
+			boardMethodNotAllowed(w)
+		default:
+			writeBoardError(w, http.StatusNotFound, "board endpoint not found")
+		}
+
+	case parts[0] == "columns" || parts[0] == "swimlanes" || parts[0] == "cards":
+		writeBoardError(w, http.StatusNotFound, "board endpoint not found")
+
+	case len(parts) == 1:
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetBoard(w, r, parts[0])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateBoard(w, r, parts[0])
+		case http.MethodDelete:
+			h.HandleDeleteBoard(w, r, parts[0])
+		default:
+			boardMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2:
+		id := parts[0]
+		switch parts[1] {
+		case "columns":
+			switch r.Method {
+			case http.MethodPost:
+				h.HandleAddColumn(w, r, id)
+			case http.MethodGet:
+				h.HandleListColumns(w, r, id)
+			default:
+				boardMethodNotAllowed(w)
+			}
+		case "swimlanes":
+			switch r.Method {
+			case http.MethodPost:
+				h.HandleAddSwimlane(w, r, id)
+			case http.MethodGet:
+				h.HandleListSwimlanes(w, r, id)
+			default:
+				boardMethodNotAllowed(w)
+			}
+		case "cards":
+			switch r.Method {
+			case http.MethodPost:
+				h.HandleCreateCard(w, r, id)
+			case http.MethodGet:
+				h.HandleListCards(w, r, id)
+			default:
+				boardMethodNotAllowed(w)
+			}
+		case "view":
+			if r.Method == http.MethodGet {
+				h.HandleGetBoardView(w, r, id)
+				return
+			}
+			boardMethodNotAllowed(w)
+		case "analytics":
+			if r.Method == http.MethodGet {
+				h.HandleGetAnalytics(w, r, id)
+				return
+			}
+			boardMethodNotAllowed(w)
+		default:
+			writeBoardError(w, http.StatusNotFound, "board endpoint not found")
+		}
+
+	default:
+		writeBoardError(w, http.StatusNotFound, "board endpoint not found")
+	}
+}
