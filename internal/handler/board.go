@@ -235,3 +235,82 @@ func (h *BoardHandler) HandleDeleteSwimlane(w http.ResponseWriter, r *http.Reque
 	}
 	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleCreateCard handles POST /v2/boards/{id}/cards
+func (h *BoardHandler) HandleCreateCard(w http.ResponseWriter, r *http.Request, boardID string) {
+	var req model.CreateBoardCardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	req.BoardID = boardID
+	c, err := h.svc.CreateCard(req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusCreated, c)
+}
+
+// HandleListCards handles GET /v2/boards/{id}/cards
+func (h *BoardHandler) HandleListCards(w http.ResponseWriter, r *http.Request, boardID string) {
+	limit, offset := parseBoardPagination(r, 500)
+	q := r.URL.Query()
+	filter := model.BoardCardFilter{
+		BoardID:    boardID,
+		ColumnID:   q.Get("column_id"),
+		SwimlaneID: q.Get("swimlane_id"),
+		Assignee:   q.Get("assignee"),
+		Limit:      limit,
+		Offset:     offset,
+	}
+	if b := q.Get("blocked"); b == "true" || b == "false" {
+		blocked := b == "true"
+		filter.Blocked = &blocked
+	}
+	items, total, err := h.svc.ListCards(filter)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]any{
+		"cards":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// HandleGetCard handles GET /v2/boards/cards/{id}
+func (h *BoardHandler) HandleGetCard(w http.ResponseWriter, r *http.Request, id string) {
+	c, err := h.svc.GetCard(id)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, c)
+}
+
+// HandleUpdateCard handles PUT/PATCH /v2/boards/cards/{id}
+func (h *BoardHandler) HandleUpdateCard(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateBoardCardRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	c, err := h.svc.UpdateCard(id, req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, c)
+}
+
+// HandleDeleteCard handles DELETE /v2/boards/cards/{id}
+func (h *BoardHandler) HandleDeleteCard(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteCard(id); err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
