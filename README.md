@@ -714,6 +714,11 @@ The API includes authenticated, multi-tenant SQLite persistence under `/v2` with
 - `POST /v2/boards/cards/{id}/block`, `POST /v2/boards/cards/{id}/unblock`, and `GET /v2/boards/cards/{id}/transitions` to flag blockers and read a card's column history with dwell times
 - `GET /v2/boards/{id}/view` for the full renderable board (ordered columns, swimlanes, and cards) in one payload
 - `GET /v2/boards/{id}/analytics` for Kanban flow metrics: per-column WIP load vs. limit, active/blocked/completed cards, 7- and 30-day throughput, average cycle and lead time, average and oldest WIP age, WIP overrides, priority breakdown, and composite Flow Health Score (0–100)
+- `GET|POST /v2/reminders` (filters: `task_id`, `recipient`, `status`) and `GET|PUT|PATCH|DELETE /v2/reminders/{id}` to schedule task reminders for a recipient at an RFC 3339 `remind_at`, over `in_app`, `email`, `push`, or `slack`, optionally recurring (`none`, `daily`, `weekdays`, `weekly`)
+- `POST /v2/reminders/{id}/snooze` with `{"minutes": n}` (default 15, max 7 days) and `POST /v2/reminders/{id}/cancel`; sent or cancelled reminders return `409 Conflict` when changed
+- `POST /v2/reminders/dispatch` fires every reminder that is due: one-off reminders become `sent`, recurring ones roll forward to their next slot (skipping missed ones), and each fired reminder lists its recipients, including task watchers when `notify_watchers` is set. Each reminder is claimed atomically, so concurrent dispatch runs never fire it twice. Delivery to the channel itself is left to the caller (for example a cron job or worker that calls this endpoint)
+- `GET|POST /v2/reminders/watchers?task_id=&user_id=` and `DELETE /v2/reminders/watchers/{id}` to subscribe users to tasks (a user can watch a task once)
+- `GET /v2/reminders/analytics?workspace_id={id}` for open, overdue, sent, cancelled, and recurring reminders, total deliveries and snoozes, snooze rate, watched tasks, and channel breakdown
 
 ## Current limitations
 
