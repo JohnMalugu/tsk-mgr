@@ -39,6 +39,9 @@ type BoardService interface {
 	BlockCard(id string, reason string) (*model.BoardCard, error)
 	UnblockCard(id string) (*model.BoardCard, error)
 	ListCardTransitions(cardID string) ([]model.BoardCardTransition, error)
+
+	GetBoardView(id string) (*model.BoardView, error)
+	GetAnalytics(boardID string) (*model.BoardAnalytics, error)
 }
 
 type boardService struct {
@@ -649,4 +652,30 @@ func (s *boardService) ListCardTransitions(cardID string) ([]model.BoardCardTran
 		return nil, err
 	}
 	return s.repo.ListTransitions(cardID)
+}
+
+// GetBoardView returns a board with its ordered columns, swimlanes, and cards in one payload
+func (s *boardService) GetBoardView(id string) (*model.BoardView, error) {
+	b, err := s.repo.GetBoardByID(id)
+	if err != nil {
+		return nil, err
+	}
+	cols, err := s.repo.ListColumns(id)
+	if err != nil {
+		return nil, err
+	}
+	lanes, err := s.repo.ListSwimlanes(id)
+	if err != nil {
+		return nil, err
+	}
+	cards, _, err := s.repo.ListCards(model.BoardCardFilter{BoardID: id, Limit: 1 << 30})
+	if err != nil {
+		return nil, err
+	}
+	return &model.BoardView{Board: *b, Columns: cols, Swimlanes: lanes, Cards: cards}, nil
+}
+
+// GetAnalytics returns Kanban flow metrics for a board: WIP load, throughput, cycle/lead time, and aging
+func (s *boardService) GetAnalytics(boardID string) (*model.BoardAnalytics, error) {
+	return s.repo.GetBoardAnalytics(boardID, time.Now().UTC())
 }
