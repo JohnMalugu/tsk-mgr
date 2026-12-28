@@ -22,6 +22,12 @@ type ReminderService interface {
 	SnoozeReminder(id string, minutes int) (*model.TaskReminder, error)
 	CancelReminder(id string) (*model.TaskReminder, error)
 	DispatchDue(now time.Time) ([]model.ReminderDispatch, error)
+
+	AddWatcher(req model.AddWatcherRequest) (*model.TaskWatcher, error)
+	ListWatchers(workspaceID, taskID, userID string) ([]model.TaskWatcher, error)
+	RemoveWatcher(id string) error
+
+	GetAnalytics(workspaceID string) (*model.ReminderAnalytics, error)
 }
 
 type reminderService struct {
@@ -259,4 +265,41 @@ func (s *reminderService) recipientsFor(r *model.TaskReminder) ([]string, error)
 		}
 	}
 	return recipients, nil
+}
+
+func (s *reminderService) AddWatcher(req model.AddWatcherRequest) (*model.TaskWatcher, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	w := &model.TaskWatcher{
+		ID:          "wat_" + uuid.New().String(),
+		WorkspaceID: ws,
+		TaskID:      strings.TrimSpace(req.TaskID),
+		UserID:      strings.TrimSpace(req.UserID),
+		Reason:      strings.TrimSpace(req.Reason),
+		CreatedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.AddWatcher(w); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (s *reminderService) ListWatchers(workspaceID, taskID, userID string) ([]model.TaskWatcher, error) {
+	return s.repo.ListWatchers(workspaceID, taskID, userID)
+}
+
+func (s *reminderService) RemoveWatcher(id string) error {
+	return s.repo.RemoveWatcher(id)
+}
+
+func (s *reminderService) GetAnalytics(workspaceID string) (*model.ReminderAnalytics, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetReminderAnalytics(workspaceID, time.Now().Unix())
 }
