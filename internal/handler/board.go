@@ -150,3 +150,88 @@ func (h *BoardHandler) HandleDeleteBoard(w http.ResponseWriter, r *http.Request,
 	}
 	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
+
+// HandleAddColumn handles POST /v2/boards/{id}/columns
+func (h *BoardHandler) HandleAddColumn(w http.ResponseWriter, r *http.Request, boardID string) {
+	var req model.CreateBoardColumnRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	req.BoardID = boardID
+	col, err := h.svc.AddColumn(req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusCreated, col)
+}
+
+// HandleListColumns handles GET /v2/boards/{id}/columns
+func (h *BoardHandler) HandleListColumns(w http.ResponseWriter, r *http.Request, boardID string) {
+	items, err := h.svc.ListColumns(boardID)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]any{"columns": items, "total": len(items)})
+}
+
+// HandleUpdateColumn handles PUT/PATCH /v2/boards/columns/{id}
+func (h *BoardHandler) HandleUpdateColumn(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateBoardColumnRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	col, err := h.svc.UpdateColumn(id, req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, col)
+}
+
+// HandleDeleteColumn handles DELETE /v2/boards/columns/{id}
+func (h *BoardHandler) HandleDeleteColumn(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteColumn(id); err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+// HandleAddSwimlane handles POST /v2/boards/{id}/swimlanes
+func (h *BoardHandler) HandleAddSwimlane(w http.ResponseWriter, r *http.Request, boardID string) {
+	var req model.CreateBoardSwimlaneRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBoardError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	req.BoardID = boardID
+	lane, err := h.svc.AddSwimlane(req)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusCreated, lane)
+}
+
+// HandleListSwimlanes handles GET /v2/boards/{id}/swimlanes
+func (h *BoardHandler) HandleListSwimlanes(w http.ResponseWriter, r *http.Request, boardID string) {
+	items, err := h.svc.ListSwimlanes(boardID)
+	if err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]any{"swimlanes": items, "total": len(items)})
+}
+
+// HandleDeleteSwimlane handles DELETE /v2/boards/swimlanes/{id}
+func (h *BoardHandler) HandleDeleteSwimlane(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteSwimlane(id); err != nil {
+		writeBoardServiceError(w, err)
+		return
+	}
+	writeBoardJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
