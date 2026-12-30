@@ -6536,6 +6536,65 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	focusSettingsQuery := `
+	CREATE TABLE IF NOT EXISTS focus_settings (
+		workspace_id TEXT NOT NULL,
+		user TEXT NOT NULL,
+		focus_minutes INTEGER NOT NULL,
+		short_break_minutes INTEGER NOT NULL,
+		long_break_minutes INTEGER NOT NULL,
+		long_break_every INTEGER NOT NULL,
+		daily_goal_minutes INTEGER NOT NULL,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (workspace_id, user)
+	);
+`
+
+	_, err = db.Exec(focusSettingsQuery)
+	if err != nil {
+		return err
+	}
+
+	focusSessionsQuery := `
+	CREATE TABLE IF NOT EXISTS focus_sessions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		user TEXT NOT NULL,
+		task_id TEXT,
+		label TEXT,
+		kind TEXT NOT NULL,
+		planned_minutes INTEGER NOT NULL,
+		status TEXT NOT NULL,
+		started_at DATETIME NOT NULL,
+		paused_at DATETIME,
+		paused_seconds INTEGER NOT NULL DEFAULT 0,
+		ended_at DATETIME,
+		actual_seconds INTEGER NOT NULL DEFAULT 0,
+		interruptions INTEGER NOT NULL DEFAULT 0,
+		note TEXT
+	);
+`
+
+	_, err = db.Exec(focusSessionsQuery)
+	if err != nil {
+		return err
+	}
+
+	focusInterruptionsQuery := `
+	CREATE TABLE IF NOT EXISTS focus_interruptions (
+		id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL,
+		source TEXT NOT NULL,
+		reason TEXT,
+		at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(focusInterruptionsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7135,6 +7194,10 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_estimation_rounds_task ON estimation_rounds(workspace_id, task_id);
 	CREATE INDEX IF NOT EXISTS idx_habits_ws_owner ON habits(workspace_id, owner, archived);
 	CREATE INDEX IF NOT EXISTS idx_habit_check_ins_day ON habit_check_ins(day);
+	CREATE INDEX IF NOT EXISTS idx_focus_sessions_user ON focus_sessions(workspace_id, user, started_at);
+	CREATE INDEX IF NOT EXISTS idx_focus_sessions_task ON focus_sessions(workspace_id, task_id);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_focus_sessions_one_active ON focus_sessions(workspace_id, user) WHERE status IN ('running', 'paused');
+	CREATE INDEX IF NOT EXISTS idx_focus_interruptions_session ON focus_interruptions(session_id);
 	`
 
 	_, err = db.Exec(indexQuery)
