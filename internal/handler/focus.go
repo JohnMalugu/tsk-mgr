@@ -206,3 +206,137 @@ func (h *FocusHandler) HandleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	writeFocusJSON(w, http.StatusOK, st)
 }
+
+// HandleSessionAction handles POST /v2/focus/sessions/{id}/{pause|resume|complete|abandon}
+func (h *FocusHandler) HandleSessionAction(w http.ResponseWriter, r *http.Request, id, action string) {
+	var (
+		f   *model.FocusSession
+		err error
+	)
+	switch action {
+	case "pause":
+		f, err = h.svc.Pause(id)
+	case "resume":
+		f, err = h.svc.Resume(id)
+	case "complete", "abandon":
+		var req model.EndFocusRequest
+		if !decodeFocusBody(w, r, &req) {
+			return
+		}
+		if action == "complete" {
+			f, err = h.svc.Complete(id, req)
+		} else {
+			f, err = h.svc.Abandon(id, req)
+		}
+	default:
+		writeFocusError(w, http.StatusNotFound, "focus endpoint not found")
+		return
+	}
+	if err != nil {
+		writeFocusServiceError(w, err)
+		return
+	}
+	writeFocusJSON(w, http.StatusOK, f)
+}
+
+// HandleInterrupt handles POST /v2/focus/sessions/{id}/interruptions
+func (h *FocusHandler) HandleInterrupt(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.InterruptFocusRequest
+	if !decodeFocusBody(w, r, &req) {
+		return
+	}
+	i, err := h.svc.Interrupt(id, req)
+	if err != nil {
+		writeFocusServiceError(w, err)
+		return
+	}
+	writeFocusJSON(w, http.StatusCreated, i)
+}
+
+// HandleListInterruptions handles GET /v2/focus/sessions/{id}/interruptions
+func (h *FocusHandler) HandleListInterruptions(w http.ResponseWriter, r *http.Request, id string) {
+	items, err := h.svc.ListInterruptions(id)
+	if err != nil {
+		writeFocusServiceError(w, err)
+		return
+	}
+	writeFocusJSON(w, http.StatusOK, map[string]any{"interruptions": items, "total": len(items)})
+}
+
+func focusMethodNotAllowed(w http.ResponseWriter) {
+	writeFocusError(w, http.StatusMethodNotAllowed, "method not allowed")
+}
+
+// ServeHTTP dispatches /v2/focus/* requests: settings, next, stats, and sessions (where "active" is a
+// reserved segment and anything else is a session id).
+func (h *FocusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v2/focus"), "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "settings":
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSettings(w, r)
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateSettings(w, r)
+		default:
+			focusMethodNotAllowed(w)
+		}
+
+	case path == "next" || path == "stats":
+		if r.Method != http.MethodGet {
+			focusMethodNotAllowed(w)
+			return
+		}
+		if path == "next" {
+			h.HandleNext(w, r)
+		} else {
+			h.HandleStats(w, r)
+		}
+
+	case path == "sessions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleStart(w, r)
+		case http.MethodGet:
+			h.HandleListSessions(w, r)
+		default:
+			focusMethodNotAllowed(w)
+		}
+
+	case path == "sessions/active":
+		if r.Method == http.MethodGet {
+			h.HandleActive(w, r)
+			return
+		}
+		focusMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[0] == "sessions":
+		if r.Method == http.MethodGet {
+			h.HandleGetSession(w, r, parts[1])
+			return
+		}
+		focusMethodNotAllowed(w)
+
+	case len(parts) == 3 && parts[0] == "sessions" && parts[1] != "active" && parts[2] == "interruptions":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleInterrupt(w, r, parts[1])
+		case http.MethodGet:
+			h.HandleListInterruptions(w, r, parts[1])
+		default:
+			focusMethodNotAllowed(w)
+		}
+
+	case len(parts) == 3 && parts[0] == "sessions" && parts[1] != "active":
+		if r.Method == http.MethodPost {
+			h.HandleSessionAction(w, r, parts[1], parts[2])
+			return
+		}
+		focusMethodNotAllowed(w)
+
+	default:
+		writeFocusError(w, http.StatusNotFound, "focus endpoint not found")
+	}
+}
