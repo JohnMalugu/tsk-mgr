@@ -8,6 +8,7 @@ import (
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
 )
 
 // FocusService defines business logic for Pomodoro focus sessions, interruptions, and focus stats
@@ -16,6 +17,11 @@ type FocusService interface {
 	UpdateSettings(workspaceID, user string, req model.UpdateFocusSettingsRequest) (*model.FocusSettings, error)
 
 	Suggest(workspaceID, user string) (*model.FocusSuggestion, error)
+
+	Start(req model.StartFocusRequest) (*model.FocusSession, error)
+	GetSession(id string) (*model.FocusSession, error)
+	GetActive(workspaceID, user string) (*model.FocusSession, error)
+	ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error)
 }
 
 // focusCycleReset is how long a pause between sessions starts a fresh Pomodoro cycle
@@ -156,4 +162,89 @@ func (s *focusService) Suggest(workspaceID, user string) (*model.FocusSuggestion
 		sug.UntilLongBreak = every - inCycle%every
 	}
 	return sug, nil
+}
+
+// Start puts a new session on the clock. With no kind it follows the cycle's suggestion, and with no
+// planned length it uses the user's setting for that kind. A user can have only one active session.
+func (s *focusService) Start(req model.StartFocusRequest) (*model.FocusSession, error) {
+	if req.Kind != "" && !req.Kind.IsValid() {
+		return nil, errors.New("invalid kind: use focus, short_break, or long_break")
+	}
+	if req.PlannedMinutes < 0 || req.PlannedMinutes > 240 {
+		return nil, errors.New("planned_minutes must be between 1 and 240")
+	}
+	settings, err := s.GetSettings(req.WorkspaceID, req.User)
+	if err != nil {
+		return nil, err
+	}
+	kind := req.Kind
+	if kind == "" {
+		sug, err := s.Suggest(settings.WorkspaceID, settings.User)
+		if err != nil {
+			return nil, err
+		}
+		if sug.ActiveSessionID != "" {
+			return nil, model.ErrFocusSessionActive
+		}
+		kind = sug.Kind
+	}
+	planned := req.PlannedMinutes
+	if planned == 0 {
+		planned = settings.MinutesFor(kind)
+	}
+	taskID := strings.TrimSpace(req.TaskID)
+	if kind != model.FocusKindFocus {
+		taskID = "" // breaks are never time spent on a task
+	}
+	f := &model.FocusSession{
+		ID:             "foc_" + uuid.New().String(),
+		WorkspaceID:    settings.WorkspaceID,
+		User:           settings.User,
+		TaskID:         taskID,
+		Label:          strings.TrimSpace(req.Label),
+		Kind:           kind,
+		PlannedMinutes: planned,
+		Status:         model.FocusStatusRunning,
+		StartedAt:      s.now().UTC(),
+	}
+	if err := s.repo.CreateSession(f); err != nil {
+		return nil, err
+	}
+	f.ComputeTiming(s.now())
+	return f, nil
+}
+
+func (s *focusService) GetSession(id string) (*model.FocusSession, error) {
+	f, err := s.repo.GetSessionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	f.ComputeTiming(s.now())
+	return f, nil
+}
+
+// GetActive returns the user's running or paused session with its live elapsed and remaining time
+func (s *focusService) GetActive(workspaceID, user string) (*model.FocusSession, error) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return nil, errors.New("user is required")
+	}
+	f, err := s.repo.GetActiveSession(focusWorkspace(workspaceID), user)
+	if err != nil {
+		return nil, err
+	}
+	f.ComputeTiming(s.now())
+	return f, nil
+}
+
+func (s *focusService) ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error) {
+	items, total, err := s.repo.ListSessions(filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	now := s.now()
+	for i := range items {
+		items[i].ComputeTiming(now)
+	}
+	return items, total, nil
 }
