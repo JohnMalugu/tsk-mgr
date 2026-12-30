@@ -6497,6 +6497,45 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	habitsQuery := `
+	CREATE TABLE IF NOT EXISTS habits (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		owner TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		cadence TEXT NOT NULL DEFAULT 'daily',
+		target_per_period INTEGER NOT NULL DEFAULT 1,
+		color TEXT,
+		archived BOOLEAN NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(habitsQuery)
+	if err != nil {
+		return err
+	}
+
+	habitCheckInsQuery := `
+	CREATE TABLE IF NOT EXISTS habit_check_ins (
+		id TEXT PRIMARY KEY,
+		habit_id TEXT NOT NULL,
+		day TEXT NOT NULL,
+		count INTEGER NOT NULL DEFAULT 1,
+		note TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE (habit_id, day)
+	);
+`
+
+	_, err = db.Exec(habitCheckInsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7094,6 +7133,8 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_estimation_sessions_ws ON estimation_sessions(workspace_id, status);
 	CREATE INDEX IF NOT EXISTS idx_estimation_rounds_session ON estimation_rounds(session_id, status);
 	CREATE INDEX IF NOT EXISTS idx_estimation_rounds_task ON estimation_rounds(workspace_id, task_id);
+	CREATE INDEX IF NOT EXISTS idx_habits_ws_owner ON habits(workspace_id, owner, archived);
+	CREATE INDEX IF NOT EXISTS idx_habit_check_ins_day ON habit_check_ins(day);
 	`
 
 	_, err = db.Exec(indexQuery)
