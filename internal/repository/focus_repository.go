@@ -17,6 +17,7 @@ type FocusRepository interface {
 	GetSessionByID(id string) (*model.FocusSession, error)
 	GetActiveSession(workspaceID, user string) (*model.FocusSession, error)
 	ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error)
+	TransitionSession(f *model.FocusSession, from model.FocusStatus) (bool, error)
 }
 
 type sqliteFocusRepository struct {
@@ -170,4 +171,19 @@ func (r *sqliteFocusRepository) ListSessions(filter model.FocusSessionFilter) ([
 		items = append(items, *f)
 	}
 	return items, total, rows.Err()
+}
+
+// TransitionSession saves the session's mutable fields only if it is still in status from.
+// It returns false when a concurrent request (say, a pause racing a complete) changed it first.
+func (r *sqliteFocusRepository) TransitionSession(f *model.FocusSession, from model.FocusStatus) (bool, error) {
+	res, err := r.db.Exec(`
+		UPDATE focus_sessions SET status = ?, paused_at = ?, paused_seconds = ?, ended_at = ?, actual_seconds = ?,
+			interruptions = ?, note = ?
+		WHERE id = ? AND status = ?`,
+		f.Status, f.PausedAt, f.PausedSeconds, f.EndedAt, f.ActualSeconds, f.Interruptions, f.Note, f.ID, from)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
