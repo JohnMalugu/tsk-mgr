@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,8 @@ type FocusService interface {
 	Abandon(id string, req model.EndFocusRequest) (*model.FocusSession, error)
 	Interrupt(id string, req model.InterruptFocusRequest) (*model.FocusInterruption, error)
 	ListInterruptions(id string) ([]model.FocusInterruption, error)
+
+	Stats(workspaceID, user, from, to string) (*model.FocusStats, error)
 }
 
 // focusCycleReset is how long a pause between sessions starts a fresh Pomodoro cycle
@@ -372,4 +376,151 @@ func (s *focusService) ListInterruptions(id string) ([]model.FocusInterruption, 
 		return nil, err
 	}
 	return s.repo.ListInterruptions(id)
+}
+
+func roundMinutes(seconds int) float64 {
+	return math.Round(float64(seconds)/60*100) / 100
+}
+
+// Stats summarises ended sessions that started between from and to (inclusive YYYY-MM-DD days, UTC);
+// the default range is the last seven days including today. Abandoned focus time still counts as focus
+// time, but only completed sessions count toward the completion rate and the best hour.
+func (s *focusService) Stats(workspaceID, user, from, to string) (*model.FocusStats, error) {
+	settings, err := s.GetSettings(workspaceID, user)
+	if err != nil {
+		return nil, err
+	}
+	today := model.HabitDate(s.now())
+	toDay, fromDay := today, today.AddDate(0, 0, -6)
+	if to != "" {
+		if toDay, err = model.ParseHabitDay(to); err != nil {
+			return nil, err
+		}
+	}
+	if from != "" {
+		if fromDay, err = model.ParseHabitDay(from); err != nil {
+			return nil, err
+		}
+	} else if to != "" {
+		fromDay = toDay.AddDate(0, 0, -6)
+	}
+	if fromDay.After(toDay) {
+		return nil, errors.New("from must not be after to")
+	}
+	if toDay.Sub(fromDay) > 366*24*time.Hour {
+		return nil, errors.New("range cannot exceed 366 days")
+	}
+	end := toDay.AddDate(0, 0, 1)
+
+	sessions, err := s.repo.ListEndedSessions(settings.WorkspaceID, settings.User, fromDay, end)
+	if err != nil {
+		return nil, err
+	}
+	sources, err := s.repo.CountInterruptionsBySource(settings.WorkspaceID, settings.User, fromDay, end)
+	if err != nil {
+		return nil, err
+	}
+
+	st := &model.FocusStats{
+		WorkspaceID: settings.WorkspaceID, User: settings.User,
+		From: fromDay.Format(model.HabitDayLayout), To: toDay.Format(model.HabitDayLayout),
+		InternalInterruptions: sources[model.InterruptionInternal],
+		ExternalInterruptions: sources[model.InterruptionExternal],
+		Days:                  []model.FocusDayStats{}, Tasks: []model.FocusTaskTime{},
+	}
+	type acc struct{ focus, brk, completed, abandoned, interruptions int }
+	days := map[string]*acc{}
+	tasks := map[string]*model.FocusTaskTime{}
+	taskSecs := map[string]int{}
+	hourSecs := map[int]int{}
+	focusSecs, focusSessions := 0, 0
+
+	for _, f := range sessions {
+		day := f.StartedAt.UTC().Format(model.HabitDayLayout)
+		a := days[day]
+		if a == nil {
+			a = &acc{}
+			days[day] = a
+		}
+		a.interruptions += f.Interruptions
+		st.Interruptions += f.Interruptions
+		if f.Kind != model.FocusKindFocus {
+			a.brk += f.ActualSeconds
+			continue
+		}
+		focusSecs += f.ActualSeconds
+		focusSessions++
+		a.focus += f.ActualSeconds
+		if f.Status == model.FocusStatusCompleted {
+			a.completed++
+			st.CompletedFocus++
+			hourSecs[f.StartedAt.UTC().Hour()] += f.ActualSeconds
+		} else {
+			a.abandoned++
+			st.AbandonedFocus++
+		}
+		if f.TaskID != "" {
+			t := tasks[f.TaskID]
+			if t == nil {
+				t = &model.FocusTaskTime{TaskID: f.TaskID}
+				tasks[f.TaskID] = t
+			}
+			t.Sessions++
+			taskSecs[f.TaskID] += f.ActualSeconds
+		}
+	}
+
+	for d := fromDay; !d.After(toDay); d = d.AddDate(0, 0, 1) {
+		key := d.Format(model.HabitDayLayout)
+		a := days[key]
+		if a == nil {
+			a = &acc{}
+		}
+		ds := model.FocusDayStats{
+			Day: key, FocusMinutes: roundMinutes(a.focus), BreakMinutes: roundMinutes(a.brk),
+			CompletedSessions: a.completed, AbandonedSessions: a.abandoned, Interruptions: a.interruptions,
+			GoalMinutes: settings.DailyGoalMinutes,
+		}
+		if settings.DailyGoalMinutes > 0 {
+			ds.GoalProgress = math.Min(1, ds.FocusMinutes/float64(settings.DailyGoalMinutes))
+			ds.GoalMet = ds.FocusMinutes >= float64(settings.DailyGoalMinutes)
+		}
+		if ds.GoalMet {
+			st.GoalDaysMet++
+		}
+		st.Days = append(st.Days, ds)
+	}
+
+	for id, t := range tasks {
+		t.FocusMinutes = roundMinutes(taskSecs[id])
+		st.Tasks = append(st.Tasks, *t)
+	}
+	sort.Slice(st.Tasks, func(i, j int) bool {
+		if st.Tasks[i].FocusMinutes != st.Tasks[j].FocusMinutes {
+			return st.Tasks[i].FocusMinutes > st.Tasks[j].FocusMinutes
+		}
+		return st.Tasks[i].TaskID < st.Tasks[j].TaskID
+	})
+
+	best, bestSecs := -1, 0
+	for h := range 24 {
+		if hourSecs[h] > bestSecs {
+			best, bestSecs = h, hourSecs[h]
+		}
+	}
+	if best >= 0 {
+		st.BestHour = &best
+	}
+
+	st.TotalFocusMinutes = roundMinutes(focusSecs)
+	if ended := st.CompletedFocus + st.AbandonedFocus; ended > 0 {
+		st.CompletionRate = float64(st.CompletedFocus) / float64(ended)
+	}
+	if focusSessions > 0 {
+		st.AvgFocusMinutes = roundMinutes(focusSecs / focusSessions)
+	}
+	if focusSecs > 0 {
+		st.InterruptionsPerHour = math.Round(float64(st.Interruptions)/(float64(focusSecs)/3600)*100) / 100
+	}
+	return st, nil
 }
