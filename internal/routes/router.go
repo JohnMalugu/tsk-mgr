@@ -710,6 +710,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Focus: Pomodoro sessions, pause/resume, interruptions, cycle suggestions & focus stats
+	if r.URL.Path == "/v2/focus" || strings.HasPrefix(r.URL.Path, "/v2/focus/") {
+		if handler.GlobalFocusHandler == nil {
+			http.Error(w, "Focus handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalFocusHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return

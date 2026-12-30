@@ -363,6 +363,10 @@ func main() {
 	habitSvc := service.NewHabitService(habitRepo)
 	handler.InitHabitHandler(habitSvc)
 
+	focusRepo := repository.NewFocusRepository(sqliteDB)
+	focusSvc := service.NewFocusService(focusRepo)
+	handler.InitFocusHandler(focusSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
