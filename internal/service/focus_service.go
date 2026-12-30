@@ -22,6 +22,13 @@ type FocusService interface {
 	GetSession(id string) (*model.FocusSession, error)
 	GetActive(workspaceID, user string) (*model.FocusSession, error)
 	ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error)
+
+	Pause(id string) (*model.FocusSession, error)
+	Resume(id string) (*model.FocusSession, error)
+	Complete(id string, req model.EndFocusRequest) (*model.FocusSession, error)
+	Abandon(id string, req model.EndFocusRequest) (*model.FocusSession, error)
+	Interrupt(id string, req model.InterruptFocusRequest) (*model.FocusInterruption, error)
+	ListInterruptions(id string) ([]model.FocusInterruption, error)
 }
 
 // focusCycleReset is how long a pause between sessions starts a fresh Pomodoro cycle
@@ -247,4 +254,122 @@ func (s *focusService) ListSessions(filter model.FocusSessionFilter) ([]model.Fo
 		items[i].ComputeTiming(now)
 	}
 	return items, total, nil
+}
+
+// transition loads a session, checks it is in one of the allowed statuses, applies change, and saves it
+// guarded on the status it was read in, so a racing request cannot double-pause or double-end it.
+func (s *focusService) transition(id string, allowed []model.FocusStatus, wrongStatus error,
+	change func(f *model.FocusSession, now time.Time)) (*model.FocusSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	f, err := s.repo.GetSessionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	for _, st := range allowed {
+		ok = ok || f.Status == st
+	}
+	if !ok {
+		if !f.Status.IsActive() {
+			return nil, model.ErrFocusSessionEnded
+		}
+		return nil, wrongStatus
+	}
+	from := f.Status
+	now := s.now().UTC()
+	change(f, now)
+	saved, err := s.repo.TransitionSession(f, from)
+	if err != nil {
+		return nil, err
+	}
+	if !saved {
+		return nil, wrongStatus
+	}
+	f.ComputeTiming(now)
+	return f, nil
+}
+
+func (s *focusService) Pause(id string) (*model.FocusSession, error) {
+	return s.transition(id, []model.FocusStatus{model.FocusStatusRunning}, model.ErrFocusSessionNotRunning,
+		func(f *model.FocusSession, now time.Time) {
+			f.Status = model.FocusStatusPaused
+			f.PausedAt = &now
+		})
+}
+
+func (s *focusService) Resume(id string) (*model.FocusSession, error) {
+	return s.transition(id, []model.FocusStatus{model.FocusStatusPaused}, model.ErrFocusSessionNotPaused,
+		func(f *model.FocusSession, now time.Time) {
+			foldPause(f, now)
+			f.Status = model.FocusStatusRunning
+		})
+}
+
+// foldPause adds an in-progress pause to the paused total and clears it
+func foldPause(f *model.FocusSession, now time.Time) {
+	if f.PausedAt != nil {
+		f.PausedSeconds += max(0, int(now.Sub(*f.PausedAt).Seconds()))
+		f.PausedAt = nil
+	}
+}
+
+func (s *focusService) end(id string, status model.FocusStatus, note string) (*model.FocusSession, error) {
+	active := []model.FocusStatus{model.FocusStatusRunning, model.FocusStatusPaused}
+	return s.transition(id, active, model.ErrFocusSessionEnded, func(f *model.FocusSession, now time.Time) {
+		foldPause(f, now)
+		f.Status = status
+		f.EndedAt = &now
+		f.ActualSeconds = f.ElapsedSecondsAt(now)
+		if n := strings.TrimSpace(note); n != "" {
+			f.Note = n
+		}
+	})
+}
+
+// Complete ends a session as done, recording the time actually on the clock (pauses excluded)
+func (s *focusService) Complete(id string, req model.EndFocusRequest) (*model.FocusSession, error) {
+	return s.end(id, model.FocusStatusCompleted, req.Note)
+}
+
+// Abandon ends a session early; its time is kept but it does not count toward the Pomodoro cycle
+func (s *focusService) Abandon(id string, req model.EndFocusRequest) (*model.FocusSession, error) {
+	return s.end(id, model.FocusStatusAbandoned, req.Note)
+}
+
+// Interrupt logs something that broke concentration during a running session
+func (s *focusService) Interrupt(id string, req model.InterruptFocusRequest) (*model.FocusInterruption, error) {
+	src := req.Source
+	if src == "" {
+		src = model.InterruptionExternal
+	}
+	if src != model.InterruptionInternal && src != model.InterruptionExternal {
+		return nil, errors.New("source must be internal or external")
+	}
+	f, err := s.repo.GetSessionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if !f.Status.IsActive() {
+		return nil, model.ErrFocusSessionEnded
+	}
+	i := &model.FocusInterruption{
+		ID:        "fint_" + uuid.New().String(),
+		SessionID: id,
+		Source:    src,
+		Reason:    strings.TrimSpace(req.Reason),
+		At:        s.now().UTC(),
+	}
+	if err := s.repo.AddInterruption(i); err != nil {
+		return nil, err
+	}
+	return i, nil
+}
+
+func (s *focusService) ListInterruptions(id string) ([]model.FocusInterruption, error) {
+	if _, err := s.repo.GetSessionByID(id); err != nil {
+		return nil, err
+	}
+	return s.repo.ListInterruptions(id)
 }
