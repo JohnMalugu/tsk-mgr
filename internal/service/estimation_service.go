@@ -31,6 +31,9 @@ type EstimationService interface {
 	AcceptRound(roundID string, req model.AcceptEstimationRequest) (*model.EstimationRound, error)
 	SkipRound(roundID string) (*model.EstimationRound, error)
 	TaskEstimateHistory(workspaceID, taskID string) ([]model.EstimationRound, error)
+
+	GetSessionSummary(sessionID string) (*model.EstimationSessionSummary, error)
+	GetAnalytics(workspaceID string) (*model.EstimationAnalytics, error)
 }
 
 type estimationService struct {
@@ -460,4 +463,52 @@ func (s *estimationService) TaskEstimateHistory(workspaceID, taskID string) ([]m
 		return nil, errors.New("task_id is required")
 	}
 	return s.repo.ListTaskRounds(workspaceID, taskID)
+}
+
+// GetSessionSummary rolls up a session: accepted estimates, points, how often the team agreed, and re-votes per task
+func (s *estimationService) GetSessionSummary(sessionID string) (*model.EstimationSessionSummary, error) {
+	sess, err := s.repo.GetSessionByID(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	rounds, err := s.repo.ListRounds(sessionID, "")
+	if err != nil {
+		return nil, err
+	}
+	sum := &model.EstimationSessionSummary{Session: *sess, TotalRounds: len(rounds), Estimates: []model.EstimationRound{}}
+	tasks := map[string]bool{}
+	revealed, agreed := 0, 0
+	for _, rd := range rounds {
+		tasks[rd.TaskID] = true
+		if rd.RevealedAt != nil {
+			revealed++
+			if rd.Consensus {
+				agreed++
+			}
+		}
+		switch rd.Status {
+		case model.EstimationRoundAccepted:
+			sum.TasksEstimated++
+			if rd.FinalPoints != nil {
+				sum.TotalPoints += *rd.FinalPoints
+			}
+			sum.Estimates = append(sum.Estimates, rd)
+		case model.EstimationRoundSkipped:
+			sum.TasksSkipped++
+		}
+	}
+	if revealed > 0 {
+		sum.ConsensusRate = float64(agreed) / float64(revealed)
+	}
+	if len(tasks) > 0 {
+		sum.AvgRoundsPerTask = float64(len(rounds)) / float64(len(tasks))
+	}
+	return sum, nil
+}
+
+func (s *estimationService) GetAnalytics(workspaceID string) (*model.EstimationAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	return s.repo.GetEstimationAnalytics(workspaceID)
 }
