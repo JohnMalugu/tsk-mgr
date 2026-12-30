@@ -355,6 +355,10 @@ func main() {
 	reminderSvc := service.NewReminderService(reminderRepo)
 	handler.InitReminderHandler(reminderSvc)
 
+	estimationRepo := repository.NewEstimationRepository(sqliteDB)
+	estimationSvc := service.NewEstimationService(estimationRepo)
+	handler.InitEstimationHandler(estimationSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

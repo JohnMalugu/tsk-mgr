@@ -690,6 +690,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Planning Poker Estimation: sessions, hidden-vote rounds, reveal, re-vote & estimate analytics
+	if r.URL.Path == "/v2/estimations" || strings.HasPrefix(r.URL.Path, "/v2/estimations/") {
+		if handler.GlobalEstimationHandler == nil {
+			http.Error(w, "Estimation handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalEstimationHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
