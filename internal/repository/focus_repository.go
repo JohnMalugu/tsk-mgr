@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 )
@@ -21,6 +22,9 @@ type FocusRepository interface {
 
 	AddInterruption(i *model.FocusInterruption) error
 	ListInterruptions(sessionID string) ([]model.FocusInterruption, error)
+
+	ListEndedSessions(workspaceID, user string, from, to time.Time) ([]model.FocusSession, error)
+	CountInterruptionsBySource(workspaceID, user string, from, to time.Time) (map[model.InterruptionSource]int, error)
 }
 
 type sqliteFocusRepository struct {
@@ -233,4 +237,47 @@ func (r *sqliteFocusRepository) ListInterruptions(sessionID string) ([]model.Foc
 		items = append(items, i)
 	}
 	return items, rows.Err()
+}
+
+// ListEndedSessions returns the user's completed and abandoned sessions that started in [from, to)
+func (r *sqliteFocusRepository) ListEndedSessions(workspaceID, user string, from, to time.Time) ([]model.FocusSession, error) {
+	rows, err := r.db.Query(`SELECT `+focusSessionSelect+` FROM focus_sessions
+		WHERE workspace_id = ? AND user = ? AND status IN ('completed', 'abandoned') AND started_at >= ? AND started_at < ?
+		ORDER BY started_at ASC`, workspaceID, user, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []model.FocusSession{}
+	for rows.Next() {
+		f, err := scanFocusSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *f)
+	}
+	return items, rows.Err()
+}
+
+// CountInterruptionsBySource tallies interruptions logged in [from, to) on the user's sessions
+func (r *sqliteFocusRepository) CountInterruptionsBySource(workspaceID, user string, from, to time.Time) (map[model.InterruptionSource]int, error) {
+	rows, err := r.db.Query(`
+		SELECT i.source, COUNT(*) FROM focus_interruptions i
+		JOIN focus_sessions s ON s.id = i.session_id
+		WHERE s.workspace_id = ? AND s.user = ? AND i.at >= ? AND i.at < ?
+		GROUP BY i.source`, workspaceID, user, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[model.InterruptionSource]int{}
+	for rows.Next() {
+		var src model.InterruptionSource
+		var n int
+		if err := rows.Scan(&src, &n); err != nil {
+			return nil, err
+		}
+		out[src] = n
+	}
+	return out, rows.Err()
 }
