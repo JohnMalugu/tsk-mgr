@@ -42,11 +42,13 @@ const (
 	EstimationRoundRevealed EstimationRoundStatus = "revealed"
 	EstimationRoundAccepted EstimationRoundStatus = "accepted"
 	EstimationRoundSkipped  EstimationRoundStatus = "skipped"
+	// EstimationRoundRevoted marks a revealed round that was replaced by a fresh vote on the same task
+	EstimationRoundRevoted EstimationRoundStatus = "revoted"
 )
 
 // IsFinal reports whether no further votes, reveals, or decisions can happen on the round
 func (s EstimationRoundStatus) IsFinal() bool {
-	return s == EstimationRoundAccepted || s == EstimationRoundSkipped
+	return s == EstimationRoundAccepted || s == EstimationRoundSkipped || s == EstimationRoundRevoted
 }
 
 var (

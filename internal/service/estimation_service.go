@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,17 @@ type EstimationService interface {
 	UpdateSession(id string, req model.UpdateEstimationSessionRequest) (*model.EstimationSession, error)
 	CloseSession(id string) (*model.EstimationSession, error)
 	DeleteSession(id string) error
+
+	StartRound(sessionID string, req model.StartEstimationRoundRequest) (*model.EstimationRound, error)
+	GetRound(roundID string) (*model.EstimationRoundView, error)
+	ListRounds(sessionID, status string) ([]model.EstimationRound, error)
+	CastVote(roundID string, req model.CastEstimationVoteRequest) (*model.EstimationVote, error)
+	RetractVote(roundID, voter string) error
+	RevealRound(roundID string) (*model.EstimationRoundView, error)
+	RevoteRound(roundID string) (*model.EstimationRound, error)
+	AcceptRound(roundID string, req model.AcceptEstimationRequest) (*model.EstimationRound, error)
+	SkipRound(roundID string) (*model.EstimationRound, error)
+	TaskEstimateHistory(workspaceID, taskID string) ([]model.EstimationRound, error)
 }
 
 type estimationService struct {
@@ -109,6 +121,23 @@ func (s *estimationService) CloseSession(id string) (*model.EstimationSession, e
 		return sess, nil
 	}
 	now := time.Now().UTC()
+	// Rounds still voting or awaiting a decision cannot finish once the session is closed
+	rounds, err := s.repo.ListRounds(id, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range rounds {
+		rd := &rounds[i]
+		if rd.Status.IsFinal() {
+			continue
+		}
+		from := rd.Status
+		rd.Status = model.EstimationRoundSkipped
+		rd.DecidedAt = &now
+		if _, err := s.repo.TransitionRound(rd, from); err != nil {
+			return nil, err
+		}
+	}
 	sess.Status = model.EstimationSessionClosed
 	sess.ClosedAt = &now
 	sess.UpdatedAt = now
@@ -120,4 +149,304 @@ func (s *estimationService) CloseSession(id string) (*model.EstimationSession, e
 
 func (s *estimationService) DeleteSession(id string) error {
 	return s.repo.DeleteSession(id)
+}
+
+// openSessionFor loads the session a round belongs to and refuses changes once it is closed
+func (s *estimationService) openSessionFor(sessionID string) (*model.EstimationSession, error) {
+	sess, err := s.repo.GetSessionByID(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Status == model.EstimationSessionClosed {
+		return nil, model.ErrEstimationSessionClosed
+	}
+	return sess, nil
+}
+
+func (s *estimationService) StartRound(sessionID string, req model.StartEstimationRoundRequest) (*model.EstimationRound, error) {
+	taskID := strings.TrimSpace(req.TaskID)
+	if taskID == "" {
+		return nil, errors.New("task_id is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startRoundLocked(sessionID, taskID)
+}
+
+func (s *estimationService) startRoundLocked(sessionID, taskID string) (*model.EstimationRound, error) {
+	sess, err := s.openSessionFor(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	n, err := s.repo.NextRoundNumber(sessionID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	rd := &model.EstimationRound{
+		ID:          "estr_" + uuid.New().String(),
+		SessionID:   sessionID,
+		WorkspaceID: sess.WorkspaceID,
+		TaskID:      taskID,
+		RoundNumber: n,
+		Status:      model.EstimationRoundVoting,
+		StartedAt:   time.Now().UTC(),
+	}
+	if err := s.repo.CreateRound(rd); err != nil {
+		return nil, err
+	}
+	return rd, nil
+}
+
+// GetRound returns a round with its votes. While voting, only who has voted is shown, never the cards.
+func (s *estimationService) GetRound(roundID string) (*model.EstimationRoundView, error) {
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return nil, err
+	}
+	return s.roundView(rd)
+}
+
+func (s *estimationService) roundView(rd *model.EstimationRound) (*model.EstimationRoundView, error) {
+	votes, err := s.repo.ListVotes(rd.ID)
+	if err != nil {
+		return nil, err
+	}
+	view := &model.EstimationRoundView{Round: *rd, Voters: make([]string, 0, len(votes))}
+	for i := range votes {
+		view.Voters = append(view.Voters, votes[i].Voter)
+	}
+	if rd.Status == model.EstimationRoundVoting {
+		for i := range votes {
+			votes[i].Value, votes[i].Points, votes[i].Hidden = "", nil, true
+		}
+		view.Votes = votes
+		return view, nil
+	}
+	view.Votes = votes
+	sess, err := s.repo.GetSessionByID(rd.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	stats := model.ComputeEstimationStats(sess.Scale, votes)
+	view.Stats = &stats
+	return view, nil
+}
+
+func (s *estimationService) ListRounds(sessionID, status string) ([]model.EstimationRound, error) {
+	if _, err := s.repo.GetSessionByID(sessionID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListRounds(sessionID, status)
+}
+
+// CastVote records or changes a voter's card. The repository refuses it atomically if the round was revealed meanwhile.
+func (s *estimationService) CastVote(roundID string, req model.CastEstimationVoteRequest) (*model.EstimationVote, error) {
+	voter := strings.TrimSpace(req.Voter)
+	if voter == "" {
+		return nil, errors.New("voter is required")
+	}
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return nil, err
+	}
+	if rd.Status != model.EstimationRoundVoting {
+		return nil, model.ErrEstimationRoundNotVoting
+	}
+	sess, err := s.openSessionFor(rd.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	card, err := sess.Scale.NormalizeCard(req.Value)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	v := &model.EstimationVote{
+		ID:        "estv_" + uuid.New().String(),
+		RoundID:   roundID,
+		Voter:     voter,
+		Value:     card,
+		Points:    sess.Scale.CardPoints(card),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.repo.UpsertVote(v); err != nil {
+		return nil, err
+	}
+	return s.repo.GetVote(roundID, voter)
+}
+
+func (s *estimationService) RetractVote(roundID, voter string) error {
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return err
+	}
+	if rd.Status != model.EstimationRoundVoting {
+		return model.ErrEstimationRoundNotVoting
+	}
+	return s.repo.RetractVote(roundID, strings.TrimSpace(voter))
+}
+
+// RevealRound closes voting, shows every card, and records whether the team agreed
+func (s *estimationService) RevealRound(roundID string) (*model.EstimationRoundView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return nil, err
+	}
+	if rd.Status != model.EstimationRoundVoting {
+		return nil, model.ErrEstimationRoundNotVoting
+	}
+	sess, err := s.openSessionFor(rd.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	votes, err := s.repo.ListVotes(roundID)
+	if err != nil {
+		return nil, err
+	}
+	if len(votes) == 0 {
+		return nil, model.ErrEstimationNoVotes
+	}
+	stats := model.ComputeEstimationStats(sess.Scale, votes)
+	now := time.Now().UTC()
+	rd.Status = model.EstimationRoundRevealed
+	rd.Consensus = stats.Consensus
+	rd.RevealedAt = &now
+	ok, err := s.repo.TransitionRound(rd, model.EstimationRoundVoting)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, model.ErrEstimationRoundNotVoting
+	}
+	return &model.EstimationRoundView{Round: *rd, Votes: votes, Voters: votersOf(votes), Stats: &stats}, nil
+}
+
+func votersOf(votes []model.EstimationVote) []string {
+	out := make([]string, 0, len(votes))
+	for _, v := range votes {
+		out = append(out, v.Voter)
+	}
+	return out
+}
+
+// requireRevealed loads a round that must be revealed and still undecided, in an open session
+func (s *estimationService) requireRevealed(roundID string) (*model.EstimationRound, *model.EstimationSession, error) {
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if rd.Status != model.EstimationRoundRevealed {
+		return nil, nil, model.ErrEstimationRoundNotRevealed
+	}
+	sess, err := s.openSessionFor(rd.SessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rd, sess, nil
+}
+
+// RevoteRound retires a revealed round and opens the next round on the same task, after the team has discussed
+func (s *estimationService) RevoteRound(roundID string) (*model.EstimationRound, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rd, _, err := s.requireRevealed(roundID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	rd.Status = model.EstimationRoundRevoted
+	rd.DecidedAt = &now
+	ok, err := s.repo.TransitionRound(rd, model.EstimationRoundRevealed)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, model.ErrEstimationRoundNotRevealed
+	}
+	return s.startRoundLocked(rd.SessionID, rd.TaskID)
+}
+
+// AcceptRound records the agreed estimate. With no value it accepts the card nearest the median vote.
+func (s *estimationService) AcceptRound(roundID string, req model.AcceptEstimationRequest) (*model.EstimationRound, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rd, sess, err := s.requireRevealed(roundID)
+	if err != nil {
+		return nil, err
+	}
+	card := strings.TrimSpace(req.Value)
+	if card == "" {
+		votes, err := s.repo.ListVotes(roundID)
+		if err != nil {
+			return nil, err
+		}
+		card = model.ComputeEstimationStats(sess.Scale, votes).SuggestedValue
+		if card == "" {
+			return nil, errors.New("value is required: every vote was an abstention, so there is no suggested estimate")
+		}
+	}
+	card, err = sess.Scale.NormalizeCard(card)
+	if err != nil {
+		return nil, err
+	}
+	points := sess.Scale.CardPoints(card)
+	if points == nil {
+		return nil, fmt.Errorf("%q is an abstention card and cannot be an estimate", card)
+	}
+	now := time.Now().UTC()
+	rd.Status = model.EstimationRoundAccepted
+	rd.FinalEstimate = card
+	rd.FinalPoints = points
+	rd.DecidedAt = &now
+	ok, err := s.repo.TransitionRound(rd, model.EstimationRoundRevealed)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, model.ErrEstimationRoundNotRevealed
+	}
+	return rd, nil
+}
+
+// SkipRound drops a task from the session without an estimate, whether it is voting or revealed
+func (s *estimationService) SkipRound(roundID string) (*model.EstimationRound, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rd, err := s.repo.GetRoundByID(roundID)
+	if err != nil {
+		return nil, err
+	}
+	if rd.Status.IsFinal() {
+		return nil, fmt.Errorf("%w: round is already %s", model.ErrEstimationRoundNotVoting, rd.Status)
+	}
+	if _, err := s.openSessionFor(rd.SessionID); err != nil {
+		return nil, err
+	}
+	from := rd.Status
+	now := time.Now().UTC()
+	rd.Status = model.EstimationRoundSkipped
+	rd.DecidedAt = &now
+	ok, err := s.repo.TransitionRound(rd, from)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, model.ErrEstimationRoundNotVoting
+	}
+	return rd, nil
+}
+
+// TaskEstimateHistory returns every round a task went through, so the team can see how its estimate evolved
+func (s *estimationService) TaskEstimateHistory(workspaceID, taskID string) ([]model.EstimationRound, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return nil, errors.New("task_id is required")
+	}
+	return s.repo.ListTaskRounds(workspaceID, taskID)
 }
