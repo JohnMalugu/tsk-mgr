@@ -6436,6 +6436,67 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	estimationSessionsQuery := `
+	CREATE TABLE IF NOT EXISTS estimation_sessions (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		scale TEXT NOT NULL,
+		facilitator TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'open',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		closed_at DATETIME
+	);
+`
+
+	_, err = db.Exec(estimationSessionsQuery)
+	if err != nil {
+		return err
+	}
+
+	estimationRoundsQuery := `
+	CREATE TABLE IF NOT EXISTS estimation_rounds (
+		id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL,
+		workspace_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		round_number INTEGER NOT NULL,
+		status TEXT NOT NULL DEFAULT 'voting',
+		final_estimate TEXT,
+		final_points REAL,
+		consensus BOOLEAN NOT NULL DEFAULT 0,
+		started_at DATETIME NOT NULL,
+		revealed_at DATETIME,
+		decided_at DATETIME,
+		UNIQUE (session_id, task_id, round_number)
+	);
+`
+
+	_, err = db.Exec(estimationRoundsQuery)
+	if err != nil {
+		return err
+	}
+
+	estimationVotesQuery := `
+	CREATE TABLE IF NOT EXISTS estimation_votes (
+		id TEXT PRIMARY KEY,
+		round_id TEXT NOT NULL,
+		voter TEXT NOT NULL,
+		value TEXT NOT NULL,
+		points REAL,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		UNIQUE (round_id, voter)
+	);
+`
+
+	_, err = db.Exec(estimationVotesQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7030,6 +7091,9 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_reminders_ws_task ON task_reminders(workspace_id, task_id);
 	CREATE INDEX IF NOT EXISTS idx_reminders_recipient ON task_reminders(recipient, due_unix);
 	CREATE INDEX IF NOT EXISTS idx_watchers_ws_user ON task_watchers(workspace_id, user_id);
+	CREATE INDEX IF NOT EXISTS idx_estimation_sessions_ws ON estimation_sessions(workspace_id, status);
+	CREATE INDEX IF NOT EXISTS idx_estimation_rounds_session ON estimation_rounds(session_id, status);
+	CREATE INDEX IF NOT EXISTS idx_estimation_rounds_task ON estimation_rounds(workspace_id, task_id);
 	`
 
 	_, err = db.Exec(indexQuery)
