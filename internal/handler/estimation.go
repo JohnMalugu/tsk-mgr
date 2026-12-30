@@ -227,3 +227,166 @@ func (h *EstimationHandler) HandleGetAnalytics(w http.ResponseWriter, r *http.Re
 	}
 	writeEstimationJSON(w, http.StatusOK, a)
 }
+
+// HandleCastVote handles POST /v2/estimations/rounds/{id}/votes; voting again replaces the voter's card
+func (h *EstimationHandler) HandleCastVote(w http.ResponseWriter, r *http.Request, roundID string) {
+	var req model.CastEstimationVoteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeEstimationError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	v, err := h.svc.CastVote(roundID, req)
+	if err != nil {
+		writeEstimationServiceError(w, err)
+		return
+	}
+	writeEstimationJSON(w, http.StatusOK, v)
+}
+
+// HandleRetractVote handles DELETE /v2/estimations/rounds/{id}/votes/{voter}
+func (h *EstimationHandler) HandleRetractVote(w http.ResponseWriter, r *http.Request, roundID, voter string) {
+	if err := h.svc.RetractVote(roundID, voter); err != nil {
+		writeEstimationServiceError(w, err)
+		return
+	}
+	writeEstimationJSON(w, http.StatusOK, map[string]string{"status": "retracted", "round_id": roundID, "voter": voter})
+}
+
+// HandleRoundAction handles POST /v2/estimations/rounds/{id}/{reveal|revote|accept|skip}
+func (h *EstimationHandler) HandleRoundAction(w http.ResponseWriter, r *http.Request, roundID, action string) {
+	var (
+		result any
+		err    error
+		status = http.StatusOK
+	)
+	switch action {
+	case "reveal":
+		result, err = h.svc.RevealRound(roundID)
+	case "revote":
+		result, err = h.svc.RevoteRound(roundID)
+		status = http.StatusCreated
+	case "accept":
+		var req model.AcceptEstimationRequest
+		if !decodeEstimationBody(w, r, &req) {
+			return
+		}
+		result, err = h.svc.AcceptRound(roundID, req)
+	case "skip":
+		result, err = h.svc.SkipRound(roundID)
+	default:
+		writeEstimationError(w, http.StatusNotFound, "estimation endpoint not found")
+		return
+	}
+	if err != nil {
+		writeEstimationServiceError(w, err)
+		return
+	}
+	writeEstimationJSON(w, status, result)
+}
+
+func estimationMethodNotAllowed(w http.ResponseWriter) {
+	writeEstimationError(w, http.StatusMethodNotAllowed, "method not allowed")
+}
+
+// ServeHTTP dispatches /v2/estimations/* requests. "analytics", "rounds", and "tasks" are reserved
+// first segments; any other first segment is a session id.
+func (h *EstimationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v2/estimations"), "/")
+	parts := strings.Split(path, "/")
+
+	switch {
+	case path == "":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleCreateSession(w, r)
+		case http.MethodGet:
+			h.HandleListSessions(w, r)
+		default:
+			estimationMethodNotAllowed(w)
+		}
+
+	case path == "analytics":
+		if r.Method == http.MethodGet {
+			h.HandleGetAnalytics(w, r)
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "history":
+		if r.Method == http.MethodGet {
+			h.HandleTaskHistory(w, r, parts[1])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[0] == "rounds":
+		if r.Method == http.MethodGet {
+			h.HandleGetRound(w, r, parts[1])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 3 && parts[0] == "rounds" && parts[2] == "votes":
+		if r.Method == http.MethodPost {
+			h.HandleCastVote(w, r, parts[1])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 4 && parts[0] == "rounds" && parts[2] == "votes":
+		if r.Method == http.MethodDelete {
+			h.HandleRetractVote(w, r, parts[1], parts[3])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 3 && parts[0] == "rounds":
+		if r.Method == http.MethodPost {
+			h.HandleRoundAction(w, r, parts[1], parts[2])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case parts[0] == "analytics" || parts[0] == "rounds" || parts[0] == "tasks":
+		writeEstimationError(w, http.StatusNotFound, "estimation endpoint not found")
+
+	case len(parts) == 1:
+		switch r.Method {
+		case http.MethodGet:
+			h.HandleGetSession(w, r, parts[0])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateSession(w, r, parts[0])
+		case http.MethodDelete:
+			h.HandleDeleteSession(w, r, parts[0])
+		default:
+			estimationMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[1] == "rounds":
+		switch r.Method {
+		case http.MethodPost:
+			h.HandleStartRound(w, r, parts[0])
+		case http.MethodGet:
+			h.HandleListRounds(w, r, parts[0])
+		default:
+			estimationMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[1] == "close":
+		if r.Method == http.MethodPost {
+			h.HandleCloseSession(w, r, parts[0])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[1] == "summary":
+		if r.Method == http.MethodGet {
+			h.HandleSessionSummary(w, r, parts[0])
+			return
+		}
+		estimationMethodNotAllowed(w)
+
+	default:
+		writeEstimationError(w, http.StatusNotFound, "estimation endpoint not found")
+	}
+}
