@@ -303,17 +303,17 @@ func (s *estimationService) RevealRound(roundID string) (*model.EstimationRoundV
 	if err != nil {
 		return nil, err
 	}
-	votes, err := s.repo.ListVotes(roundID)
+	early, err := s.repo.ListVotes(roundID)
 	if err != nil {
 		return nil, err
 	}
-	if len(votes) == 0 {
+	if len(early) == 0 {
 		return nil, model.ErrEstimationNoVotes
 	}
-	stats := model.ComputeEstimationStats(sess.Scale, votes)
+	// Close voting first, then read the votes: votes are not serialized by mu, and once the round has left
+	// "voting" the guarded upsert refuses new ones, so the cards read below are exactly the final set.
 	now := time.Now().UTC()
 	rd.Status = model.EstimationRoundRevealed
-	rd.Consensus = stats.Consensus
 	rd.RevealedAt = &now
 	ok, err := s.repo.TransitionRound(rd, model.EstimationRoundVoting)
 	if err != nil {
@@ -321,6 +321,17 @@ func (s *estimationService) RevealRound(roundID string) (*model.EstimationRoundV
 	}
 	if !ok {
 		return nil, model.ErrEstimationRoundNotVoting
+	}
+	votes, err := s.repo.ListVotes(roundID)
+	if err != nil {
+		return nil, err
+	}
+	stats := model.ComputeEstimationStats(sess.Scale, votes)
+	if stats.Consensus {
+		rd.Consensus = true
+		if _, err := s.repo.TransitionRound(rd, model.EstimationRoundRevealed); err != nil {
+			return nil, err
+		}
 	}
 	return &model.EstimationRoundView{Round: *rd, Votes: votes, Voters: votersOf(votes), Stats: &stats}, nil
 }
