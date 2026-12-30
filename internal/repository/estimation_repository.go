@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 )
@@ -22,6 +23,13 @@ type EstimationRepository interface {
 	ListTaskRounds(workspaceID, taskID string) ([]model.EstimationRound, error)
 	NextRoundNumber(sessionID, taskID string) (int, error)
 	TransitionRound(rd *model.EstimationRound, from model.EstimationRoundStatus) (bool, error)
+
+	UpsertVote(v *model.EstimationVote) error
+	GetVote(roundID, voter string) (*model.EstimationVote, error)
+	ListVotes(roundID string) ([]model.EstimationVote, error)
+	RetractVote(roundID, voter string) error
+
+	GetEstimationAnalytics(workspaceID string) (*model.EstimationAnalytics, error)
 }
 
 type sqliteEstimationRepository struct {
@@ -271,4 +279,150 @@ func (r *sqliteEstimationRepository) TransitionRound(rd *model.EstimationRound, 
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+const estimationVoteSelect = `id, round_id, voter, value, points, created_at, updated_at`
+
+func scanEstimationVote(row interface{ Scan(...any) error }) (*model.EstimationVote, error) {
+	var v model.EstimationVote
+	var points sql.NullFloat64
+	if err := row.Scan(&v.ID, &v.RoundID, &v.Voter, &v.Value, &points, &v.CreatedAt, &v.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if points.Valid {
+		p := points.Float64
+		v.Points = &p
+	}
+	return &v, nil
+}
+
+// UpsertVote casts or changes a voter's card, but only while the round is still voting.
+// The guard and the write are one statement, so a vote can never land after the reveal.
+func (r *sqliteEstimationRepository) UpsertVote(v *model.EstimationVote) error {
+	res, err := r.db.Exec(`
+		INSERT INTO estimation_votes (`+estimationVoteSelect+`)
+		SELECT ?, ?, ?, ?, ?, ?, ?
+		WHERE EXISTS (SELECT 1 FROM estimation_rounds WHERE id = ? AND status = 'voting')
+		ON CONFLICT (round_id, voter) DO UPDATE SET value = excluded.value, points = excluded.points, updated_at = excluded.updated_at`,
+		v.ID, v.RoundID, v.Voter, v.Value, v.Points, v.CreatedAt, v.UpdatedAt,
+		v.RoundID,
+	)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return model.ErrEstimationRoundNotVoting
+	}
+	return nil
+}
+
+func (r *sqliteEstimationRepository) GetVote(roundID, voter string) (*model.EstimationVote, error) {
+	v, err := scanEstimationVote(r.db.QueryRow(
+		`SELECT `+estimationVoteSelect+` FROM estimation_votes WHERE round_id = ? AND voter = ?`, roundID, voter))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("vote not found: %s in round %s", voter, roundID)
+		}
+		return nil, err
+	}
+	return v, nil
+}
+
+func (r *sqliteEstimationRepository) ListVotes(roundID string) ([]model.EstimationVote, error) {
+	rows, err := r.db.Query(`SELECT `+estimationVoteSelect+` FROM estimation_votes WHERE round_id = ? ORDER BY created_at ASC, voter ASC`, roundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []model.EstimationVote{}
+	for rows.Next() {
+		v, err := scanEstimationVote(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *v)
+	}
+	return items, rows.Err()
+}
+
+// RetractVote removes a voter's card while the round is still voting
+func (r *sqliteEstimationRepository) RetractVote(roundID, voter string) error {
+	res, err := r.db.Exec(`
+		DELETE FROM estimation_votes WHERE round_id = ? AND voter = ?
+		AND EXISTS (SELECT 1 FROM estimation_rounds WHERE id = ? AND status = 'voting')`, roundID, voter, roundID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("vote not found: %s in round %s", voter, roundID)
+	}
+	return nil
+}
+
+func (r *sqliteEstimationRepository) GetEstimationAnalytics(workspaceID string) (*model.EstimationAnalytics, error) {
+	a := &model.EstimationAnalytics{
+		WorkspaceID:    workspaceID,
+		ScaleBreakdown: make(map[string]int),
+		EvaluatedAt:    time.Now().UTC(),
+	}
+
+	rows, err := r.db.Query(`SELECT scale, COUNT(*), COALESCE(SUM(status = 'open'), 0) FROM estimation_sessions
+		WHERE workspace_id = ? GROUP BY scale`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var scale string
+		var n, open int
+		if err := rows.Scan(&scale, &n, &open); err != nil {
+			return nil, err
+		}
+		a.ScaleBreakdown[scale] = n
+		a.TotalSessions += n
+		a.OpenSessions += open
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var revealed, consensus, tasksTouched int
+	var points sql.NullFloat64
+	err = r.db.QueryRow(`
+		SELECT COUNT(*),
+		       COALESCE(SUM(status = 'accepted'), 0),
+		       COALESCE(SUM(status = 'skipped'), 0),
+		       COALESCE(SUM(revealed_at IS NOT NULL), 0),
+		       COALESCE(SUM(consensus AND revealed_at IS NOT NULL), 0),
+		       COUNT(DISTINCT task_id),
+		       COUNT(DISTINCT CASE WHEN status = 'accepted' THEN task_id END),
+		       SUM(CASE WHEN status = 'accepted' THEN final_points END)
+		FROM estimation_rounds WHERE workspace_id = ?`, workspaceID,
+	).Scan(&a.TotalRounds, &a.AcceptedRounds, &a.SkippedRounds, &revealed, &consensus, &tasksTouched, &a.TasksEstimated, &points)
+	if err != nil {
+		return nil, err
+	}
+	a.TotalPoints = points.Float64
+
+	if err := r.db.QueryRow(`
+		SELECT COUNT(*), COUNT(DISTINCT v.voter) FROM estimation_votes v
+		JOIN estimation_rounds rd ON rd.id = v.round_id WHERE rd.workspace_id = ?`, workspaceID,
+	).Scan(&a.TotalVotes, &a.DistinctVoters); err != nil {
+		return nil, err
+	}
+
+	if revealed > 0 {
+		a.ConsensusRate = float64(consensus) / float64(revealed)
+	}
+	if a.TotalRounds > 0 {
+		a.AvgVotesPerRound = float64(a.TotalVotes) / float64(a.TotalRounds)
+	}
+	if tasksTouched > 0 {
+		a.AvgRoundsPerTask = float64(a.TotalRounds) / float64(tasksTouched)
+	}
+	return a, nil
 }
