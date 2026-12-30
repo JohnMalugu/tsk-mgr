@@ -2,6 +2,8 @@ package repository
 
 import (
 	"database/sql"
+	"fmt"
+	"strings"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
 )
@@ -10,6 +12,11 @@ import (
 type FocusRepository interface {
 	GetSettings(workspaceID, user string) (*model.FocusSettings, error)
 	SaveSettings(s *model.FocusSettings) error
+
+	CreateSession(f *model.FocusSession) error
+	GetSessionByID(id string) (*model.FocusSession, error)
+	GetActiveSession(workspaceID, user string) (*model.FocusSession, error)
+	ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error)
 }
 
 type sqliteFocusRepository struct {
@@ -51,4 +58,116 @@ func (r *sqliteFocusRepository) SaveSettings(s *model.FocusSettings) error {
 		s.WorkspaceID, s.User, s.FocusMinutes, s.ShortBreakMinutes, s.LongBreakMinutes, s.LongBreakEvery,
 		s.DailyGoalMinutes, s.UpdatedAt)
 	return err
+}
+
+const focusSessionSelect = `id, workspace_id, user, task_id, label, kind, planned_minutes, status, started_at,
+	paused_at, paused_seconds, ended_at, actual_seconds, interruptions, note`
+
+func scanFocusSession(row interface{ Scan(...any) error }) (*model.FocusSession, error) {
+	var f model.FocusSession
+	var taskID, label, note sql.NullString
+	var pausedAt, endedAt sql.NullTime
+	if err := row.Scan(&f.ID, &f.WorkspaceID, &f.User, &taskID, &label, &f.Kind, &f.PlannedMinutes, &f.Status,
+		&f.StartedAt, &pausedAt, &f.PausedSeconds, &endedAt, &f.ActualSeconds, &f.Interruptions, &note); err != nil {
+		return nil, err
+	}
+	f.TaskID, f.Label, f.Note = taskID.String, label.String, note.String
+	if pausedAt.Valid {
+		t := pausedAt.Time
+		f.PausedAt = &t
+	}
+	if endedAt.Valid {
+		t := endedAt.Time
+		f.EndedAt = &t
+	}
+	return &f, nil
+}
+
+// CreateSession inserts a running session. The partial unique index on active sessions makes a second
+// concurrent start for the same user fail, which is reported as ErrFocusSessionActive.
+func (r *sqliteFocusRepository) CreateSession(f *model.FocusSession) error {
+	_, err := r.db.Exec(`INSERT INTO focus_sessions (`+focusSessionSelect+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.ID, f.WorkspaceID, f.User, f.TaskID, f.Label, f.Kind, f.PlannedMinutes, f.Status, f.StartedAt,
+		f.PausedAt, f.PausedSeconds, f.EndedAt, f.ActualSeconds, f.Interruptions, f.Note)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return model.ErrFocusSessionActive
+	}
+	return err
+}
+
+func (r *sqliteFocusRepository) GetSessionByID(id string) (*model.FocusSession, error) {
+	f, err := scanFocusSession(r.db.QueryRow(`SELECT `+focusSessionSelect+` FROM focus_sessions WHERE id = ?`, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("focus session not found: %s", id)
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// GetActiveSession returns the user's running or paused session, or ErrNoActiveFocusSession
+func (r *sqliteFocusRepository) GetActiveSession(workspaceID, user string) (*model.FocusSession, error) {
+	f, err := scanFocusSession(r.db.QueryRow(`SELECT `+focusSessionSelect+` FROM focus_sessions
+		WHERE workspace_id = ? AND user = ? AND status IN ('running', 'paused')`, workspaceID, user))
+	if err == sql.ErrNoRows {
+		return nil, model.ErrNoActiveFocusSession
+	}
+	return f, err
+}
+
+func (r *sqliteFocusRepository) ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	add := func(cond string, v any) {
+		conds = append(conds, cond)
+		args = append(args, v)
+	}
+	if filter.WorkspaceID != "" {
+		add("workspace_id = ?", filter.WorkspaceID)
+	}
+	if filter.User != "" {
+		add("user = ?", filter.User)
+	}
+	if filter.TaskID != "" {
+		add("task_id = ?", filter.TaskID)
+	}
+	if filter.Kind != "" {
+		add("kind = ?", filter.Kind)
+	}
+	if filter.Status != "" {
+		add("status = ?", filter.Status)
+	}
+	if filter.From != nil {
+		add("started_at >= ?", *filter.From)
+	}
+	if filter.To != nil {
+		add("started_at < ?", *filter.To)
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM focus_sessions "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.db.Query("SELECT "+focusSessionSelect+" FROM focus_sessions "+where+" ORDER BY started_at ASC LIMIT ? OFFSET ?",
+		append(args, limit, max(filter.Offset, 0))...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []model.FocusSession{}
+	for rows.Next() {
+		f, err := scanFocusSession(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *f)
+	}
+	return items, total, rows.Err()
 }
