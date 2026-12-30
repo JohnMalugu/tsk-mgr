@@ -126,6 +126,24 @@ type HabitYearInReview struct {
 	Heatmap          []HabitDayCount    `json:"heatmap"`
 }
 
+// HabitTodayItem is one habit on the daily dashboard. AtRisk means a live streak ends unless it is done today.
+type HabitTodayItem struct {
+	Habit  Habit      `json:"habit"`
+	Stats  HabitStats `json:"stats"`
+	AtRisk bool       `json:"at_risk"`
+}
+
+// HabitToday is an owner's daily dashboard: what is done, what is left, and which streaks are at risk
+type HabitToday struct {
+	Owner     string           `json:"owner"`
+	Day       string           `json:"day"`
+	Total     int              `json:"total"`
+	Done      int              `json:"done"`
+	Remaining int              `json:"remaining"`
+	AtRisk    int              `json:"at_risk"`
+	Items     []HabitTodayItem `json:"items"`
+}
+
 // CreateHabitRequest is the payload for creating a habit
 type CreateHabitRequest struct {
 	WorkspaceID     string       `json:"workspace_id"`

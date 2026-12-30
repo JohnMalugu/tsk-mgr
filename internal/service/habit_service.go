@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,9 @@ type HabitService interface {
 	UndoCheckIn(habitID, day string) error
 	ListCheckIns(habitID, from, to string) ([]model.HabitCheckIn, error)
 	GetStats(habitID string) (*model.HabitStats, error)
+
+	Today(workspaceID, owner string) (*model.HabitToday, error)
+	YearInReview(workspaceID, owner string, year int) (*model.HabitYearInReview, error)
 }
 
 type habitService struct {
@@ -223,4 +227,97 @@ func (s *habitService) GetStats(habitID string) (*model.HabitStats, error) {
 	}
 	stats := model.ComputeHabitStats(*h, checkIns, s.now())
 	return &stats, nil
+}
+
+// Today lists an owner's active habits with their streaks, at-risk streaks first, then not-yet-done ones
+func (s *habitService) Today(workspaceID, owner string) (*model.HabitToday, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return nil, errors.New("owner is required")
+	}
+	habits, err := s.repo.ListHabits(model.HabitFilter{WorkspaceID: workspaceID, Owner: owner})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(habits))
+	for _, h := range habits {
+		ids = append(ids, h.ID)
+	}
+	checkIns, err := s.repo.ListCheckInsForHabits(ids, "", "")
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.now()
+	out := &model.HabitToday{Owner: owner, Day: model.HabitDate(now).Format(model.HabitDayLayout), Total: len(habits),
+		Items: make([]model.HabitTodayItem, 0, len(habits))}
+	for _, h := range habits {
+		st := model.ComputeHabitStats(h, checkIns[h.ID], now)
+		// Weekly habits are judged by the week, and a weekdays habit has nothing due at the weekend
+		due := h.Cadence == model.HabitCadenceDaily ||
+			(h.Cadence == model.HabitCadenceWeekdays && !isHabitWeekend(now))
+		item := model.HabitTodayItem{Habit: h, Stats: st, AtRisk: due && !st.DoneToday && st.CurrentStreak > 0}
+		if st.DoneToday {
+			out.Done++
+		}
+		if item.AtRisk {
+			out.AtRisk++
+		}
+		out.Items = append(out.Items, item)
+	}
+	out.Remaining = out.Total - out.Done
+	rank := func(it model.HabitTodayItem) int {
+		switch {
+		case it.AtRisk:
+			return 0
+		case !it.Stats.DoneToday:
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(out.Items, func(i, j int) bool {
+		a, b := out.Items[i], out.Items[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		return a.Stats.CurrentStreak > b.Stats.CurrentStreak
+	})
+	return out, nil
+}
+
+func isHabitWeekend(t time.Time) bool {
+	wd := t.UTC().Weekday()
+	return wd == time.Saturday || wd == time.Sunday
+}
+
+// YearInReview summarises a calendar year across all of an owner's habits, archived ones included,
+// because the year happened even if the habit has since been retired.
+func (s *habitService) YearInReview(workspaceID, owner string, year int) (*model.HabitYearInReview, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return nil, errors.New("owner is required")
+	}
+	now := s.now()
+	if year == 0 {
+		year = now.UTC().Year()
+	}
+	if year < 1970 || year > now.UTC().Year() {
+		return nil, errors.New("year must be between 1970 and the current year")
+	}
+	habits, err := s.repo.ListHabits(model.HabitFilter{WorkspaceID: workspaceID, Owner: owner, IncludeArchived: true})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(habits))
+	for _, h := range habits {
+		ids = append(ids, h.ID)
+	}
+	from := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC).Format(model.HabitDayLayout)
+	to := time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC).Format(model.HabitDayLayout)
+	checkIns, err := s.repo.ListCheckInsForHabits(ids, from, to)
+	if err != nil {
+		return nil, err
+	}
+	review := model.BuildHabitYearInReview(workspaceID, owner, year, now, habits, checkIns)
+	return &review, nil
 }
