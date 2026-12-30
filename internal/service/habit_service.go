@@ -17,6 +17,11 @@ type HabitService interface {
 	ListHabits(filter model.HabitFilter) ([]model.Habit, error)
 	UpdateHabit(id string, req model.UpdateHabitRequest) (*model.Habit, error)
 	DeleteHabit(id string) error
+
+	CheckIn(habitID string, req model.CheckInRequest) (*model.HabitCheckIn, error)
+	UndoCheckIn(habitID, day string) error
+	ListCheckIns(habitID, from, to string) ([]model.HabitCheckIn, error)
+	GetStats(habitID string) (*model.HabitStats, error)
 }
 
 type habitService struct {
@@ -123,4 +128,99 @@ func (s *habitService) UpdateHabit(id string, req model.UpdateHabitRequest) (*mo
 
 func (s *habitService) DeleteHabit(id string) error {
 	return s.repo.DeleteHabit(id)
+}
+
+// resolveCheckInDay defaults to today (UTC) and refuses days after tomorrow; tomorrow is allowed because a
+// user ahead of UTC is already living in it.
+func (s *habitService) resolveCheckInDay(day string) (string, error) {
+	today := model.HabitDate(s.now())
+	if strings.TrimSpace(day) == "" {
+		return today.Format(model.HabitDayLayout), nil
+	}
+	d, err := model.ParseHabitDay(strings.TrimSpace(day))
+	if err != nil {
+		return "", err
+	}
+	if d.After(today.AddDate(0, 0, 1)) {
+		return "", model.ErrHabitFutureDay
+	}
+	return d.Format(model.HabitDayLayout), nil
+}
+
+// CheckIn marks a habit done for a day. Past days can be back-filled; checking in again replaces the day's count.
+func (s *habitService) CheckIn(habitID string, req model.CheckInRequest) (*model.HabitCheckIn, error) {
+	h, err := s.repo.GetHabitByID(habitID)
+	if err != nil {
+		return nil, err
+	}
+	if h.Archived {
+		return nil, model.ErrHabitArchived
+	}
+	day, err := s.resolveCheckInDay(req.Day)
+	if err != nil {
+		return nil, err
+	}
+	count := req.Count
+	if count == 0 {
+		count = 1
+	}
+	if count < 0 || count > 10000 {
+		return nil, errors.New("count must be between 1 and 10000")
+	}
+	now := s.now().UTC()
+	c := &model.HabitCheckIn{
+		ID:        "hci_" + uuid.New().String(),
+		HabitID:   habitID,
+		Day:       day,
+		Count:     count,
+		Note:      strings.TrimSpace(req.Note),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.repo.UpsertCheckIn(c); err != nil {
+		return nil, err
+	}
+	return s.repo.GetCheckIn(habitID, day)
+}
+
+func (s *habitService) UndoCheckIn(habitID, day string) error {
+	h, err := s.repo.GetHabitByID(habitID)
+	if err != nil {
+		return err
+	}
+	if h.Archived {
+		return model.ErrHabitArchived
+	}
+	d, err := model.ParseHabitDay(strings.TrimSpace(day))
+	if err != nil {
+		return err
+	}
+	return s.repo.DeleteCheckIn(habitID, d.Format(model.HabitDayLayout))
+}
+
+func (s *habitService) ListCheckIns(habitID, from, to string) ([]model.HabitCheckIn, error) {
+	if _, err := s.repo.GetHabitByID(habitID); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{from, to} {
+		if d != "" {
+			if _, err := model.ParseHabitDay(d); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.repo.ListCheckIns(habitID, from, to)
+}
+
+func (s *habitService) GetStats(habitID string) (*model.HabitStats, error) {
+	h, err := s.repo.GetHabitByID(habitID)
+	if err != nil {
+		return nil, err
+	}
+	checkIns, err := s.repo.ListCheckIns(habitID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	stats := model.ComputeHabitStats(*h, checkIns, s.now())
+	return &stats, nil
 }
