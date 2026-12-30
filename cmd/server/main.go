@@ -359,6 +359,10 @@ func main() {
 	estimationSvc := service.NewEstimationService(estimationRepo)
 	handler.InitEstimationHandler(estimationSvc)
 
+	habitRepo := repository.NewHabitRepository(sqliteDB)
+	habitSvc := service.NewHabitService(habitRepo)
+	handler.InitHabitHandler(habitSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

@@ -700,6 +700,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Habits: daily check-ins, streaks, today dashboard & year in review
+	if r.URL.Path == "/v2/habits" || strings.HasPrefix(r.URL.Path, "/v2/habits/") {
+		if handler.GlobalHabitHandler == nil {
+			http.Error(w, "Habit handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalHabitHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
