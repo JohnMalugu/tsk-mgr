@@ -18,6 +18,9 @@ type FocusRepository interface {
 	GetActiveSession(workspaceID, user string) (*model.FocusSession, error)
 	ListSessions(filter model.FocusSessionFilter) ([]model.FocusSession, int, error)
 	TransitionSession(f *model.FocusSession, from model.FocusStatus) (bool, error)
+
+	AddInterruption(i *model.FocusInterruption) error
+	ListInterruptions(sessionID string) ([]model.FocusInterruption, error)
 }
 
 type sqliteFocusRepository struct {
@@ -186,4 +189,48 @@ func (r *sqliteFocusRepository) TransitionSession(f *model.FocusSession, from mo
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// AddInterruption logs an interruption and bumps the session's counter in one transaction,
+// only while the session is running.
+func (r *sqliteFocusRepository) AddInterruption(i *model.FocusInterruption) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec(`UPDATE focus_sessions SET interruptions = interruptions + 1 WHERE id = ? AND status = 'running'`, i.SessionID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return model.ErrFocusSessionNotRunning
+	}
+	if _, err := tx.Exec(`INSERT INTO focus_interruptions (id, session_id, source, reason, at) VALUES (?, ?, ?, ?, ?)`,
+		i.ID, i.SessionID, i.Source, i.Reason, i.At); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *sqliteFocusRepository) ListInterruptions(sessionID string) ([]model.FocusInterruption, error) {
+	rows, err := r.db.Query(`SELECT id, session_id, source, reason, at FROM focus_interruptions WHERE session_id = ? ORDER BY at ASC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []model.FocusInterruption{}
+	for rows.Next() {
+		var i model.FocusInterruption
+		var reason sql.NullString
+		if err := rows.Scan(&i.ID, &i.SessionID, &i.Source, &reason, &i.At); err != nil {
+			return nil, err
+		}
+		i.Reason = reason.String
+		items = append(items, i)
+	}
+	return items, rows.Err()
 }
