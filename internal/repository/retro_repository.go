@@ -28,6 +28,12 @@ type RetroRepository interface {
 	RemoveVote(retroID, cardID, voter string) error
 	VoteCounts(retroID, voter string) (map[string]int, error)
 	CountVoters(retroID string) (int, error)
+
+	CreateAction(a *model.RetroActionItem) error
+	GetAction(id string) (*model.RetroActionItem, error)
+	ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error)
+	UpdateAction(a *model.RetroActionItem) error
+	DeleteAction(id string) error
 }
 
 type sqliteRetroRepository struct {
@@ -338,4 +344,86 @@ func (s *sqliteRetroRepository) CountVoters(retroID string) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(DISTINCT voter) FROM retro_votes WHERE retro_id = ?`, retroID).Scan(&n)
 	return n, err
+}
+
+const retroActionSelect = `id, retro_id, workspace_id, card_id, title, owner, due_date, status, created_at, updated_at, completed_at`
+
+func scanRetroAction(row interface{ Scan(...any) error }) (*model.RetroActionItem, error) {
+	var a model.RetroActionItem
+	var card, owner, due sql.NullString
+	var completed sql.NullTime
+	if err := row.Scan(&a.ID, &a.RetroID, &a.WorkspaceID, &card, &a.Title, &owner, &due, &a.Status,
+		&a.CreatedAt, &a.UpdatedAt, &completed); err != nil {
+		return nil, err
+	}
+	a.CardID, a.Owner, a.DueDate = card.String, owner.String, due.String
+	if completed.Valid {
+		t := completed.Time
+		a.CompletedAt = &t
+	}
+	return &a, nil
+}
+
+func (s *sqliteRetroRepository) CreateAction(a *model.RetroActionItem) error {
+	_, err := s.db.Exec(`INSERT INTO retro_action_items (`+retroActionSelect+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.RetroID, a.WorkspaceID, nullIfEmpty(a.CardID), a.Title, a.Owner, a.DueDate, a.Status,
+		a.CreatedAt, a.UpdatedAt, a.CompletedAt)
+	return err
+}
+
+func (s *sqliteRetroRepository) GetAction(id string) (*model.RetroActionItem, error) {
+	a, err := scanRetroAction(s.db.QueryRow(`SELECT `+retroActionSelect+` FROM retro_action_items WHERE id = ?`, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("action item not found: %s", id)
+		}
+		return nil, err
+	}
+	return a, nil
+}
+
+// ListActions returns action items oldest first
+func (s *sqliteRetroRepository) ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	for _, f := range []struct{ col, val string }{
+		{"workspace_id", filter.WorkspaceID}, {"retro_id", filter.RetroID}, {"owner", filter.Owner}, {"status", filter.Status},
+	} {
+		if f.val != "" {
+			conds = append(conds, f.col+" = ?")
+			args = append(args, f.val)
+		}
+	}
+	rows, err := s.db.Query(`SELECT `+retroActionSelect+` FROM retro_action_items WHERE `+strings.Join(conds, " AND ")+
+		` ORDER BY created_at ASC, id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []model.RetroActionItem{}
+	for rows.Next() {
+		a, err := scanRetroAction(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *a)
+	}
+	return items, rows.Err()
+}
+
+func (s *sqliteRetroRepository) UpdateAction(a *model.RetroActionItem) error {
+	res, err := s.db.Exec(`UPDATE retro_action_items SET title = ?, owner = ?, due_date = ?, status = ?, updated_at = ?, completed_at = ?
+		WHERE id = ?`, a.Title, a.Owner, a.DueDate, a.Status, a.UpdatedAt, a.CompletedAt, a.ID)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "action item", a.ID)
+}
+
+func (s *sqliteRetroRepository) DeleteAction(id string) error {
+	res, err := s.db.Exec(`DELETE FROM retro_action_items WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "action item", id)
 }
