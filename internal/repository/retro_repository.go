@@ -23,6 +23,11 @@ type RetroRepository interface {
 	UpdateCard(c *model.RetroCard) error
 	DeleteCard(id string) error
 	SetCardGroup(cardID, groupID string) error
+
+	AddVote(v *model.RetroVote, budget int) error
+	RemoveVote(retroID, cardID, voter string) error
+	VoteCounts(retroID, voter string) (map[string]int, error)
+	CountVoters(retroID string) (int, error)
 }
 
 type sqliteRetroRepository struct {
@@ -264,4 +269,73 @@ func (s *sqliteRetroRepository) SetCardGroup(cardID, groupID string) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// AddVote places a vote only while the retro is in the vote phase and the voter has votes left.
+// The budget check and the insert are one statement, so concurrent clicks cannot overspend.
+func (s *sqliteRetroRepository) AddVote(v *model.RetroVote, budget int) error {
+	res, err := s.db.Exec(`
+		INSERT INTO retro_votes (id, retro_id, card_id, voter, created_at)
+		SELECT ?, ?, ?, ?, ?
+		WHERE EXISTS (SELECT 1 FROM retros WHERE id = ? AND phase = 'vote')
+		  AND (SELECT COUNT(*) FROM retro_votes WHERE retro_id = ? AND voter = ?) < ?`,
+		v.ID, v.RetroID, v.CardID, v.Voter, v.CreatedAt,
+		v.RetroID, v.RetroID, v.Voter, budget)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		var phase string
+		if err := s.db.QueryRow(`SELECT phase FROM retros WHERE id = ?`, v.RetroID).Scan(&phase); err == nil && phase != string(model.RetroPhaseVote) {
+			return model.ErrRetroWrongPhase
+		}
+		return model.ErrRetroVoteBudget
+	}
+	return nil
+}
+
+// RemoveVote takes back one of the voter's votes on a card, while voting is still open
+func (s *sqliteRetroRepository) RemoveVote(retroID, cardID, voter string) error {
+	res, err := s.db.Exec(`
+		DELETE FROM retro_votes WHERE id = (
+			SELECT id FROM retro_votes WHERE retro_id = ? AND card_id = ? AND voter = ? ORDER BY created_at DESC LIMIT 1)
+		AND EXISTS (SELECT 1 FROM retros WHERE id = ? AND phase = 'vote')`,
+		retroID, cardID, voter, retroID)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "vote", voter+" on "+cardID)
+}
+
+// VoteCounts returns votes per card for the retro; with a voter, only that voter's votes
+func (s *sqliteRetroRepository) VoteCounts(retroID, voter string) (map[string]int, error) {
+	q := `SELECT card_id, COUNT(*) FROM retro_votes WHERE retro_id = ?`
+	args := []any{retroID}
+	if voter != "" {
+		q += ` AND voter = ?`
+		args = append(args, voter)
+	}
+	rows, err := s.db.Query(q+` GROUP BY card_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+func (s *sqliteRetroRepository) CountVoters(retroID string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(DISTINCT voter) FROM retro_votes WHERE retro_id = ?`, retroID).Scan(&n)
+	return n, err
 }
