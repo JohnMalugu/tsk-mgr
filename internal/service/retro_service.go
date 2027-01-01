@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
@@ -23,6 +24,7 @@ type RetroService interface {
 	AddCard(retroID string, req model.AddRetroCardRequest) (*model.RetroCard, error)
 	EditCard(cardID string, req model.EditRetroCardRequest) (*model.RetroCard, error)
 	DeleteCard(cardID, editor string) error
+	GroupCard(cardID string, req model.GroupRetroCardRequest) (*model.RetroCard, error)
 }
 
 const maxRetroCardText = 500
@@ -41,6 +43,8 @@ func cleanRetroCardText(text string) (string, error) {
 type retroService struct {
 	repo repository.RetroRepository
 	now  func() time.Time
+	// groupMu serializes grouping so two concurrent merges (A into B, B into A) cannot form a loop
+	groupMu sync.Mutex
 }
 
 // NewRetroService creates a new RetroService
@@ -275,4 +279,40 @@ func (s *retroService) DeleteCard(cardID, editor string) error {
 		return model.ErrRetroWrongPhase
 	}
 	return s.repo.DeleteCard(cardID)
+}
+
+// GroupCard merges a card into another card's theme during the group phase; anyone may group, since
+// grouping is a team activity. Grouping into a card that is itself grouped joins that card's leader.
+// An empty Into takes the card back out of its group.
+func (s *retroService) GroupCard(cardID string, req model.GroupRetroCardRequest) (*model.RetroCard, error) {
+	s.groupMu.Lock()
+	defer s.groupMu.Unlock()
+
+	c, err := s.repo.GetCard(cardID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.requirePhase(c.RetroID, model.RetroPhaseGroup); err != nil {
+		return nil, err
+	}
+	into := strings.TrimSpace(req.Into)
+	if into != "" {
+		target, err := s.repo.GetCard(into)
+		if err != nil {
+			return nil, err
+		}
+		if target.RetroID != c.RetroID {
+			return nil, errors.New("cards can only be grouped within the same retro")
+		}
+		if target.GroupID != "" {
+			into = target.GroupID
+		}
+		if into == c.ID {
+			return nil, errors.New("a card cannot be grouped into itself")
+		}
+	}
+	if err := s.repo.SetCardGroup(cardID, into); err != nil {
+		return nil, err
+	}
+	return s.repo.GetCard(cardID)
 }
