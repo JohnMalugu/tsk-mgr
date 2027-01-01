@@ -16,6 +16,12 @@ type RetroRepository interface {
 	UpdateRetro(r *model.Retro) error
 	AdvanceRetroPhase(r *model.Retro, from model.RetroPhase) (bool, error)
 	DeleteRetro(id string) error
+
+	CreateCard(c *model.RetroCard) error
+	GetCard(id string) (*model.RetroCard, error)
+	ListCards(retroID string) ([]model.RetroCard, error)
+	UpdateCard(c *model.RetroCard) error
+	DeleteCard(id string) error
 }
 
 type sqliteRetroRepository struct {
@@ -144,6 +150,93 @@ func (s *sqliteRetroRepository) DeleteRetro(id string) error {
 		return err
 	}
 	if err := requireBoardRowAffected(res, "retro", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+const retroCardSelect = `id, retro_id, column_name, text, author, group_id, created_at, updated_at`
+
+func scanRetroCard(row interface{ Scan(...any) error }) (*model.RetroCard, error) {
+	var c model.RetroCard
+	var group sql.NullString
+	if err := row.Scan(&c.ID, &c.RetroID, &c.Column, &c.Text, &c.Author, &group, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		return nil, err
+	}
+	c.GroupID = group.String
+	return &c, nil
+}
+
+// nullIfEmpty stores an empty optional reference as NULL
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func (s *sqliteRetroRepository) CreateCard(c *model.RetroCard) error {
+	_, err := s.db.Exec(`INSERT INTO retro_cards (`+retroCardSelect+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.RetroID, c.Column, c.Text, c.Author, nullIfEmpty(c.GroupID), c.CreatedAt, c.UpdatedAt)
+	return err
+}
+
+func (s *sqliteRetroRepository) GetCard(id string) (*model.RetroCard, error) {
+	c, err := scanRetroCard(s.db.QueryRow(`SELECT `+retroCardSelect+` FROM retro_cards WHERE id = ?`, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("retro card not found: %s", id)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+// ListCards returns a retro's cards in the order they were written
+func (s *sqliteRetroRepository) ListCards(retroID string) ([]model.RetroCard, error) {
+	rows, err := s.db.Query(`SELECT `+retroCardSelect+` FROM retro_cards WHERE retro_id = ? ORDER BY created_at ASC, id ASC`, retroID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []model.RetroCard{}
+	for rows.Next() {
+		c, err := scanRetroCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *c)
+	}
+	return items, rows.Err()
+}
+
+func (s *sqliteRetroRepository) UpdateCard(c *model.RetroCard) error {
+	res, err := s.db.Exec(`UPDATE retro_cards SET column_name = ?, text = ?, updated_at = ? WHERE id = ?`,
+		c.Column, c.Text, c.UpdatedAt, c.ID)
+	if err != nil {
+		return err
+	}
+	return requireBoardRowAffected(res, "retro card", c.ID)
+}
+
+// DeleteCard removes a card and its votes; cards grouped under it become top-level again
+func (s *sqliteRetroRepository) DeleteCard(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM retro_votes WHERE card_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE retro_cards SET group_id = NULL WHERE group_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM retro_cards WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "retro card", id); err != nil {
 		return err
 	}
 	return tx.Commit()
