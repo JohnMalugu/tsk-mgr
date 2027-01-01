@@ -218,3 +218,219 @@ func (h *RetroHandler) HandleDeleteCard(w http.ResponseWriter, r *http.Request, 
 	}
 	writeRetroJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": cardID})
 }
+
+// HandleGroupCard handles POST /v2/retros/cards/{id}/group with {"into": "card id"} (empty ungroups)
+func (h *RetroHandler) HandleGroupCard(w http.ResponseWriter, r *http.Request, cardID string) {
+	var req model.GroupRetroCardRequest
+	if !decodeRetroBody(w, r, &req) {
+		return
+	}
+	c, err := h.svc.GroupCard(cardID, req)
+	if err != nil {
+		writeRetroServiceError(w, err)
+		return
+	}
+	writeRetroJSON(w, http.StatusOK, c)
+}
+
+// HandleVote handles POST /v2/retros/cards/{id}/votes with {"voter": "..."} and
+// DELETE /v2/retros/cards/{id}/votes?voter= to take one vote back
+func (h *RetroHandler) HandleVote(w http.ResponseWriter, r *http.Request, cardID string) {
+	var (
+		board *model.RetroBoard
+		err   error
+	)
+	if r.Method == http.MethodDelete {
+		board, err = h.svc.Unvote(cardID, r.URL.Query().Get("voter"))
+	} else {
+		var req model.RetroVoteRequest
+		if !decodeRetroBody(w, r, &req) {
+			return
+		}
+		board, err = h.svc.Vote(cardID, req.Voter)
+	}
+	if err != nil {
+		writeRetroServiceError(w, err)
+		return
+	}
+	writeRetroJSON(w, http.StatusOK, board)
+}
+
+// HandleCreateAction handles POST /v2/retros/{id}/actions
+func (h *RetroHandler) HandleCreateAction(w http.ResponseWriter, r *http.Request, retroID string) {
+	var req model.CreateRetroActionRequest
+	if !decodeRetroBody(w, r, &req) {
+		return
+	}
+	a, err := h.svc.CreateAction(retroID, req)
+	if err != nil {
+		writeRetroServiceError(w, err)
+		return
+	}
+	writeRetroJSON(w, http.StatusCreated, a)
+}
+
+// HandleListActions handles GET /v2/retros/actions?owner=&status=&retro_id= and GET /v2/retros/{id}/actions
+func (h *RetroHandler) HandleListActions(w http.ResponseWriter, r *http.Request, retroID string) {
+	q := r.URL.Query()
+	filter := model.RetroActionFilter{Owner: q.Get("owner"), Status: q.Get("status"), RetroID: q.Get("retro_id")}
+	if retroID != "" {
+		filter.RetroID = retroID
+	} else {
+		filter.WorkspaceID = getRetroWorkspaceID(r)
+	}
+	items, err := h.svc.ListActions(filter)
+	if err != nil {
+		writeRetroError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeRetroJSON(w, http.StatusOK, map[string]any{"action_items": items, "total": len(items)})
+}
+
+// HandleUpdateAction handles PUT/PATCH /v2/retros/actions/{id}
+func (h *RetroHandler) HandleUpdateAction(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.UpdateRetroActionRequest
+	if !decodeRetroBody(w, r, &req) {
+		return
+	}
+	a, err := h.svc.UpdateAction(id, req)
+	if err != nil {
+		writeRetroServiceError(w, err)
+		return
+	}
+	writeRetroJSON(w, http.StatusOK, a)
+}
+
+// HandleDeleteAction handles DELETE /v2/retros/actions/{id}
+func (h *RetroHandler) HandleDeleteAction(w http.ResponseWriter, r *http.Request, id string) {
+	if err := h.svc.DeleteAction(id); err != nil {
+		writeRetroServiceError(w, err)
+		return
+	}
+	writeRetroJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
+}
+
+func retroMethodNotAllowed(w http.ResponseWriter) {
+	writeRetroError(w, http.StatusMethodNotAllowed, "method not allowed")
+}
+
+// ServeHTTP dispatches /v2/retros/* requests. "analytics", "actions", and "cards" are reserved first
+// segments; any other first segment is a retro id.
+func (h *RetroHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v2/retros"), "/")
+	parts := strings.Split(path, "/")
+	m := r.Method
+
+	switch {
+	case path == "":
+		switch m {
+		case http.MethodPost:
+			h.HandleCreateRetro(w, r)
+		case http.MethodGet:
+			h.HandleListRetros(w, r)
+		default:
+			retroMethodNotAllowed(w)
+		}
+
+	case path == "analytics":
+		if m == http.MethodGet {
+			h.HandleAnalytics(w, r)
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case path == "actions":
+		if m == http.MethodGet {
+			h.HandleListActions(w, r, "")
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[0] == "actions":
+		switch m {
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateAction(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteAction(w, r, parts[1])
+		default:
+			retroMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[0] == "cards":
+		switch m {
+		case http.MethodPut, http.MethodPatch:
+			h.HandleEditCard(w, r, parts[1])
+		case http.MethodDelete:
+			h.HandleDeleteCard(w, r, parts[1])
+		default:
+			retroMethodNotAllowed(w)
+		}
+
+	case len(parts) == 3 && parts[0] == "cards" && parts[2] == "group":
+		if m == http.MethodPost {
+			h.HandleGroupCard(w, r, parts[1])
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case len(parts) == 3 && parts[0] == "cards" && parts[2] == "votes":
+		if m == http.MethodPost || m == http.MethodDelete {
+			h.HandleVote(w, r, parts[1])
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case parts[0] == "analytics" || parts[0] == "actions" || parts[0] == "cards":
+		writeRetroError(w, http.StatusNotFound, "retro endpoint not found")
+
+	case len(parts) == 1:
+		switch m {
+		case http.MethodGet:
+			h.HandleGetRetro(w, r, parts[0])
+		case http.MethodPut, http.MethodPatch:
+			h.HandleUpdateRetro(w, r, parts[0])
+		case http.MethodDelete:
+			h.HandleDeleteRetro(w, r, parts[0])
+		default:
+			retroMethodNotAllowed(w)
+		}
+
+	case len(parts) == 2 && parts[1] == "advance":
+		if m == http.MethodPost {
+			h.HandleAdvance(w, r, parts[0])
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case len(parts) == 2 && (parts[1] == "board" || parts[1] == "summary"):
+		if m != http.MethodGet {
+			retroMethodNotAllowed(w)
+			return
+		}
+		if parts[1] == "board" {
+			h.HandleBoard(w, r, parts[0])
+		} else {
+			h.HandleSummary(w, r, parts[0])
+		}
+
+	case len(parts) == 2 && parts[1] == "cards":
+		if m == http.MethodPost {
+			h.HandleAddCard(w, r, parts[0])
+			return
+		}
+		retroMethodNotAllowed(w)
+
+	case len(parts) == 2 && parts[1] == "actions":
+		switch m {
+		case http.MethodPost:
+			h.HandleCreateAction(w, r, parts[0])
+		case http.MethodGet:
+			h.HandleListActions(w, r, parts[0])
+		default:
+			retroMethodNotAllowed(w)
+		}
+
+	default:
+		writeRetroError(w, http.StatusNotFound, "retro endpoint not found")
+	}
+}
