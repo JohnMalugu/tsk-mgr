@@ -35,7 +35,13 @@ type RetroService interface {
 	ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error)
 	UpdateAction(id string, req model.UpdateRetroActionRequest) (*model.RetroActionItem, error)
 	DeleteAction(id string) error
+
+	Summary(retroID string) (*model.RetroSummary, error)
+	GetAnalytics(workspaceID string) (*model.RetroAnalytics, error)
 }
+
+// retroTopTopics is how many voted themes a summary lists
+const retroTopTopics = 5
 
 func validRetroDueDate(d string) error {
 	if d == "" {
@@ -595,4 +601,79 @@ func (s *retroService) DeleteAction(id string) error {
 		return err
 	}
 	return s.repo.DeleteAction(id)
+}
+
+// Summary reports what came out of a retro. Top topics are only listed from discussion onwards,
+// the same point where the board reveals vote totals.
+func (s *retroService) Summary(retroID string) (*model.RetroSummary, error) {
+	r, err := s.repo.GetRetroByID(retroID)
+	if err != nil {
+		return nil, err
+	}
+	cards, err := s.repo.ListCards(retroID)
+	if err != nil {
+		return nil, err
+	}
+	votes, err := s.repo.VoteCounts(retroID, "")
+	if err != nil {
+		return nil, err
+	}
+	voters, err := s.repo.CountVoters(retroID)
+	if err != nil {
+		return nil, err
+	}
+	actions, err := s.repo.ListActions(model.RetroActionFilter{RetroID: retroID})
+	if err != nil {
+		return nil, err
+	}
+
+	sum := &model.RetroSummary{
+		Retro: *r, TotalCards: len(cards), CardsPerColumn: map[string]int{}, Voters: voters,
+		TopTopics: []model.RetroTopic{}, ActionItems: s.markOverdue(actions),
+	}
+	for _, col := range r.Columns {
+		sum.CardsPerColumn[col] = 0
+	}
+	authors := map[string]bool{}
+	members := map[string]int{}
+	for _, c := range cards {
+		sum.CardsPerColumn[c.Column]++
+		authors[c.Author] = true
+		if c.GroupID != "" {
+			members[c.GroupID]++
+		}
+	}
+	sum.Participants = len(authors)
+	for _, n := range votes {
+		sum.TotalVotes += n
+	}
+	for _, c := range cards {
+		if c.GroupID != "" {
+			continue
+		}
+		sum.Themes++
+		if r.Phase.AtLeast(model.RetroPhaseDiscuss) && votes[c.ID] > 0 {
+			sum.TopTopics = append(sum.TopTopics, model.RetroTopic{
+				CardID: c.ID, Column: c.Column, Text: c.Text, Votes: votes[c.ID], Members: 1 + members[c.ID],
+			})
+		}
+	}
+	sort.SliceStable(sum.TopTopics, func(i, j int) bool { return sum.TopTopics[i].Votes > sum.TopTopics[j].Votes })
+	if len(sum.TopTopics) > retroTopTopics {
+		sum.TopTopics = sum.TopTopics[:retroTopTopics]
+	}
+	return sum, nil
+}
+
+func (s *retroService) GetAnalytics(workspaceID string) (*model.RetroAnalytics, error) {
+	if workspaceID == "" {
+		workspaceID = "ws_1"
+	}
+	now := s.now().UTC()
+	a, err := s.repo.GetRetroAnalytics(workspaceID, now.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	a.EvaluatedAt = now
+	return a, nil
 }
