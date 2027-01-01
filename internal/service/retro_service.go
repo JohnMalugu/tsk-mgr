@@ -20,7 +20,7 @@ type RetroService interface {
 	UpdateRetro(id string, req model.UpdateRetroRequest) (*model.Retro, error)
 	DeleteRetro(id string) error
 
-	AdvancePhase(id string) (*model.Retro, error)
+	AdvancePhase(id string, req model.AdvanceRetroRequest) (*model.Retro, error)
 
 	AddCard(retroID string, req model.AddRetroCardRequest) (*model.RetroCard, error)
 	EditCard(cardID string, req model.EditRetroCardRequest) (*model.RetroCard, error)
@@ -166,10 +166,17 @@ func (s *retroService) DeleteRetro(id string) error {
 
 // AdvancePhase moves the retro one phase forward: collect → group → vote → discuss → closed.
 // A retro with no cards cannot leave collect, since there would be nothing to group or vote on.
-func (s *retroService) AdvancePhase(id string) (*model.Retro, error) {
+// With req.From set, the retro must still be in that phase, which makes repeated clicks idempotent.
+func (s *retroService) AdvancePhase(id string, req model.AdvanceRetroRequest) (*model.Retro, error) {
+	if req.From != "" && !req.From.IsValid() {
+		return nil, errors.New("from must be a retro phase")
+	}
 	r, err := s.repo.GetRetroByID(id)
 	if err != nil {
 		return nil, err
+	}
+	if req.From != "" && r.Phase != req.From {
+		return nil, model.ErrRetroWrongPhase
 	}
 	next, ok := r.Phase.Next()
 	if !ok {

@@ -92,6 +92,13 @@ func (r CreateRetroRequest) Validate() error {
 	return nil
 }
 
+// AdvanceRetroRequest moves a retro on. From is the phase the caller is looking at: when set, the retro
+// only advances if it is still in that phase, so a double click or two facilitators clicking at once
+// moves it one step instead of two.
+type AdvanceRetroRequest struct {
+	From RetroPhase `json:"from"`
+}
+
 // UpdateRetroRequest renames a retro or changes its vote budget before voting starts
 type UpdateRetroRequest struct {
 	Name         *string `json:"name"`

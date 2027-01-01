@@ -142,9 +142,13 @@ func (h *RetroHandler) HandleDeleteRetro(w http.ResponseWriter, r *http.Request,
 	writeRetroJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
 
-// HandleAdvance handles POST /v2/retros/{id}/advance
+// HandleAdvance handles POST /v2/retros/{id}/advance with an optional {"from": "<current phase>"}
 func (h *RetroHandler) HandleAdvance(w http.ResponseWriter, r *http.Request, id string) {
-	retro, err := h.svc.AdvancePhase(id)
+	var req model.AdvanceRetroRequest
+	if !decodeRetroBody(w, r, &req) {
+		return
+	}
+	retro, err := h.svc.AdvancePhase(id, req)
 	if err != nil {
 		writeRetroServiceError(w, err)
 		return
