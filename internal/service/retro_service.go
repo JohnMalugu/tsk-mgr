@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,10 @@ type RetroService interface {
 	EditCard(cardID string, req model.EditRetroCardRequest) (*model.RetroCard, error)
 	DeleteCard(cardID, editor string) error
 	GroupCard(cardID string, req model.GroupRetroCardRequest) (*model.RetroCard, error)
+
+	Vote(cardID, voter string) (*model.RetroBoard, error)
+	Unvote(cardID, voter string) (*model.RetroBoard, error)
+	Board(retroID, viewer string) (*model.RetroBoard, error)
 }
 
 const maxRetroCardText = 500
@@ -315,4 +320,155 @@ func (s *retroService) GroupCard(cardID string, req model.GroupRetroCardRequest)
 		return nil, err
 	}
 	return s.repo.GetCard(cardID)
+}
+
+// votableCard loads a card that can take votes: votes go on themes, so a card inside a group is refused
+func (s *retroService) votableCard(cardID, voter string) (*model.RetroCard, error) {
+	if strings.TrimSpace(voter) == "" {
+		return nil, errors.New("voter is required")
+	}
+	c, err := s.repo.GetCard(cardID)
+	if err != nil {
+		return nil, err
+	}
+	if c.GroupID != "" {
+		return nil, errors.New("vote on the group's leading card " + c.GroupID + " instead")
+	}
+	return c, nil
+}
+
+// Vote places one of the voter's votes on a card; votes can be stacked up to the retro's budget.
+// It returns the voter's board so the caller sees the votes they have left.
+func (s *retroService) Vote(cardID, voter string) (*model.RetroBoard, error) {
+	c, err := s.votableCard(cardID, voter)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.requirePhase(c.RetroID, model.RetroPhaseVote)
+	if err != nil {
+		return nil, err
+	}
+	v := &model.RetroVote{
+		ID:        "rvote_" + uuid.New().String(),
+		RetroID:   c.RetroID,
+		CardID:    cardID,
+		Voter:     strings.TrimSpace(voter),
+		CreatedAt: s.now().UTC(),
+	}
+	if err := s.repo.AddVote(v, r.VotesPerUser); err != nil {
+		return nil, err
+	}
+	return s.Board(c.RetroID, voter)
+}
+
+// Unvote takes back one of the voter's votes on a card while voting is open
+func (s *retroService) Unvote(cardID, voter string) (*model.RetroBoard, error) {
+	c, err := s.votableCard(cardID, voter)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.requirePhase(c.RetroID, model.RetroPhaseVote); err != nil {
+		return nil, err
+	}
+	if err := s.repo.RemoveVote(c.RetroID, cardID, strings.TrimSpace(voter)); err != nil {
+		return nil, err
+	}
+	return s.Board(c.RetroID, voter)
+}
+
+// markOverdue flags open action items whose due date has passed
+func (s *retroService) markOverdue(items []model.RetroActionItem) []model.RetroActionItem {
+	today := s.now().UTC().Format("2006-01-02")
+	for i := range items {
+		items[i].Overdue = items[i].Status == model.RetroActionOpen && items[i].DueDate != "" && items[i].DueDate < today
+	}
+	return items
+}
+
+// Board returns the retro as viewer sees it:
+//   - while collecting, other people's cards are face down (blind writing avoids groupthink)
+//   - in an anonymous retro, only the viewer's own cards show an author
+//   - vote totals stay hidden until discussion so early votes don't sway later ones; the viewer
+//     always sees their own votes
+//   - grouped cards are nested under their theme's leading card, and themes are ranked by votes
+//     once discussion starts
+func (s *retroService) Board(retroID, viewer string) (*model.RetroBoard, error) {
+	r, err := s.repo.GetRetroByID(retroID)
+	if err != nil {
+		return nil, err
+	}
+	viewer = strings.TrimSpace(viewer)
+	cards, err := s.repo.ListCards(retroID)
+	if err != nil {
+		return nil, err
+	}
+	totals, err := s.repo.VoteCounts(retroID, "")
+	if err != nil {
+		return nil, err
+	}
+	mine := map[string]int{}
+	if viewer != "" {
+		if mine, err = s.repo.VoteCounts(retroID, viewer); err != nil {
+			return nil, err
+		}
+	}
+
+	board := &model.RetroBoard{Retro: *r, Viewer: viewer, VotesVisible: r.Phase.AtLeast(model.RetroPhaseDiscuss)}
+	for _, n := range mine {
+		board.VotesUsed += n
+	}
+	board.VotesRemaining = max(0, r.VotesPerUser-board.VotesUsed)
+
+	shown := make([]model.RetroCard, 0, len(cards))
+	for _, c := range cards {
+		own := viewer != "" && c.Author == viewer
+		if r.Phase == model.RetroPhaseCollect && !own {
+			c.Text, c.Hidden = "", true
+		}
+		if (r.Anonymous || c.Hidden) && !own {
+			c.Author = ""
+		}
+		if board.VotesVisible {
+			c.Votes = totals[c.ID]
+		}
+		c.MyVotes = mine[c.ID]
+		shown = append(shown, c)
+	}
+
+	children := map[string][]model.RetroCard{}
+	for _, c := range shown {
+		if c.GroupID != "" {
+			children[c.GroupID] = append(children[c.GroupID], c)
+		}
+	}
+	for _, col := range r.Columns {
+		view := model.RetroColumnView{Name: col, Cards: []model.RetroCard{}}
+		for _, c := range shown {
+			if c.GroupID == "" && c.Column == col {
+				c.Children = children[c.ID]
+				view.Cards = append(view.Cards, c)
+			}
+		}
+		if board.VotesVisible {
+			sort.SliceStable(view.Cards, func(i, j int) bool { return view.Cards[i].Votes > view.Cards[j].Votes })
+		}
+		board.Columns = append(board.Columns, view)
+	}
+
+	if board.ActionItems, err = s.repo.ListActions(model.RetroActionFilter{RetroID: retroID}); err != nil {
+		return nil, err
+	}
+	board.ActionItems = s.markOverdue(board.ActionItems)
+	open, err := s.repo.ListActions(model.RetroActionFilter{WorkspaceID: r.WorkspaceID, Status: string(model.RetroActionOpen)})
+	if err != nil {
+		return nil, err
+	}
+	board.CarriedOver = []model.RetroActionItem{}
+	for _, a := range open {
+		if a.RetroID != retroID && a.CreatedAt.Before(r.CreatedAt) {
+			board.CarriedOver = append(board.CarriedOver, a)
+		}
+	}
+	board.CarriedOver = s.markOverdue(board.CarriedOver)
+	return board, nil
 }
