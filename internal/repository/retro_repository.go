@@ -22,6 +22,7 @@ type RetroRepository interface {
 	ListCards(retroID string) ([]model.RetroCard, error)
 	UpdateCard(c *model.RetroCard) error
 	DeleteCard(id string) error
+	SetCardGroup(cardID, groupID string) error
 }
 
 type sqliteRetroRepository struct {
@@ -238,6 +239,29 @@ func (s *sqliteRetroRepository) DeleteCard(id string) error {
 	}
 	if err := requireBoardRowAffected(res, "retro card", id); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// SetCardGroup puts a card under groupID's theme, or ungroups it when groupID is empty. Groups stay one
+// level deep: when a card that leads a group is merged into another, its members move along with it.
+func (s *sqliteRetroRepository) SetCardGroup(cardID, groupID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.Exec(`UPDATE retro_cards SET group_id = ? WHERE id = ?`, nullIfEmpty(groupID), cardID)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "retro card", cardID); err != nil {
+		return err
+	}
+	if groupID != "" {
+		if _, err := tx.Exec(`UPDATE retro_cards SET group_id = ? WHERE group_id = ?`, groupID, cardID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
