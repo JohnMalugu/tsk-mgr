@@ -34,6 +34,8 @@ type RetroRepository interface {
 	ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error)
 	UpdateAction(a *model.RetroActionItem) error
 	DeleteAction(id string) error
+
+	GetRetroAnalytics(workspaceID, today string) (*model.RetroAnalytics, error)
 }
 
 type sqliteRetroRepository struct {
@@ -426,4 +428,76 @@ func (s *sqliteRetroRepository) DeleteAction(id string) error {
 		return err
 	}
 	return requireBoardRowAffected(res, "action item", id)
+}
+
+// GetRetroAnalytics summarises a workspace's retros and the follow-through on their action items.
+// An open action item is overdue once its YYYY-MM-DD due date is before today.
+func (s *sqliteRetroRepository) GetRetroAnalytics(workspaceID, today string) (*model.RetroAnalytics, error) {
+	a := &model.RetroAnalytics{
+		WorkspaceID:     workspaceID,
+		FormatBreakdown: map[string]int{},
+		TopActionOwners: map[string]int{},
+	}
+	rows, err := s.db.Query(`SELECT format, COUNT(*), COALESCE(SUM(phase = 'closed'), 0) FROM retros WHERE workspace_id = ? GROUP BY format`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var f string
+		var n, closed int
+		if err := rows.Scan(&f, &n, &closed); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		a.FormatBreakdown[f] = n
+		a.TotalRetros += n
+		a.ClosedRetros += closed
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var cards, participants int
+	if err := s.db.QueryRow(`
+		SELECT COUNT(*), COUNT(DISTINCT c.retro_id || ':' || c.author)
+		FROM retro_cards c JOIN retros r ON r.id = c.retro_id WHERE r.workspace_id = ?`, workspaceID,
+	).Scan(&cards, &participants); err != nil {
+		return nil, err
+	}
+	if a.TotalRetros > 0 {
+		a.AvgCardsPerRetro = float64(cards) / float64(a.TotalRetros)
+		a.AvgParticipants = float64(participants) / float64(a.TotalRetros)
+	}
+
+	if err := s.db.QueryRow(`
+		SELECT COUNT(*),
+		       COALESCE(SUM(status = 'open'), 0),
+		       COALESCE(SUM(status = 'done'), 0),
+		       COALESCE(SUM(status = 'dropped'), 0),
+		       COALESCE(SUM(status = 'open' AND due_date != '' AND due_date < ?), 0)
+		FROM retro_action_items WHERE workspace_id = ?`, today, workspaceID,
+	).Scan(&a.TotalActionItems, &a.OpenActionItems, &a.DoneActionItems, &a.DroppedActionItems, &a.OverdueActionItems); err != nil {
+		return nil, err
+	}
+	// Follow-through counts items whose fate is known: done, dropped, or open past their due date
+	if settled := a.DoneActionItems + a.DroppedActionItems + a.OverdueActionItems; settled > 0 {
+		a.FollowThroughRate = float64(a.DoneActionItems) / float64(settled)
+	}
+
+	owners, err := s.db.Query(`SELECT COALESCE(NULLIF(owner, ''), 'unassigned'), COUNT(*) FROM retro_action_items
+		WHERE workspace_id = ? AND status = 'open' GROUP BY 1`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer owners.Close()
+	for owners.Next() {
+		var o string
+		var n int
+		if err := owners.Scan(&o, &n); err != nil {
+			return nil, err
+		}
+		a.TopActionOwners[o] = n
+	}
+	return a, owners.Err()
 }
