@@ -720,6 +720,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Retrospectives: blind card collection, grouping, dot voting, discussion & action follow-through
+	if r.URL.Path == "/v2/retros" || strings.HasPrefix(r.URL.Path, "/v2/retros/") {
+		if handler.GlobalRetroHandler == nil {
+			http.Error(w, "Retro handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalRetroHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return

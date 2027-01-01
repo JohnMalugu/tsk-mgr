@@ -367,6 +367,10 @@ func main() {
 	focusSvc := service.NewFocusService(focusRepo)
 	handler.InitFocusHandler(focusSvc)
 
+	retroRepo := repository.NewRetroRepository(sqliteDB)
+	retroSvc := service.NewRetroService(retroRepo)
+	handler.InitRetroHandler(retroSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 
