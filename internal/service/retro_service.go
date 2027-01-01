@@ -17,6 +17,8 @@ type RetroService interface {
 	ListRetros(filter model.RetroFilter) ([]model.Retro, int, error)
 	UpdateRetro(id string, req model.UpdateRetroRequest) (*model.Retro, error)
 	DeleteRetro(id string) error
+
+	AdvancePhase(id string) (*model.Retro, error)
 }
 
 type retroService struct {
@@ -113,4 +115,55 @@ func (s *retroService) UpdateRetro(id string, req model.UpdateRetroRequest) (*mo
 
 func (s *retroService) DeleteRetro(id string) error {
 	return s.repo.DeleteRetro(id)
+}
+
+// AdvancePhase moves the retro one phase forward: collect → group → vote → discuss → closed.
+// A retro with no cards cannot leave collect, since there would be nothing to group or vote on.
+func (s *retroService) AdvancePhase(id string) (*model.Retro, error) {
+	r, err := s.repo.GetRetroByID(id)
+	if err != nil {
+		return nil, err
+	}
+	next, ok := r.Phase.Next()
+	if !ok {
+		return nil, model.ErrRetroWrongPhase
+	}
+	if r.Phase == model.RetroPhaseCollect {
+		cards, err := s.repo.ListCards(id)
+		if err != nil {
+			return nil, err
+		}
+		if len(cards) == 0 {
+			return nil, errors.New("add at least one card before moving on from collect")
+		}
+	}
+	from := r.Phase
+	now := s.now().UTC()
+	r.Phase = next
+	r.UpdatedAt = now
+	if next == model.RetroPhaseClosed {
+		r.ClosedAt = &now
+	}
+	advanced, err := s.repo.AdvanceRetroPhase(r, from)
+	if err != nil {
+		return nil, err
+	}
+	if !advanced {
+		return nil, model.ErrRetroWrongPhase
+	}
+	return r, nil
+}
+
+// requirePhase loads a retro and checks it is in one of the given phases
+func (s *retroService) requirePhase(id string, phases ...model.RetroPhase) (*model.Retro, error) {
+	r, err := s.repo.GetRetroByID(id)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range phases {
+		if r.Phase == p {
+			return r, nil
+		}
+	}
+	return nil, model.ErrRetroWrongPhase
 }
