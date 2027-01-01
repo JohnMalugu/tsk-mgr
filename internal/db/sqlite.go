@@ -6595,6 +6595,82 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	retrosQuery := `
+	CREATE TABLE IF NOT EXISTS retros (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		sprint_id TEXT,
+		facilitator TEXT NOT NULL,
+		format TEXT NOT NULL,
+		phase TEXT NOT NULL DEFAULT 'collect',
+		votes_per_user INTEGER NOT NULL DEFAULT 3,
+		anonymous BOOLEAN NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		closed_at DATETIME
+	);
+`
+
+	_, err = db.Exec(retrosQuery)
+	if err != nil {
+		return err
+	}
+
+	retroCardsQuery := `
+	CREATE TABLE IF NOT EXISTS retro_cards (
+		id TEXT PRIMARY KEY,
+		retro_id TEXT NOT NULL,
+		column_name TEXT NOT NULL,
+		text TEXT NOT NULL,
+		author TEXT NOT NULL,
+		group_id TEXT,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(retroCardsQuery)
+	if err != nil {
+		return err
+	}
+
+	retroVotesQuery := `
+	CREATE TABLE IF NOT EXISTS retro_votes (
+		id TEXT PRIMARY KEY,
+		retro_id TEXT NOT NULL,
+		card_id TEXT NOT NULL,
+		voter TEXT NOT NULL,
+		created_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(retroVotesQuery)
+	if err != nil {
+		return err
+	}
+
+	retroActionItemsQuery := `
+	CREATE TABLE IF NOT EXISTS retro_action_items (
+		id TEXT PRIMARY KEY,
+		retro_id TEXT NOT NULL,
+		workspace_id TEXT NOT NULL,
+		card_id TEXT,
+		title TEXT NOT NULL,
+		owner TEXT,
+		due_date TEXT,
+		status TEXT NOT NULL DEFAULT 'open',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		completed_at DATETIME
+	);
+`
+
+	_, err = db.Exec(retroActionItemsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7198,6 +7274,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_focus_sessions_task ON focus_sessions(workspace_id, task_id);
 	CREATE UNIQUE INDEX IF NOT EXISTS idx_focus_sessions_one_active ON focus_sessions(workspace_id, user) WHERE status IN ('running', 'paused');
 	CREATE INDEX IF NOT EXISTS idx_focus_interruptions_session ON focus_interruptions(session_id);
+	CREATE INDEX IF NOT EXISTS idx_retros_ws ON retros(workspace_id, phase);
+	CREATE INDEX IF NOT EXISTS idx_retro_cards_retro ON retro_cards(retro_id, column_name);
+	CREATE INDEX IF NOT EXISTS idx_retro_votes_retro_voter ON retro_votes(retro_id, voter);
+	CREATE INDEX IF NOT EXISTS idx_retro_votes_card ON retro_votes(card_id);
+	CREATE INDEX IF NOT EXISTS idx_retro_actions_ws ON retro_action_items(workspace_id, status);
 	`
 
 	_, err = db.Exec(indexQuery)
