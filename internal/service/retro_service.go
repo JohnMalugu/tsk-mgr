@@ -1,0 +1,116 @@
+package service
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// RetroService defines business logic for retrospectives: cards, grouping, voting, and action items
+type RetroService interface {
+	CreateRetro(req model.CreateRetroRequest) (*model.Retro, error)
+	GetRetro(id string) (*model.Retro, error)
+	ListRetros(filter model.RetroFilter) ([]model.Retro, int, error)
+	UpdateRetro(id string, req model.UpdateRetroRequest) (*model.Retro, error)
+	DeleteRetro(id string) error
+}
+
+type retroService struct {
+	repo repository.RetroRepository
+	now  func() time.Time
+}
+
+// NewRetroService creates a new RetroService
+func NewRetroService(repo repository.RetroRepository) RetroService {
+	return newRetroServiceWithClock(repo, time.Now)
+}
+
+// newRetroServiceWithClock lets tests pin "today" for action item due dates
+func newRetroServiceWithClock(repo repository.RetroRepository, now func() time.Time) *retroService {
+	return &retroService{repo: repo, now: now}
+}
+
+func (s *retroService) CreateRetro(req model.CreateRetroRequest) (*model.Retro, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	format := req.Format
+	if format == "" {
+		format = model.RetroFormatWentWell
+	}
+	votes := req.VotesPerUser
+	if votes == 0 {
+		votes = 3
+	}
+	now := s.now().UTC()
+	r := &model.Retro{
+		ID:           "retro_" + uuid.New().String(),
+		WorkspaceID:  ws,
+		Name:         strings.TrimSpace(req.Name),
+		SprintID:     strings.TrimSpace(req.SprintID),
+		Facilitator:  strings.TrimSpace(req.Facilitator),
+		Format:       format,
+		Columns:      format.Columns(),
+		Phase:        model.RetroPhaseCollect,
+		VotesPerUser: votes,
+		Anonymous:    req.Anonymous,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := s.repo.CreateRetro(r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (s *retroService) GetRetro(id string) (*model.Retro, error) {
+	return s.repo.GetRetroByID(id)
+}
+
+func (s *retroService) ListRetros(filter model.RetroFilter) ([]model.Retro, int, error) {
+	return s.repo.ListRetros(filter)
+}
+
+// UpdateRetro renames a retro or changes its vote budget; the budget is locked once voting starts
+func (s *retroService) UpdateRetro(id string, req model.UpdateRetroRequest) (*model.Retro, error) {
+	r, err := s.repo.GetRetroByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Phase == model.RetroPhaseClosed {
+		return nil, model.ErrRetroWrongPhase
+	}
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			return nil, errors.New("name cannot be empty")
+		}
+		r.Name = name
+	}
+	if req.VotesPerUser != nil {
+		if r.Phase.AtLeast(model.RetroPhaseVote) {
+			return nil, model.ErrRetroWrongPhase
+		}
+		if *req.VotesPerUser < 1 || *req.VotesPerUser > 20 {
+			return nil, errors.New("votes_per_user must be between 1 and 20")
+		}
+		r.VotesPerUser = *req.VotesPerUser
+	}
+	r.UpdatedAt = s.now().UTC()
+	if err := s.repo.UpdateRetro(r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (s *retroService) DeleteRetro(id string) error {
+	return s.repo.DeleteRetro(id)
+}
