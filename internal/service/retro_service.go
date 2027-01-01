@@ -30,6 +30,21 @@ type RetroService interface {
 	Vote(cardID, voter string) (*model.RetroBoard, error)
 	Unvote(cardID, voter string) (*model.RetroBoard, error)
 	Board(retroID, viewer string) (*model.RetroBoard, error)
+
+	CreateAction(retroID string, req model.CreateRetroActionRequest) (*model.RetroActionItem, error)
+	ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error)
+	UpdateAction(id string, req model.UpdateRetroActionRequest) (*model.RetroActionItem, error)
+	DeleteAction(id string) error
+}
+
+func validRetroDueDate(d string) error {
+	if d == "" {
+		return nil
+	}
+	if _, err := time.Parse("2006-01-02", d); err != nil {
+		return errors.New("due_date must be YYYY-MM-DD")
+	}
+	return nil
 }
 
 const maxRetroCardText = 500
@@ -471,4 +486,113 @@ func (s *retroService) Board(retroID, viewer string) (*model.RetroBoard, error) 
 	}
 	board.CarriedOver = s.markOverdue(board.CarriedOver)
 	return board, nil
+}
+
+// CreateAction records a follow-up during discussion, optionally tied to the card that prompted it
+func (s *retroService) CreateAction(retroID string, req model.CreateRetroActionRequest) (*model.RetroActionItem, error) {
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return nil, errors.New("title is required")
+	}
+	due := strings.TrimSpace(req.DueDate)
+	if err := validRetroDueDate(due); err != nil {
+		return nil, err
+	}
+	r, err := s.requirePhase(retroID, model.RetroPhaseDiscuss)
+	if err != nil {
+		return nil, err
+	}
+	cardID := strings.TrimSpace(req.CardID)
+	if cardID != "" {
+		c, err := s.repo.GetCard(cardID)
+		if err != nil {
+			return nil, err
+		}
+		if c.RetroID != retroID {
+			return nil, errors.New("card_id belongs to another retro")
+		}
+	}
+	now := s.now().UTC()
+	a := &model.RetroActionItem{
+		ID:          "ract_" + uuid.New().String(),
+		RetroID:     retroID,
+		WorkspaceID: r.WorkspaceID,
+		CardID:      cardID,
+		Title:       title,
+		Owner:       strings.TrimSpace(req.Owner),
+		DueDate:     due,
+		Status:      model.RetroActionOpen,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.repo.CreateAction(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *retroService) ListActions(filter model.RetroActionFilter) ([]model.RetroActionItem, error) {
+	items, err := s.repo.ListActions(filter)
+	if err != nil {
+		return nil, err
+	}
+	return s.markOverdue(items), nil
+}
+
+// UpdateAction edits an action item at any time, even after its retro closed: that is where the
+// follow-through happens. Marking it done stamps the completion time; reopening clears it.
+func (s *retroService) UpdateAction(id string, req model.UpdateRetroActionRequest) (*model.RetroActionItem, error) {
+	a, err := s.repo.GetAction(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Title != nil {
+		t := strings.TrimSpace(*req.Title)
+		if t == "" {
+			return nil, errors.New("title cannot be empty")
+		}
+		a.Title = t
+	}
+	if req.Owner != nil {
+		a.Owner = strings.TrimSpace(*req.Owner)
+	}
+	if req.DueDate != nil {
+		d := strings.TrimSpace(*req.DueDate)
+		if err := validRetroDueDate(d); err != nil {
+			return nil, err
+		}
+		a.DueDate = d
+	}
+	now := s.now().UTC()
+	if req.Status != nil {
+		switch *req.Status {
+		case model.RetroActionDone:
+			if a.Status != model.RetroActionDone {
+				a.CompletedAt = &now
+			}
+		case model.RetroActionOpen, model.RetroActionDropped:
+			a.CompletedAt = nil
+		default:
+			return nil, errors.New("status must be open, done, or dropped")
+		}
+		a.Status = *req.Status
+	}
+	a.UpdatedAt = now
+	if err := s.repo.UpdateAction(a); err != nil {
+		return nil, err
+	}
+	return &s.markOverdue([]model.RetroActionItem{*a})[0], nil
+}
+
+// DeleteAction removes an action item, but only while its retro is still being discussed;
+// afterwards, drop it instead so the follow-through record stays honest
+func (s *retroService) DeleteAction(id string) error {
+	a, err := s.repo.GetAction(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.requirePhase(a.RetroID, model.RetroPhaseDiscuss); err != nil {
+		return err
+	}
+	return s.repo.DeleteAction(id)
 }
