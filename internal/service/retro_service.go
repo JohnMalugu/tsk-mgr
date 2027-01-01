@@ -19,6 +19,23 @@ type RetroService interface {
 	DeleteRetro(id string) error
 
 	AdvancePhase(id string) (*model.Retro, error)
+
+	AddCard(retroID string, req model.AddRetroCardRequest) (*model.RetroCard, error)
+	EditCard(cardID string, req model.EditRetroCardRequest) (*model.RetroCard, error)
+	DeleteCard(cardID, editor string) error
+}
+
+const maxRetroCardText = 500
+
+func cleanRetroCardText(text string) (string, error) {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return "", errors.New("text is required")
+	}
+	if len([]rune(t)) > maxRetroCardText {
+		return "", errors.New("text must be at most 500 characters")
+	}
+	return t, nil
 }
 
 type retroService struct {
@@ -166,4 +183,96 @@ func (s *retroService) requirePhase(id string, phases ...model.RetroPhase) (*mod
 		}
 	}
 	return nil, model.ErrRetroWrongPhase
+}
+
+// AddCard writes a card during the collect phase
+func (s *retroService) AddCard(retroID string, req model.AddRetroCardRequest) (*model.RetroCard, error) {
+	author := strings.TrimSpace(req.Author)
+	if author == "" {
+		return nil, errors.New("author is required")
+	}
+	text, err := cleanRetroCardText(req.Text)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.requirePhase(retroID, model.RetroPhaseCollect)
+	if err != nil {
+		return nil, err
+	}
+	if !r.Format.HasColumn(req.Column) {
+		return nil, errors.New("column must be one of: " + strings.Join(r.Columns, ", "))
+	}
+	now := s.now().UTC()
+	c := &model.RetroCard{
+		ID:        "rcard_" + uuid.New().String(),
+		RetroID:   retroID,
+		Column:    req.Column,
+		Text:      text,
+		Author:    author,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.repo.CreateCard(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// ownCard loads a card the editor wrote, along with its retro
+func (s *retroService) ownCard(cardID, editor string) (*model.RetroCard, *model.Retro, error) {
+	c, err := s.repo.GetCard(cardID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(editor) != c.Author {
+		return nil, nil, model.ErrRetroNotAuthor
+	}
+	r, err := s.repo.GetRetroByID(c.RetroID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, r, nil
+}
+
+// EditCard lets an author reword a card while collecting, or move it to another column while
+// collecting or grouping
+func (s *retroService) EditCard(cardID string, req model.EditRetroCardRequest) (*model.RetroCard, error) {
+	c, r, err := s.ownCard(cardID, req.Editor)
+	if err != nil {
+		return nil, err
+	}
+	if req.Text != nil {
+		if r.Phase != model.RetroPhaseCollect {
+			return nil, model.ErrRetroWrongPhase
+		}
+		if c.Text, err = cleanRetroCardText(*req.Text); err != nil {
+			return nil, err
+		}
+	}
+	if req.Column != nil {
+		if r.Phase != model.RetroPhaseCollect && r.Phase != model.RetroPhaseGroup {
+			return nil, model.ErrRetroWrongPhase
+		}
+		if !r.Format.HasColumn(*req.Column) {
+			return nil, errors.New("column must be one of: " + strings.Join(r.Columns, ", "))
+		}
+		c.Column = *req.Column
+	}
+	c.UpdatedAt = s.now().UTC()
+	if err := s.repo.UpdateCard(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// DeleteCard lets an author remove their card before voting starts
+func (s *retroService) DeleteCard(cardID, editor string) error {
+	_, r, err := s.ownCard(cardID, editor)
+	if err != nil {
+		return err
+	}
+	if r.Phase != model.RetroPhaseCollect && r.Phase != model.RetroPhaseGroup {
+		return model.ErrRetroWrongPhase
+	}
+	return s.repo.DeleteCard(cardID)
 }
