@@ -16,6 +16,9 @@ type HandoffRepository interface {
 	ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error)
 	UpdateDraft(h *model.Handoff) error
 	DeleteHandoff(id string) error
+
+	TransitionHandoff(h *model.Handoff, from model.HandoffStatus) (bool, error)
+	ExpireDue(nowUnix int64, updatedAt time.Time) (int, error)
 }
 
 type sqliteHandoffRepository struct {
@@ -170,4 +173,31 @@ func (r *sqliteHandoffRepository) DeleteHandoff(id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// TransitionHandoff saves a status change only if the handoff is still in from. It returns false when a
+// concurrent request (an accept racing a cancel, say) got there first, so a handoff is decided once.
+func (r *sqliteHandoffRepository) TransitionHandoff(h *model.Handoff, from model.HandoffStatus) (bool, error) {
+	res, err := r.db.Exec(`UPDATE handoffs SET status = ?, sent_at = ?, expires_at = ?, responded_at = ?, response_note = ?,
+			sent_unix = ?, expires_unix = ?, responded_unix = ?, updated_at = ?
+		WHERE id = ? AND status = ?`,
+		h.Status, h.SentAt, h.ExpiresAt, h.RespondedAt, h.ResponseNote,
+		unixOrZero(h.SentAt), unixOrZero(h.ExpiresAt), unixOrZero(h.RespondedAt), h.UpdatedAt,
+		h.ID, from)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ExpireDue marks every pending handoff whose deadline has passed as expired and returns how many
+func (r *sqliteHandoffRepository) ExpireDue(nowUnix int64, updatedAt time.Time) (int, error) {
+	res, err := r.db.Exec(`UPDATE handoffs SET status = 'expired', updated_at = ?
+		WHERE status = 'pending' AND expires_unix > 0 AND expires_unix <= ?`, updatedAt, nowUnix)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
