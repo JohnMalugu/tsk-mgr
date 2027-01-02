@@ -25,6 +25,9 @@ type HandoffService interface {
 
 	Send(id string, req model.HandoffActionRequest) (*model.Handoff, error)
 	Cancel(id string, req model.HandoffActionRequest) (*model.Handoff, error)
+	Accept(id string, req model.HandoffActionRequest) (*model.Handoff, error)
+	Decline(id string, req model.HandoffActionRequest) (*model.Handoff, error)
+	ExpireDue() (int, error)
 }
 
 type handoffService struct {
@@ -349,4 +352,44 @@ func (s *handoffService) Cancel(id string, req model.HandoffActionRequest) (*mod
 		h.Status = model.HandoffCancelled
 		h.ResponseNote = strings.TrimSpace(req.Note)
 	})
+}
+
+// respond records the receiver's answer to a pending handoff. An expired handoff can no longer be
+// answered: GetHandoff expires it first if its deadline has passed.
+func (s *handoffService) respond(id string, req model.HandoffActionRequest, status model.HandoffStatus) (*model.Handoff, error) {
+	h, err := s.GetHandoff(id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Actor) != h.ToUser {
+		return nil, model.ErrHandoffNotParty
+	}
+	if h.Status != model.HandoffPending {
+		return nil, model.ErrHandoffWrongStatus
+	}
+	return s.transition(h, func(h *model.Handoff, now time.Time) {
+		h.Status = status
+		h.RespondedAt = &now
+		h.ResponseNote = strings.TrimSpace(req.Note)
+	})
+}
+
+// Accept takes ownership of the task; only the receiver can accept
+func (s *handoffService) Accept(id string, req model.HandoffActionRequest) (*model.Handoff, error) {
+	return s.respond(id, req, model.HandoffAccepted)
+}
+
+// Decline turns the handoff down, ideally saying why in the note; the task stays with the sender,
+// who can then hand it to someone else
+func (s *handoffService) Decline(id string, req model.HandoffActionRequest) (*model.Handoff, error) {
+	if strings.TrimSpace(req.Note) == "" {
+		return nil, errors.New("a note is required when declining, so the sender knows why")
+	}
+	return s.respond(id, req, model.HandoffDeclined)
+}
+
+// ExpireDue expires every pending handoff past its deadline; meant for a periodic job
+func (s *handoffService) ExpireDue() (int, error) {
+	now := s.now().UTC()
+	return s.repo.ExpireDue(now.Unix(), now)
 }
