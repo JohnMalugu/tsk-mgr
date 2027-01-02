@@ -22,6 +22,9 @@ type HandoffService interface {
 	AddItem(handoffID string, req model.AddHandoffItemRequest) (*model.Handoff, error)
 	SetItem(itemID string, req model.SetHandoffItemRequest) (*model.Handoff, error)
 	DeleteItem(itemID, actor string) (*model.Handoff, error)
+
+	Send(id string, req model.HandoffActionRequest) (*model.Handoff, error)
+	Cancel(id string, req model.HandoffActionRequest) (*model.Handoff, error)
 }
 
 type handoffService struct {
@@ -284,4 +287,66 @@ func (s *handoffService) DeleteItem(itemID, actor string) (*model.Handoff, error
 		return nil, err
 	}
 	return s.GetHandoff(it.HandoffID)
+}
+
+// transition applies change to a handoff read in status from and saves it only if it is still there
+func (s *handoffService) transition(h *model.Handoff, change func(h *model.Handoff, now time.Time)) (*model.Handoff, error) {
+	from := h.Status
+	now := s.now().UTC()
+	change(h, now)
+	h.UpdatedAt = now
+	ok, err := s.repo.TransitionHandoff(h, from)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, model.ErrHandoffWrongStatus
+	}
+	return s.GetHandoff(h.ID)
+}
+
+// Send hands the draft to the receiver once every required checklist item is done; the receiver then
+// has ExpiresInHours to answer
+func (s *handoffService) Send(id string, req model.HandoffActionRequest) (*model.Handoff, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, err := s.senderDraft(id, req.Actor)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.repo.ListItems([]string{id})
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items[id] {
+		if it.Required && !it.Done {
+			return nil, model.ErrHandoffChecklistIncomplete
+		}
+	}
+	return s.transition(h, func(h *model.Handoff, now time.Time) {
+		expires := now.Add(time.Duration(h.ExpiresInHours) * time.Hour)
+		h.Status = model.HandoffPending
+		h.SentAt, h.ExpiresAt = &now, &expires
+		if note := strings.TrimSpace(req.Note); note != "" {
+			h.ContextNote = strings.TrimSpace(h.ContextNote + "\n" + note)
+		}
+	})
+}
+
+// Cancel withdraws a draft or a pending handoff; only the sender can cancel
+func (s *handoffService) Cancel(id string, req model.HandoffActionRequest) (*model.Handoff, error) {
+	h, err := s.GetHandoff(id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Actor) != h.FromUser {
+		return nil, model.ErrHandoffNotParty
+	}
+	if !h.Status.IsOpen() {
+		return nil, model.ErrHandoffWrongStatus
+	}
+	return s.transition(h, func(h *model.Handoff, now time.Time) {
+		h.Status = model.HandoffCancelled
+		h.ResponseNote = strings.TrimSpace(req.Note)
+	})
 }
