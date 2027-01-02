@@ -19,6 +19,12 @@ type HandoffRepository interface {
 
 	TransitionHandoff(h *model.Handoff, from model.HandoffStatus) (bool, error)
 	ExpireDue(nowUnix int64, updatedAt time.Time) (int, error)
+
+	AddItem(it *model.HandoffCheckItem) error
+	GetItem(id string) (*model.HandoffCheckItem, error)
+	SetItemDone(it *model.HandoffCheckItem) error
+	DeleteItem(id string) error
+	ListItems(handoffIDs []string) (map[string][]model.HandoffCheckItem, error)
 }
 
 type sqliteHandoffRepository struct {
@@ -200,4 +206,94 @@ func (r *sqliteHandoffRepository) ExpireDue(nowUnix int64, updatedAt time.Time) 
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
+}
+
+// requireDraftChange reports ErrHandoffWrongStatus when a draft-only write touched no row
+func requireDraftChange(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return model.ErrHandoffWrongStatus
+	}
+	return nil
+}
+
+// AddItem appends a checklist item at the end, only while its handoff is a draft
+func (r *sqliteHandoffRepository) AddItem(it *model.HandoffCheckItem) error {
+	return requireDraftChange(r.db.Exec(`
+		INSERT INTO handoff_checklist_items (id, handoff_id, text, required, done, done_at, position, created_at)
+		SELECT ?, ?, ?, ?, 0, NULL,
+		       (SELECT COALESCE(MAX(position), 0) + 1 FROM handoff_checklist_items WHERE handoff_id = ?), ?
+		WHERE EXISTS (SELECT 1 FROM handoffs WHERE id = ? AND status = 'draft')`,
+		it.ID, it.HandoffID, it.Text, it.Required, it.HandoffID, it.CreatedAt, it.HandoffID))
+}
+
+const handoffItemSelect = `id, handoff_id, text, required, done, done_at, position, created_at`
+
+func scanHandoffItem(row interface{ Scan(...any) error }) (*model.HandoffCheckItem, error) {
+	var it model.HandoffCheckItem
+	var doneAt sql.NullTime
+	if err := row.Scan(&it.ID, &it.HandoffID, &it.Text, &it.Required, &it.Done, &doneAt, &it.Position, &it.CreatedAt); err != nil {
+		return nil, err
+	}
+	if doneAt.Valid {
+		t := doneAt.Time
+		it.DoneAt = &t
+	}
+	return &it, nil
+}
+
+func (r *sqliteHandoffRepository) GetItem(id string) (*model.HandoffCheckItem, error) {
+	it, err := scanHandoffItem(r.db.QueryRow(`SELECT `+handoffItemSelect+` FROM handoff_checklist_items WHERE id = ?`, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("checklist item not found: %s", id)
+		}
+		return nil, err
+	}
+	return it, nil
+}
+
+// SetItemDone ticks or unticks an item while its handoff is a draft
+func (r *sqliteHandoffRepository) SetItemDone(it *model.HandoffCheckItem) error {
+	return requireDraftChange(r.db.Exec(`
+		UPDATE handoff_checklist_items SET done = ?, done_at = ?
+		WHERE id = ? AND EXISTS (SELECT 1 FROM handoffs WHERE id = handoff_checklist_items.handoff_id AND status = 'draft')`,
+		it.Done, it.DoneAt, it.ID))
+}
+
+// DeleteItem removes an item while its handoff is a draft
+func (r *sqliteHandoffRepository) DeleteItem(id string) error {
+	return requireDraftChange(r.db.Exec(`
+		DELETE FROM handoff_checklist_items
+		WHERE id = ? AND EXISTS (SELECT 1 FROM handoffs WHERE id = handoff_checklist_items.handoff_id AND status = 'draft')`, id))
+}
+
+// ListItems loads the checklists of several handoffs in one query, in checklist order
+func (r *sqliteHandoffRepository) ListItems(handoffIDs []string) (map[string][]model.HandoffCheckItem, error) {
+	out := make(map[string][]model.HandoffCheckItem, len(handoffIDs))
+	if len(handoffIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(handoffIDs))
+	for i, id := range handoffIDs {
+		args[i] = id
+	}
+	rows, err := r.db.Query(`SELECT `+handoffItemSelect+` FROM handoff_checklist_items
+		WHERE handoff_id IN (?`+strings.Repeat(", ?", len(handoffIDs)-1)+`) ORDER BY position ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		it, err := scanHandoffItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[it.HandoffID] = append(out[it.HandoffID], *it)
+	}
+	return out, rows.Err()
 }
