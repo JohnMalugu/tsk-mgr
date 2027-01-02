@@ -1,0 +1,213 @@
+package service
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+	"github.com/JohnMalugu/tsk-mgr-api/internal/repository"
+	"github.com/google/uuid"
+)
+
+// HandoffService defines business logic for handing tasks from one person to another
+type HandoffService interface {
+	CreateHandoff(req model.CreateHandoffRequest) (*model.Handoff, error)
+	GetHandoff(id string) (*model.Handoff, error)
+	ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error)
+	UpdateDraft(id string, req model.UpdateHandoffRequest) (*model.Handoff, error)
+	DeleteDraft(id, actor string) error
+}
+
+type handoffService struct {
+	repo repository.HandoffRepository
+	now  func() time.Time
+	// mu serializes checklist edits with sending, so a required item cannot be unticked mid-send
+	mu sync.Mutex
+}
+
+// NewHandoffService creates a new HandoffService
+func NewHandoffService(repo repository.HandoffRepository) HandoffService {
+	return newHandoffServiceWithClock(repo, time.Now)
+}
+
+// newHandoffServiceWithClock lets tests drive time, which expiry depends on
+func newHandoffServiceWithClock(repo repository.HandoffRepository, now func() time.Time) *handoffService {
+	return &handoffService{repo: repo, now: now}
+}
+
+func (s *handoffService) CreateHandoff(req model.CreateHandoffRequest) (*model.Handoff, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ws := req.WorkspaceID
+	if ws == "" {
+		ws = "ws_1"
+	}
+	reason := req.Reason
+	if reason == "" {
+		reason = model.HandoffReasonReassignment
+	}
+	hours := req.ExpiresInHours
+	if hours == 0 {
+		hours = model.DefaultHandoffExpiryHours
+	}
+	now := s.now().UTC()
+	h := &model.Handoff{
+		ID:             "hand_" + uuid.New().String(),
+		WorkspaceID:    ws,
+		TaskID:         strings.TrimSpace(req.TaskID),
+		FromUser:       strings.TrimSpace(req.FromUser),
+		ToUser:         strings.TrimSpace(req.ToUser),
+		Reason:         reason,
+		ContextNote:    strings.TrimSpace(req.ContextNote),
+		Status:         model.HandoffDraft,
+		ExpiresInHours: hours,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	for i, text := range req.Checklist {
+		h.Checklist = append(h.Checklist, model.HandoffCheckItem{
+			ID: "hci_" + uuid.New().String(), HandoffID: h.ID, Text: strings.TrimSpace(text),
+			Required: true, Position: i + 1, CreatedAt: now,
+		})
+	}
+	if err := s.repo.CreateHandoff(h); err != nil {
+		return nil, err
+	}
+	return s.GetHandoff(h.ID)
+}
+
+// expireIfDue marks a pending handoff expired once its deadline passes, without waiting for a sweep
+func (s *handoffService) expireIfDue(h *model.Handoff) error {
+	now := s.now().UTC()
+	if h.Status != model.HandoffPending || h.ExpiresAt == nil || now.Before(*h.ExpiresAt) {
+		return nil
+	}
+	h.Status = model.HandoffExpired
+	h.UpdatedAt = now
+	if _, err := s.repo.TransitionHandoff(h, model.HandoffPending); err != nil {
+		return err
+	}
+	return nil
+}
+
+// attachChecklists loads the checklist of each handoff and fills in its progress counts
+func (s *handoffService) attachChecklists(items []model.Handoff) error {
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	lists, err := s.repo.ListItems(ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		h := &items[i]
+		h.Checklist = lists[h.ID]
+		if h.Checklist == nil {
+			h.Checklist = []model.HandoffCheckItem{}
+		}
+		h.ChecklistTotal, h.ChecklistDone = len(h.Checklist), 0
+		for _, it := range h.Checklist {
+			if it.Done {
+				h.ChecklistDone++
+			}
+		}
+	}
+	return nil
+}
+
+func (s *handoffService) GetHandoff(id string) (*model.Handoff, error) {
+	h, err := s.repo.GetHandoffByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.expireIfDue(h); err != nil {
+		return nil, err
+	}
+	one := []model.Handoff{*h}
+	if err := s.attachChecklists(one); err != nil {
+		return nil, err
+	}
+	return &one[0], nil
+}
+
+func (s *handoffService) ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error) {
+	items, total, err := s.repo.ListHandoffs(filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range items {
+		if err := s.expireIfDue(&items[i]); err != nil {
+			return nil, 0, err
+		}
+	}
+	if err := s.attachChecklists(items); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// senderDraft loads a handoff that the actor sent and that is still a draft
+func (s *handoffService) senderDraft(id, actor string) (*model.Handoff, error) {
+	h, err := s.repo.GetHandoffByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(actor) != h.FromUser {
+		return nil, model.ErrHandoffNotParty
+	}
+	if h.Status != model.HandoffDraft {
+		return nil, model.ErrHandoffWrongStatus
+	}
+	return h, nil
+}
+
+// UpdateDraft lets the sender change the receiver, reason, context, or expiry before sending
+func (s *handoffService) UpdateDraft(id string, req model.UpdateHandoffRequest) (*model.Handoff, error) {
+	h, err := s.senderDraft(id, req.Actor)
+	if err != nil {
+		return nil, err
+	}
+	if req.ToUser != nil {
+		to := strings.TrimSpace(*req.ToUser)
+		if to == "" {
+			return nil, errors.New("to_user cannot be empty")
+		}
+		if to == h.FromUser {
+			return nil, errors.New("cannot hand a task off to yourself")
+		}
+		h.ToUser = to
+	}
+	if req.Reason != nil {
+		if !req.Reason.IsValid() {
+			return nil, errors.New("invalid reason")
+		}
+		h.Reason = *req.Reason
+	}
+	if req.ContextNote != nil {
+		h.ContextNote = strings.TrimSpace(*req.ContextNote)
+	}
+	if req.ExpiresInHours != nil {
+		if *req.ExpiresInHours < 1 || *req.ExpiresInHours > model.MaxHandoffExpiryHours {
+			return nil, errors.New("expires_in_hours must be between 1 and 336")
+		}
+		h.ExpiresInHours = *req.ExpiresInHours
+	}
+	h.UpdatedAt = s.now().UTC()
+	if err := s.repo.UpdateDraft(h); err != nil {
+		return nil, err
+	}
+	return s.GetHandoff(id)
+}
+
+// DeleteDraft throws away a handoff the sender has not sent; sent handoffs are cancelled instead,
+// which keeps their history
+func (s *handoffService) DeleteDraft(id, actor string) error {
+	if _, err := s.senderDraft(id, actor); err != nil {
+		return err
+	}
+	return s.repo.DeleteHandoff(id)
+}
