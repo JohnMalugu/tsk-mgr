@@ -18,6 +18,10 @@ type HandoffService interface {
 	ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error)
 	UpdateDraft(id string, req model.UpdateHandoffRequest) (*model.Handoff, error)
 	DeleteDraft(id, actor string) error
+
+	AddItem(handoffID string, req model.AddHandoffItemRequest) (*model.Handoff, error)
+	SetItem(itemID string, req model.SetHandoffItemRequest) (*model.Handoff, error)
+	DeleteItem(itemID, actor string) (*model.Handoff, error)
 }
 
 type handoffService struct {
@@ -210,4 +214,74 @@ func (s *handoffService) DeleteDraft(id, actor string) error {
 		return err
 	}
 	return s.repo.DeleteHandoff(id)
+}
+
+// AddItem appends a checklist item to a draft; items are required unless marked otherwise
+func (s *handoffService) AddItem(handoffID string, req model.AddHandoffItemRequest) (*model.Handoff, error) {
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		return nil, errors.New("text is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.senderDraft(handoffID, req.Actor); err != nil {
+		return nil, err
+	}
+	required := true
+	if req.Required != nil {
+		required = *req.Required
+	}
+	it := &model.HandoffCheckItem{
+		ID: "hci_" + uuid.New().String(), HandoffID: handoffID, Text: text, Required: required, CreatedAt: s.now().UTC(),
+	}
+	if err := s.repo.AddItem(it); err != nil {
+		return nil, err
+	}
+	return s.GetHandoff(handoffID)
+}
+
+// senderItem loads a checklist item on a draft the actor is sending
+func (s *handoffService) senderItem(itemID, actor string) (*model.HandoffCheckItem, error) {
+	it, err := s.repo.GetItem(itemID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.senderDraft(it.HandoffID, actor); err != nil {
+		return nil, err
+	}
+	return it, nil
+}
+
+// SetItem ticks or unticks a checklist item
+func (s *handoffService) SetItem(itemID string, req model.SetHandoffItemRequest) (*model.Handoff, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, err := s.senderItem(itemID, req.Actor)
+	if err != nil {
+		return nil, err
+	}
+	it.Done = req.Done
+	it.DoneAt = nil
+	if req.Done {
+		now := s.now().UTC()
+		it.DoneAt = &now
+	}
+	if err := s.repo.SetItemDone(it); err != nil {
+		return nil, err
+	}
+	return s.GetHandoff(it.HandoffID)
+}
+
+// DeleteItem removes a checklist item from a draft
+func (s *handoffService) DeleteItem(itemID, actor string) (*model.Handoff, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, err := s.senderItem(itemID, actor)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.DeleteItem(itemID); err != nil {
+		return nil, err
+	}
+	return s.GetHandoff(it.HandoffID)
 }
