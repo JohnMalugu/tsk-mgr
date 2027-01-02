@@ -1,0 +1,173 @@
+package repository
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JohnMalugu/tsk-mgr-api/internal/model"
+)
+
+// HandoffRepository defines persistence for task handoffs and their checklists
+type HandoffRepository interface {
+	CreateHandoff(h *model.Handoff) error
+	GetHandoffByID(id string) (*model.Handoff, error)
+	ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error)
+	UpdateDraft(h *model.Handoff) error
+	DeleteHandoff(id string) error
+}
+
+type sqliteHandoffRepository struct {
+	db *sql.DB
+}
+
+// NewHandoffRepository creates a new SQLite-backed HandoffRepository
+func NewHandoffRepository(db *sql.DB) HandoffRepository {
+	return &sqliteHandoffRepository{db: db}
+}
+
+const handoffSelect = `id, workspace_id, task_id, from_user, to_user, reason, context_note, status, expires_in_hours,
+	sent_at, expires_at, responded_at, response_note, created_at, updated_at`
+
+func scanHandoff(row interface{ Scan(...any) error }) (*model.Handoff, error) {
+	var h model.Handoff
+	var note, response sql.NullString
+	var sent, expires, responded sql.NullTime
+	if err := row.Scan(&h.ID, &h.WorkspaceID, &h.TaskID, &h.FromUser, &h.ToUser, &h.Reason, &note, &h.Status,
+		&h.ExpiresInHours, &sent, &expires, &responded, &response, &h.CreatedAt, &h.UpdatedAt); err != nil {
+		return nil, err
+	}
+	h.ContextNote, h.ResponseNote = note.String, response.String
+	for _, p := range []struct {
+		src sql.NullTime
+		dst **time.Time
+	}{{sent, &h.SentAt}, {expires, &h.ExpiresAt}, {responded, &h.RespondedAt}} {
+		if p.src.Valid {
+			t := p.src.Time
+			*p.dst = &t
+		}
+	}
+	h.Checklist = []model.HandoffCheckItem{}
+	return &h, nil
+}
+
+// unixOrZero stores an optional time as Unix seconds, 0 meaning unset, for cheap range queries
+func unixOrZero(t *time.Time) int64 {
+	if t == nil {
+		return 0
+	}
+	return t.Unix()
+}
+
+// CreateHandoff inserts a draft and its starting checklist in one transaction. The partial unique index
+// on open handoffs turns a second open handoff for the same task into ErrHandoffOpenForTask.
+func (r *sqliteHandoffRepository) CreateHandoff(h *model.Handoff) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`INSERT INTO handoffs (`+handoffSelect+`, sent_unix, expires_unix, responded_unix)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.ID, h.WorkspaceID, h.TaskID, h.FromUser, h.ToUser, h.Reason, h.ContextNote, h.Status, h.ExpiresInHours,
+		h.SentAt, h.ExpiresAt, h.RespondedAt, h.ResponseNote, h.CreatedAt, h.UpdatedAt,
+		unixOrZero(h.SentAt), unixOrZero(h.ExpiresAt), unixOrZero(h.RespondedAt))
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return model.ErrHandoffOpenForTask
+		}
+		return err
+	}
+	for _, it := range h.Checklist {
+		if _, err := tx.Exec(`INSERT INTO handoff_checklist_items (id, handoff_id, text, required, done, done_at, position, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, it.ID, h.ID, it.Text, it.Required, it.Done, it.DoneAt, it.Position, it.CreatedAt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *sqliteHandoffRepository) GetHandoffByID(id string) (*model.Handoff, error) {
+	h, err := scanHandoff(r.db.QueryRow(`SELECT `+handoffSelect+` FROM handoffs WHERE id = ?`, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("handoff not found: %s", id)
+		}
+		return nil, err
+	}
+	return h, nil
+}
+
+func (r *sqliteHandoffRepository) ListHandoffs(filter model.HandoffFilter) ([]model.Handoff, int, error) {
+	conds := []string{"1=1"}
+	args := []any{}
+	for _, f := range []struct{ col, val string }{
+		{"workspace_id", filter.WorkspaceID}, {"task_id", filter.TaskID}, {"from_user", filter.FromUser},
+		{"to_user", filter.ToUser}, {"status", filter.Status},
+	} {
+		if f.val != "" {
+			conds = append(conds, f.col+" = ?")
+			args = append(args, f.val)
+		}
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	var total int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM handoffs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.db.Query("SELECT "+handoffSelect+" FROM handoffs "+where+" ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
+		append(args, limit, max(filter.Offset, 0))...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []model.Handoff{}
+	for rows.Next() {
+		h, err := scanHandoff(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *h)
+	}
+	return items, total, rows.Err()
+}
+
+// UpdateDraft saves edits to a handoff that is still a draft
+func (r *sqliteHandoffRepository) UpdateDraft(h *model.Handoff) error {
+	res, err := r.db.Exec(`UPDATE handoffs SET to_user = ?, reason = ?, context_note = ?, expires_in_hours = ?, updated_at = ?
+		WHERE id = ? AND status = 'draft'`, h.ToUser, h.Reason, h.ContextNote, h.ExpiresInHours, h.UpdatedAt, h.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return model.ErrHandoffWrongStatus
+	}
+	return nil
+}
+
+// DeleteHandoff removes a handoff and its checklist in one transaction
+func (r *sqliteHandoffRepository) DeleteHandoff(id string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM handoff_checklist_items WHERE handoff_id = ?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM handoffs WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if err := requireBoardRowAffected(res, "handoff", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
