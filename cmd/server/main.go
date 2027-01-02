@@ -371,6 +371,10 @@ func main() {
 	retroSvc := service.NewRetroService(retroRepo)
 	handler.InitRetroHandler(retroSvc)
 
+	handoffRepo := repository.NewHandoffRepository(sqliteDB)
+	handoffSvc := service.NewHandoffService(handoffRepo)
+	handler.InitHandoffHandler(handoffSvc)
+
 	// Register the router for all requests
 	http.HandleFunc("/", routes.Router)
 

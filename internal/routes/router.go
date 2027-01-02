@@ -730,6 +730,16 @@ func Router(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// V2 Task Handoffs: checklist-gated drafts, send, accept/decline, expiry, inbox/outbox & analytics
+	if r.URL.Path == "/v2/handoffs" || strings.HasPrefix(r.URL.Path, "/v2/handoffs/") {
+		if handler.GlobalHandoffHandler == nil {
+			http.Error(w, "Handoff handler not initialized", http.StatusInternalServerError)
+			return
+		}
+		handler.GlobalHandoffHandler.ServeHTTP(w, r)
+		return
+	}
+
 	if r.URL.Path == "/v2/tasks" && r.Method == http.MethodPost {
 		handler.GlobalTaskDBHandler.HandleCreate(w, r)
 		return
