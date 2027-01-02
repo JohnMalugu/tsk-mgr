@@ -25,6 +25,8 @@ type HandoffRepository interface {
 	SetItemDone(it *model.HandoffCheckItem) error
 	DeleteItem(id string) error
 	ListItems(handoffIDs []string) (map[string][]model.HandoffCheckItem, error)
+
+	GetHandoffAnalytics(workspaceID string, nowUnix int64) (*model.HandoffAnalytics, error)
 }
 
 type sqliteHandoffRepository struct {
@@ -296,4 +298,57 @@ func (r *sqliteHandoffRepository) ListItems(handoffIDs []string) (map[string][]m
 		out[it.HandoffID] = append(out[it.HandoffID], *it)
 	}
 	return out, rows.Err()
+}
+
+// groupCounts runs a "SELECT key, COUNT(*) ... GROUP BY key" query into a map
+func (r *sqliteHandoffRepository) groupCounts(query string, args ...any) (map[string]int, error) {
+	rows, err := r.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var k string
+		var n int
+		if err := rows.Scan(&k, &n); err != nil {
+			return nil, err
+		}
+		out[k] = n
+	}
+	return out, rows.Err()
+}
+
+// GetHandoffAnalytics summarises a workspace's handoffs. Acceptance rate counts every handoff the
+// receiver had a chance to answer: accepted out of accepted, declined, and expired.
+func (r *sqliteHandoffRepository) GetHandoffAnalytics(workspaceID string, nowUnix int64) (*model.HandoffAnalytics, error) {
+	a := &model.HandoffAnalytics{WorkspaceID: workspaceID}
+	var err error
+	if a.ByStatus, err = r.groupCounts(`SELECT status, COUNT(*) FROM handoffs WHERE workspace_id = ? GROUP BY status`, workspaceID); err != nil {
+		return nil, err
+	}
+	if a.ByReason, err = r.groupCounts(`SELECT reason, COUNT(*) FROM handoffs WHERE workspace_id = ? GROUP BY reason`, workspaceID); err != nil {
+		return nil, err
+	}
+	if a.TopReceivers, err = r.groupCounts(`SELECT to_user, COUNT(*) FROM handoffs WHERE workspace_id = ? AND status = 'accepted' GROUP BY to_user`, workspaceID); err != nil {
+		return nil, err
+	}
+	for _, n := range a.ByStatus {
+		a.Total += n
+	}
+	if answered := a.ByStatus["accepted"] + a.ByStatus["declined"] + a.ByStatus["expired"]; answered > 0 {
+		a.AcceptanceRate = float64(a.ByStatus["accepted"]) / float64(answered)
+	}
+
+	var avgSeconds sql.NullFloat64
+	if err := r.db.QueryRow(`
+		SELECT AVG(responded_unix - sent_unix),
+		       (SELECT COUNT(*) FROM handoffs WHERE workspace_id = ? AND status = 'pending' AND expires_unix > 0 AND expires_unix <= ?)
+		FROM handoffs WHERE workspace_id = ? AND status IN ('accepted', 'declined') AND sent_unix > 0 AND responded_unix > 0`,
+		workspaceID, nowUnix, workspaceID,
+	).Scan(&avgSeconds, &a.PendingOverdue); err != nil {
+		return nil, err
+	}
+	a.AvgResponseMinutes = avgSeconds.Float64 / 60
+	return a, nil
 }
