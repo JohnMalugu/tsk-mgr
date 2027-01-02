@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,10 @@ type HandoffService interface {
 	Accept(id string, req model.HandoffActionRequest) (*model.Handoff, error)
 	Decline(id string, req model.HandoffActionRequest) (*model.Handoff, error)
 	ExpireDue() (int, error)
+
+	Inbox(workspaceID, user string) ([]model.Handoff, error)
+	Outbox(workspaceID, user string) ([]model.Handoff, error)
+	GetAnalytics(workspaceID string) (*model.HandoffAnalytics, error)
 }
 
 type handoffService struct {
@@ -392,4 +397,64 @@ func (s *handoffService) Decline(id string, req model.HandoffActionRequest) (*mo
 func (s *handoffService) ExpireDue() (int, error) {
 	now := s.now().UTC()
 	return s.repo.ExpireDue(now.Unix(), now)
+}
+
+// listStatuses gathers a user's handoffs in the given statuses, dropping any that expire on read
+func (s *handoffService) listStatuses(base model.HandoffFilter, statuses ...model.HandoffStatus) ([]model.Handoff, error) {
+	out := []model.Handoff{}
+	for _, st := range statuses {
+		f := base
+		f.Status, f.Limit = string(st), 500
+		items, _, err := s.ListHandoffs(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range items {
+			if h.Status.IsOpen() {
+				out = append(out, h)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Inbox lists handoffs waiting for the user's answer, the soonest to expire first
+func (s *handoffService) Inbox(workspaceID, user string) ([]model.Handoff, error) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return nil, errors.New("user is required")
+	}
+	items, err := s.listStatuses(model.HandoffFilter{WorkspaceID: handoffWorkspace(workspaceID), ToUser: user}, model.HandoffPending)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].ExpiresAt.Before(*items[j].ExpiresAt) })
+	return items, nil
+}
+
+// Outbox lists the user's open handoffs: drafts still being prepared, then those awaiting an answer
+func (s *handoffService) Outbox(workspaceID, user string) ([]model.Handoff, error) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return nil, errors.New("user is required")
+	}
+	return s.listStatuses(model.HandoffFilter{WorkspaceID: handoffWorkspace(workspaceID), FromUser: user},
+		model.HandoffDraft, model.HandoffPending)
+}
+
+func handoffWorkspace(ws string) string {
+	if ws == "" {
+		return "ws_1"
+	}
+	return ws
+}
+
+func (s *handoffService) GetAnalytics(workspaceID string) (*model.HandoffAnalytics, error) {
+	now := s.now().UTC()
+	a, err := s.repo.GetHandoffAnalytics(handoffWorkspace(workspaceID), now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	a.EvaluatedAt = now
+	return a, nil
 }
