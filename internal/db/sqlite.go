@@ -6671,6 +6671,52 @@ func createSchema(db *sql.DB) error {
 		return err
 	}
 
+	handoffsQuery := `
+	CREATE TABLE IF NOT EXISTS handoffs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		task_id TEXT NOT NULL,
+		from_user TEXT NOT NULL,
+		to_user TEXT NOT NULL,
+		reason TEXT NOT NULL,
+		context_note TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		expires_in_hours INTEGER NOT NULL,
+		sent_at DATETIME,
+		expires_at DATETIME,
+		responded_at DATETIME,
+		response_note TEXT,
+		sent_unix INTEGER NOT NULL DEFAULT 0,
+		expires_unix INTEGER NOT NULL DEFAULT 0,
+		responded_unix INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(handoffsQuery)
+	if err != nil {
+		return err
+	}
+
+	handoffItemsQuery := `
+	CREATE TABLE IF NOT EXISTS handoff_checklist_items (
+		id TEXT PRIMARY KEY,
+		handoff_id TEXT NOT NULL,
+		text TEXT NOT NULL,
+		required BOOLEAN NOT NULL DEFAULT 1,
+		done BOOLEAN NOT NULL DEFAULT 0,
+		done_at DATETIME,
+		position INTEGER NOT NULL,
+		created_at DATETIME NOT NULL
+	);
+`
+
+	_, err = db.Exec(handoffItemsQuery)
+	if err != nil {
+		return err
+	}
+
 	indexQuery := `
 
 
@@ -7279,6 +7325,11 @@ func createSchema(db *sql.DB) error {
 	CREATE INDEX IF NOT EXISTS idx_retro_votes_retro_voter ON retro_votes(retro_id, voter);
 	CREATE INDEX IF NOT EXISTS idx_retro_votes_card ON retro_votes(card_id);
 	CREATE INDEX IF NOT EXISTS idx_retro_actions_ws ON retro_action_items(workspace_id, status);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_handoffs_one_open_per_task ON handoffs(workspace_id, task_id) WHERE status IN ('draft', 'pending');
+	CREATE INDEX IF NOT EXISTS idx_handoffs_to_user ON handoffs(workspace_id, to_user, status);
+	CREATE INDEX IF NOT EXISTS idx_handoffs_from_user ON handoffs(workspace_id, from_user, status);
+	CREATE INDEX IF NOT EXISTS idx_handoffs_expiry ON handoffs(status, expires_unix);
+	CREATE INDEX IF NOT EXISTS idx_handoff_items_handoff ON handoff_checklist_items(handoff_id, position);
 	`
 
 	_, err = db.Exec(indexQuery)
